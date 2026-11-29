@@ -10,6 +10,7 @@ import unittest
 import uuid
 from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
 
@@ -112,6 +113,78 @@ class OnlineCaptureReviewHandoffTests(unittest.TestCase):
         self.assertEqual({item["source_document_id"] for item in queue["items"]}, {self.document_id})
         self.assertNotIn("quote_verification", handoff)
 
+    def test_wizard_handoff_validates_before_any_prompt(self) -> None:
+        self._register_selected()
+        output = self.root / "wizard-handoff"
+        self._run(self._prepare_args(output) + ["--quote-check"])
+        handoff = output / "review-handoff.json"
+        original = handoff.read_bytes()
+        prompts = []
+
+        def cancel(prompt):
+            prompts.append(prompt)
+            return "q"
+
+        self.assertIsNone(run_candidate_evidence_claim_review_wizard(
+            manifest_json=handoff, handoff_json=handoff, input_fn=cancel, output_fn=lambda _: None))
+        self.assertEqual(len(prompts), 1)
+        from caduti_fonti_report.memoria_cli import main
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="q"):
+            self.assertEqual(main(["review", "claims-wizard", "--handoff", str(handoff),
+                                   "--output", str(self.root / "cancelled.json")]), 0)
+        self.assertFalse((self.root / "cancelled.json").exists())
+        payload = json.loads(original)
+        for key in ("review_manifest", "candidate_claims", "source_report", "processed_text"):
+            with self.subTest(missing=key):
+                damaged = dict(payload)
+                del damaged[key]
+                handoff.write_text(json.dumps(damaged), encoding="utf-8")
+                prompts.clear()
+                with self.assertRaises((ValueError, KeyError)):
+                    run_candidate_evidence_claim_review_wizard(
+                        manifest_json=handoff, handoff_json=handoff, input_fn=cancel)
+                self.assertEqual(prompts, [])
+                with patch("sys.stdin.isatty", return_value=True), patch("builtins.input") as ask:
+                    self.assertEqual(main(["review", "claims-wizard", "--handoff", str(handoff),
+                                           "--output", str(self.root / "invalid.json")]), 1)
+                    ask.assert_not_called()
+                self.assertFalse((self.root / "invalid.json").exists())
+        handoff.write_bytes(original)
+        for key in ("review_manifest", "candidate_claims", "candidate_claims_manifest",
+                    "source_report", "processed_text", "quote_verification"):
+            target = Path(payload[key]["path"])
+            saved = target.read_bytes()
+            target.write_bytes(saved + b" ")
+            prompts.clear()
+            with self.assertRaises(ValueError):
+                run_candidate_evidence_claim_review_wizard(
+                    manifest_json=handoff, handoff_json=handoff, input_fn=cancel)
+            self.assertEqual(prompts, [])
+            target.write_bytes(saved)
+
+    def test_handoff_receipt_and_change_during_review(self) -> None:
+        self._register_selected()
+        output = self.root / "receipt-handoff"
+        self._run(self._prepare_args(output))
+        handoff = output / "review-handoff.json"
+        answers = iter(["synthetic-reviewer", "a", "", "r", "", "s"])
+        receipt = run_candidate_evidence_claim_review_wizard(
+            manifest_json=handoff, handoff_json=handoff,
+            input_fn=lambda _: next(answers), output_fn=lambda _: None)
+        self.assertEqual(receipt["review_handoff"]["path"], str(handoff.resolve()))
+        self.assertEqual(receipt["decision_count"], 2)
+        answers = iter(["synthetic-reviewer", "a", "", "r", "", "s"])
+
+        def mutate(prompt):
+            answer = next(answers)
+            if answer == "s":
+                handoff.write_bytes(handoff.read_bytes() + b" ")
+            return answer
+
+        with self.assertRaises(ValueError):
+            run_candidate_evidence_claim_review_wizard(
+                manifest_json=handoff, handoff_json=handoff, input_fn=mutate, output_fn=lambda _: None)
+
     def test_changed_report_and_incomplete_comparison_fail_before_output(self) -> None:
         self._register_selected()
         changed = json.loads(self.report.read_text(encoding="utf-8"))
@@ -180,6 +253,8 @@ class OnlineCaptureReviewHandoffTests(unittest.TestCase):
         self.assertEqual(handoff["claim_count"], 1)
         self.assertEqual(handoff["transcription_document_id"], image_id)
         self.assertTrue(handoff["transcription_review_attested"])
+        from caduti_fonti_report.document_analysis.online_capture_review_handoff import load_review_handoff
+        load_review_handoff(output / "review-handoff.json")
         self.assertFalse(handoff["claim_review_recorded"])
         markdown = (output / "review" / "candidate_claim_review_queue.md").read_text(encoding="utf-8")
         self.assertIn("Testo trascritto sintetico", markdown)

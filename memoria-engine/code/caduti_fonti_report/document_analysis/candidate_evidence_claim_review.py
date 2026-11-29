@@ -184,8 +184,13 @@ def build_candidate_evidence_claim_review(
 
 
 def run_candidate_evidence_claim_review_wizard(
-    *, manifest_json: Path, input_fn=None, output_fn=print, now_fn=None,
+    *, manifest_json: Path, input_fn=None, output_fn=print, now_fn=None, handoff_json: Path | None = None,
 ) -> dict[str, Any] | None:
+    handoff_reference = None
+    if handoff_json is not None:
+        from .online_capture_review_handoff import load_review_handoff
+
+        manifest_json, handoff_reference = load_review_handoff(handoff_json)
     manifest, manifest_hash, queue = _load_review_preview(manifest_json)
     items = queue["items"]
     if not items:
@@ -259,11 +264,15 @@ def run_candidate_evidence_claim_review_wizard(
     output_fn("\nRiepilogo: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     if ask("Confermare e scrivere la receipt review-only? [s/N]: ").strip().lower() not in {"s", "si", "y", "yes"}:
         return None
+    if handoff_json is not None:
+        if load_review_handoff(handoff_json) != (manifest_json, handoff_reference):
+            raise ValueError("Handoff changed while collecting decisions.")
     _, final_hash, final_queue = _load_review_preview(manifest_json)
     if final_hash != manifest_hash or final_queue != queue:
         raise ValueError("Review inputs changed while collecting decisions; no receipt can be recorded.")
     return {
         "@type": "CandidateEvidenceClaimReviewReceipt",
+        **({"review_handoff": handoff_reference} if handoff_reference else {}),
         "preview_manifest": {"path": str(manifest_json.resolve()), "sha256": manifest_hash},
         "claims_input": manifest["claims_input"],
         "source_documents_catalog": manifest["source_documents_catalog"],

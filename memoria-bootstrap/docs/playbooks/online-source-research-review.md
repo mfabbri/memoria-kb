@@ -444,3 +444,16 @@ eseguire nuove query.
 ### Decisioni umane: una per volta e con contesto
 
 Quando manca un'autorizzazione o serve scegliere una candidata, presentare una sola decisione per messaggio. Includere il contesto necessario: persona/profilo in esame, fonte abilitata, tentativo e query esatti, cosa è già stato eseguito, risultati candidati già presenti e cosa l'autorizzazione sblocca. Separare la valutazione di utilità dell'action (`BUONA`/`DUBBIA`/`INUTILE`) dall'autorizzazione alla ricerca e dalla risoluzione dell'identità. Registrare il perimetro letterale della risposta; un sì a un attempt non autorizza gli altri tentativi del piano, una nuova fonte o una query futura. Dopo la decisione, eseguire solo il perimetro autorizzato e comunicare run/artifact e prossimo comando CLI. Se non serve alcuna decisione, proseguire con il prossimo passaggio già autorizzato.
+
+### Aprire la review da un handoff completo
+
+`memoria review claims-wizard --handoff <run>/review-handoff.json --output <nuova-receipt.json>`
+apre direttamente la consegna di `claims-prepare`. `--handoff` e `--manifest`
+sono alternative esclusive. Il percorso `--manifest` conserva il contratto esistente.
+Prima della prima domanda il wizard verifica tipo, versione, flag, riferimenti
+SHA-256 obbligatori e opzionali e coerenza con la queue, inclusi catalogo,
+profilo, documento, citazioni e confronto con trascrizione. File mancanti,
+output intermedi senza handoff finale e artifact alterati bloccano la review.
+Alla conferma finale ripete la verifica e conserva nella receipt il riferimento
+`review_handoff` con path e hash. Gli hash attestano integrita rispetto alla
+consegna locale, senza autenticare autore o correttezza storica.

@@ -2,78 +2,48 @@
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
     "status": "completed",
-    "selected_at": "2026-11-28T22:19:17Z",
-    "updated_at": "2026-11-28T22:19:17Z",
+    "selected_at": "2026-11-29T11:21:45.093132+00:00",
+    "updated_at": "2026-11-29T11:24:30.962802+00:00",
     "roadmap_basis": [
         {
             "path": "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
-            "section": "T90-T91: prova guidata sintetica del percorso completo",
-            "reason": "Richiesta utente di provare registrazione, preparazione review, ulteriore evidenza e piano senza rete."
+            "section": "Dopo T91",
+            "reason": "Richiesta utente esplicita di consumo handoff nel wizard."
         }
     ],
     "increment": {
-        "id": "synthetic-rossi-offline-closure-20261128",
-        "title": "Aldo Rossi sintetico: review DUBBIA e chiusura del ciclo offline",
-        "objective": "Registrare la review di utilita confermata e chiudere il ciclo dimostrativo mantenendo esplicita la simulazione.",
+        "id": "t92-handoff-wizard-20261129",
+        "title": "Claims wizard da handoff verificato",
+        "objective": "Aprire handoff integri e rifiutare input incompleti o alterati prima degli input umani.",
         "scope": [
-            "Review DUBBIA con reviewer Marco Fabbri e nota confermata dall utente",
-            "Launcher feedback triage review-wizard e feedback outcome con review-summary",
-            "Chiusura closed_with_auditable_outcome in modalita offline_simulation; outcome precedente conservato"
+            "CLI --handoff, binding e gate offline"
         ],
         "out_of_scope": [
-            "Ricerche online o autorizzazioni live",
-            "Risoluzione della lacuna su comune di nascita/genitori",
-            "Fatti canonici o promozione claim"
+            "Rete e review reali",
+            "Scritture canoniche"
         ],
         "candidate_files": [
-            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-table.md",
-            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.json",
-            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.md",
-            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.json",
-            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.md",
-            "memoria-bootstrap/planning/current-work.json"
+            "memoria-engine/code/caduti_fonti_report/document_analysis/online_capture_review_handoff.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
+            "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
+            "memoria-engine/tests/test_online_capture_review_handoff.py"
         ],
-        "stop_condition": "Ciclo offline chiuso con review umana; nessuna ricerca online autorizzata o avviata."
+        "stop_condition": "Gate offline passato e guida aggiornata."
     },
     "verification": {
         "result": "passed",
         "tests": [
-            "Launcher feedback triage review-wizard exit 0: DUBBIA, Marco Fabbri, nota confermata e accepted_count=1.",
-            "Launcher feedback outcome exit 0 con review-summary; closed_with_auditable_outcome e offline_simulation.",
-            "Verificati hash action-set matched, decisione DUBBIA, piano/azione collegati e zero documenti aggiunti.",
-            "Piano execution_allowed=false, online_search_started=false; esito precedente conservato."
+            "7 handoff tests, 21 candidate review tests, 8 document comparison tests passed",
+            "Ruff domain/test files passed; CLI has preexisting I001/UP035",
+            "Planner schema/routing validation passed"
         ],
         "documentation_touchpoints": [
-            "memoria-bootstrap/planning/current-work.json"
+            "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
         ],
-        "notes": "Chiusura esclusivamente dimostrativa offline, esito no_results simulato. Lacuna su comune di nascita e genitori aperta. Review con identita dichiarata Marco Fabbri, non autenticata; tempi wizard non rappresentano la durata complessiva della valutazione in chat. Nessuna nuova ricerca.",
-        "task_envelope": {
-            "mode": "discovery-lite",
-            "repositories": [
-                "me.mo.ri.a-kb"
-            ],
-            "read_set": [
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\feedback-actions.json",
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\feedback-plan.json",
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\simulated-feedback-outcome.json"
-            ],
-            "write_set": [
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-table.md",
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.json",
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.md",
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.json",
-                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.md",
-                "memoria-bootstrap/planning/current-work.json"
-            ],
-            "test_command": "memoria feedback triage review-wizard; memoria feedback outcome; schema/routing planner",
-            "stop_conditions": [
-                "Nessuna rete",
-                "Usare solo decisione e nota confermate",
-                "Fermarsi alla chiusura offline"
-            ]
-        }
+        "notes": "Modello attivo gpt-6.1-sol dichiarato dal client, route configurata 6.2 distinta. Nessuna delega."
     },
     "session_notes": [
+        "2026-11-29: T92 completed/passed. claims-wizard --handoff verifica riferimenti e queue prima dei prompt, ricontrolla alla conferma e conserva riferimento nella receipt. 36 test offline passati. Modello attivo gpt-6.1-sol, route configurata distinta. Nessuna review reale o rete.",
         "2026-11-28: Utente conferma salvataggio review DUBBIA con Marco Fabbri e chiusura demo Rossi Aldo. Launcher triage review-wizard salva nota confermata; feedback outcome con review-summary produce closed_with_auditable_outcome, offline_simulation, no_results. Provenance action-set matched, nessun documento o fatto nuovo. Outcome precedente conservato; piano execution_allowed=false. Artifact utility-review-* e closed-simulated-outcome.* nella demo .runtime.",
         "2026-11-28: Aldo Rossi sintetico, simulazione offline completed/passed. Launcher feedback outcome salva feedback-loop-outcome:ebf2ce8fd2464569 con no_results/offline_simulation, solo cognome-nome-contains Rossi/Aldo; piano feedback-search-plan:a8a0a79404fb519c. Zero documenti, pending_historian_approval, nessuna rete o autorizzazione online. JSON/MD in planning/.runtime/demo-offline-20261128/simulated-feedback-outcome.*.",
         "2026-11-28: Utente conferma selezione esclusivamente offline per Aldo Rossi sintetico: partigiani_italia, solo cognome-nome-contains, cognome Rossi e nome Aldo (contains). solo-cognome-contains escluso. Nessuna autorizzazione online concessa, nessuna ricerca avviata. Piano salvato invariato, execution_allowed=false e online_search_started=false.",
@@ -310,8 +280,8 @@
         "2026-11-24 bendini-transcription-human-review completed via installed memoria: user-provided recto Formazione text, declared transcriber/reviewer, explicit accept reading, no note and final save yes. Saved draft/text/manifest/receipt in external run bendini-transcription-review-20261124-recto; CLI review_complete=true, decision_count=1, claim/promotion/canonical/identity/machine-pass flags false. Verso excluded by user; initial two-image session cancelled without writes. No invented answers, OCR/VLM, research or new claims. Old out-of-procedure sheet still NOT VALIDATED. Focus/roadmap/playbook updated; next comparison not started."
     ],
     "next_action": {
-        "mode": "none",
-        "description": "Ciclo sintetico offline chiuso con review DUBBIA di Marco Fabbri. Lacuna storica aperta; nessuna ricerca online autorizzata o avviata. Nessun task successivo aperto."
+        "mode": "recalculate",
+        "description": "Slice conclusa; nessun task successivo selezionato."
     },
     "routing": {
         "model": "gpt-6.2-sol",

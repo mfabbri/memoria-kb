@@ -1301,17 +1301,19 @@ def _command_review_claims_wizard(args: argparse.Namespace) -> int:
         run_candidate_evidence_claim_review_wizard,
     )
 
-    manifest_path, output_path = Path(args.manifest), Path(args.output)
+    manifest_path = Path(args.manifest or args.handoff)
+    output_path = Path(args.output)
     try:
         if not sys.stdin.isatty():
             raise ValueError("Claim review wizard requires an interactive terminal.")
         if output_path.exists():
             raise ValueError("Review receipt output must be new.")
-        receipt = run_candidate_evidence_claim_review_wizard(manifest_json=manifest_path)
+        receipt = run_candidate_evidence_claim_review_wizard(
+            manifest_json=manifest_path, handoff_json=Path(args.handoff) if args.handoff else None)
         if receipt is None:
             print("Review annullata o non confermata; nessuna receipt scritta.")
             return 0
-        protected = [manifest_path, Path(receipt["claims_input"]["path"])] + [
+        protected = [manifest_path, Path(receipt["preview_manifest"]["path"]), Path(receipt["claims_input"]["path"])] + [
             Path(ref["path"]) for ref in receipt["preview_artifacts"].values()
         ]
         catalog_path = Path(receipt["source_documents_catalog"]["path"])
@@ -4021,7 +4023,9 @@ def build_parser() -> argparse.ArgumentParser:
     review_source_lineage.set_defaults(handler=_command_review_source_lineage_preview)
     review_claims_wizard = review_subparsers.add_parser(
         "claims-wizard", help="Revisiona un claim per volta e scrive una receipt solo dopo conferma.")
-    review_claims_wizard.add_argument("--manifest", required=True, help="Manifest esatto di claims-preview.")
+    review_claims_input = review_claims_wizard.add_mutually_exclusive_group(required=True)
+    review_claims_input.add_argument("--manifest", help="Manifest esatto di claims-preview.")
+    review_claims_input.add_argument("--handoff", help="review-handoff.json completo di claims-prepare.")
     review_claims_wizard.add_argument("--output", required=True, help="Nuova receipt review-only.")
     review_claims_wizard.set_defaults(handler=_command_review_claims_wizard)
     review_claims_updates = review_subparsers.add_parser(

@@ -2,6 +2,14 @@
 
 Data di impianto: 2026-07-12; T91a-T91c consegnati il 2026-11-28
 
+## T92 - apertura del wizard da handoff (completato 2026-11-29)
+
+Gap verificato e selezionato su richiesta utente: il wizard richiedeva il manifest
+interno di T91. Ora `claims-wizard --handoff` verifica artifact e binding prima
+di qualsiasi input umano, riusa il loader della preview e ricontrolla l'handoff
+alla conferma. Receipt con riferimento hash-bound, compatibilita `--manifest`.
+Gate offline: 7 test handoff, 21 review e 8 confronto, tutti passati.
+
 ## T91 — handoff dalla cattura registrata alla review (P0; T91a-T91c completati)
 
 **Gap verificato:** T90 registra nel catalogo testo e immagini, ma il percorso

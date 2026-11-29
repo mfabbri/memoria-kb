@@ -1,6 +1,14 @@
 # Focus operativo Me.Mo.Ri.A — 2026-11-28
 
-## Stato corrente: T91a-T91c consegnati
+## T92 consegnato (2026-11-29)
+
+`claims-wizard --handoff` apre `review-handoff.json` dopo controllo dei
+riferimenti e della queue, prima della prima domanda. Alla conferma ricontrolla
+l'handoff e ne conserva path/hash nella receipt. Gate offline di 36 test passati,
+inclusi compatibilita manifest e confronto trascrizione. Nessuna review reale.
+Il prossimo incremento resta da selezionare.
+
+## Stato precedente: T91a-T91c consegnati
 
 Su richiesta dell'utente sono stati completati altri tre incrementi funzionali.
 Il launcher `memoria review claims-prepare` prepara una review queue a partire

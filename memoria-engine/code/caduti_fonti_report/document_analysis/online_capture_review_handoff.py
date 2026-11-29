@@ -23,6 +23,54 @@ def _reference(path: Path) -> dict[str, str]:
     return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+def load_review_handoff(path: Path) -> tuple[Path, dict[str, str]]:
+    """Validate a completed handoff before allowing interactive review."""
+    from .candidate_evidence_claim_review import _checked_reference, _load_review_preview
+
+    reference = _reference(path)
+    payload = json.loads(path.read_bytes())
+    if (not isinstance(payload, dict) or payload.get("@type") != "OnlineCaptureReviewHandoff"
+            or payload.get("schema_version") != "1.0" or payload.get("review_status") != "unreviewed"):
+        raise ValueError("Expected a completed OnlineCaptureReviewHandoff v1.0.")
+    for flag in ("human_review_recorded", "claim_review_recorded", "claim_promotion_allowed", "canonical_write_allowed"):
+        if payload.get(flag) is not False:
+            raise ValueError(f"Invalid handoff flag: {flag}.")
+    required = ("source_report", "candidate_claims", "candidate_claims_manifest", "review_manifest")
+    for key in required:
+        _checked_reference(payload.get(key), key)
+    for key in ("processed_text", "quote_verification", "transcription_receipt"):
+        if key in payload:
+            _checked_reference(payload[key], key)
+    if ("processed_text" in payload) != ("quote_verification" in payload):
+        raise ValueError("Incomplete handoff quote diagnostics.")
+    manifest_path = Path(payload["review_manifest"]["path"])
+    manifest, _, queue = _load_review_preview(manifest_path)
+    if (manifest["claims_input"] != payload["candidate_claims"]
+            or manifest["source_documents_catalog"] != payload.get("source_documents_catalog")
+            or len(queue["items"]) != payload.get("claim_count") or not queue["items"]
+            or any(item["profile_id"] != payload.get("profile_id")
+                   or item["source_document_id"] != payload.get("source_document_id") for item in queue["items"])
+            or manifest.get("quote_verification") != payload.get("quote_verification")):
+        raise ValueError("Handoff differs from its review queue.")
+    comparison = manifest.get("document_comparison")
+    if payload.get("transcription_review_attested") is not bool(comparison):
+        raise ValueError("Invalid handoff transcription binding.")
+    if comparison:
+        if any(payload.get(key) != comparison.get(other) for key, other in (
+            ("comparison_claim_id", "claim_id"), ("transcription_document_id", "transcription_document_id"),
+            ("transcription_receipt", "transcription_receipt"),
+        )):
+            raise ValueError("Handoff differs from its document comparison.")
+    elif any(key in payload for key in ("comparison_claim_id", "transcription_document_id", "transcription_receipt")):
+        raise ValueError("Unexpected handoff comparison.")
+    claims_manifest = json.loads(Path(payload["candidate_claims_manifest"]["path"]).read_bytes())
+    if claims_manifest.get("source_report") != payload["source_report"]:
+        raise ValueError("Handoff source report differs from claim provenance.")
+    if _reference(path) != reference:
+        raise ValueError("Handoff changed during validation.")
+    return manifest_path, reference
+
+
 def _require_registered_capture(database_path: Path, capture: Any) -> dict[str, Any]:
     catalog = resolve_source_documents(database_path, {capture.document_id})
     uri = database_path.resolve().as_uri() + "?mode=ro"
