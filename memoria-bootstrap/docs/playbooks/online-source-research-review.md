@@ -41,6 +41,10 @@ esclusi anche se riappaiono nel piano. `--execute-first-planned-attempt`, un
 piano `ready_for_review` o una decisione `BUONA` non sostituiscono
 l'autorizzazione per fonte e query.
 
+Con `--source` il runner carica dal registry la sola fonte richiesta.
+Le voci locali con `query_mode: manual_only` restano fuori dal caricamento
+di una ricerca esplicitamente limitata a una fonte online.
+
 **Attenzione:** `--include-search-plan` aggiunge il piano al report, ma non
 attiva una modalità preview. Anche senza `--attempt-id`, il comando esegue la
 strategia standard della fonte, che può lanciare più query. Prima di invocarlo
@@ -87,6 +91,29 @@ Usare il database operativo già configurato nel workspace. Non crearne uno
 scratch quando la richiesta riguarda il catalogo reale e non scrivere nel DB con
 script o SQL diretti.
 
+Per un dettaglio gia' acquisito, scegliere il profilo e l'ID del report salvato.
+La preview non scrive; verificare il riepilogo prima di ripetere con `--apply`:
+
+```powershell
+memoria documents register-online-source `
+  --database <database-operativo-esistente> `
+  --source-report <report-online-salvato.json> `
+  --profile-id <profilo-del-report> `
+  --document-id <id-dettaglio-testuale>
+```
+
+Il comando verifica report, sidecar, file e digest e registra l'ID originale
+con path, provenance e stato `unreviewed`. Per una singola immagine acquisita,
+usare il suo ID e `--image` dopo che il parent testuale e' presente nel catalogo;
+l'immagine conserva `claim_eligible=false`. Per registrare parent e tutte le
+immagini gia' acquisite in una sola transazione, selezionare l'ID del parent e
+aggiungere `--include-related-images`. Una collisione o cattura alterata ferma
+l'apply senza registrazioni parziali. Non interpretare immagini o risolvere
+identita' sulla base della registrazione.
+
+La modalita' seguente resta disponibile per un estratto online inserito
+manualmente, senza file catturato:
+
 Prima eseguire il comando in preview:
 
 ```powershell
@@ -105,8 +132,9 @@ idempotente; la pagina rimane `unreviewed`. `excerpt_only` non significa che
 l'intera pagina sia stata archiviata: non dichiarare un archivio completo se
 non esiste un file acquisito e verificabile.
 
-Non correggere un record esistente sovrascrivendolo. Per la sola correzione
-intenzionale del titolo è disponibile `--expected-existing-title`, che richiede
+Non correggere un record esistente sovrascrivendolo. Nella modalita' manuale,
+per la sola correzione intenzionale del titolo è disponibile
+`--expected-existing-title`, che richiede
 il titolo corrente esatto e verifica anche ID, fonte, URL e data.
 
 ### Sidecar acquisiti dal connettore
@@ -193,6 +221,46 @@ Il launcher ha salvato una decisione di lettura, non una nuova EvidenceClaim.
 La vecchia scheda fuori procedura resta non validata e non e' un input ammesso.
 T41 resta sospeso; non avviare altre review o ricerche senza perimetro autorizzato.
 
+### Confronto della trascrizione durante la review di un claim
+
+`claims-preview` può associare a un claim una porzione trascritta e confermata
+dal `transcription-wizard`. Gli input sono i testi e le receipt originali.
+Il confronto conserva separatamente gli ID del claim, dell'immagine e del
+parent. La scelta del collegamento è esplicita e resta soggetta alla review.
+
+```powershell
+memoria review claims-preview `
+  --claims-json <CandidateEvidenceClaimSet.json> `
+  --source-documents-db <catalogo-esistente.sqlite> `
+  --quote-verification <quote-verification.json> `
+  --claim-id <claim-da-revisionare> `
+  --comparison-claim-id <claim-da-confrontare> `
+  --transcription-receipt <transcription-review-receipt.json> `
+  --transcription-document-id <source-document-id-immagine-recto> `
+  --output-dir <nuova-directory-preview>
+
+memoria review claims-wizard `
+  --manifest <nuova-directory-preview/candidate_claim_review_manifest.json> `
+  --output <nuova-directory-review/receipt.json>
+```
+
+`--claim-id` è ripetibile e limita la coda ai claim selezionati. In sua assenza
+la coda comprende tutti i claim dell'input. Il quote-check deve riferirsi
+all'intero input originale; la citazione del claim da confrontare deve avere
+esito `exact_match`. Le tre opzioni del confronto vanno fornite insieme e
+associano una sola immagine a un solo claim nella preview.
+
+Il launcher verifica receipt completa, decisione `accept_transcription`,
+manifest, draft, testo, report di acquisizione e binding immagine/parent/sidecar.
+Il Markdown e il wizard mostrano entrambe le letture, la porzione coperta e
+il riferimento alla receipt. Il testo confermato conserva `claim_eligible=false`.
+La receipt dei claim include il contesto di confronto e i relativi hash.
+Prima del salvataggio tutti gli input sono ricontrollati; annullamento e input
+alterati impediscono una nuova receipt. Le preview precedenti restano supportate.
+
+Per i dati reali usare una nuova directory nel data root e attendere le scelte
+del reviewer. La decisione storica resta distinta dalla conferma della lettura.
+
 ### Copie locali, lineage e fedelta' delle citazioni
 
 Quando l'utente fornisce una directory di documenti e autorizza l'inventario
@@ -249,6 +317,36 @@ due fonti indipendenti. Mantenere visibili lineage e conflitti; non promuovere
 claim, non risolvere identita' o date divergenti e non modificare i profili.
 
 ## 3. Generare la preview
+
+### Claim persona da una cattura online gia' registrata (T91)
+
+Per un solo dettaglio testuale registrato con T90, il launcher prepara claim e
+review queue senza assemblare manualmente gli artifact intermedi:
+
+```powershell
+memoria review claims-prepare `
+  --report-json <report-online-salvato.json> `
+  --profile-id <profilo-del-report> `
+  --source-document-id <id-dettaglio-testuale> `
+  --source-documents-db <database-operativo-esistente> `
+  --output-dir <nuova-directory-handoff> `
+  --quote-check
+```
+
+`--quote-check` aggiunge estrazione del testo e diagnostica exact/not_exact;
+senza il flag restano claim e review queue. Il comando confronta il payload
+del catalogo con la cattura verificata, separa gli omonimi e scrive
+`review-handoff.json` solo a completamento. Un `not_exact` resta visibile nella
+queue e richiede valutazione, senza correzione o decisione automatica.
+
+Per confrontare un solo claim con un'immagine figlia gia' trascritta e
+revisionata, aggiungere insieme `--comparison-claim-id <claim-id>`,
+`--transcription-receipt <receipt.json>` e
+`--transcription-document-id <id-immagine>`. Il comando verifica parent,
+catalogo e receipt, poi include il confronto nella queue. Usare il percorso
+`review_manifest` stampato per il wizard di review: questo handoff non registra
+una decisione umana. In caso di errore dopo una fase di scrittura, gli artifact
+intermedi non sono un handoff completo; fare riferimento solo al file finale.
 
 Preparare gli input macchina necessari a partire dall'estratto reale e dalla
 provenienza verificata; l'utente non deve crearli o compilarli. Poi eseguire il

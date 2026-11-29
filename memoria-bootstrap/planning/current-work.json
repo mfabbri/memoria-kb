@@ -2,78 +2,105 @@
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
     "status": "completed",
-    "selected_at": "2026-11-24T20:59:50Z",
-    "updated_at": "2026-11-24T21:16:17Z",
+    "selected_at": "2026-11-28T22:19:17Z",
+    "updated_at": "2026-11-28T22:19:17Z",
     "roadmap_basis": [
         {
             "path": "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
-            "section": "T88 - Review umana della trascrizione tramite memoria",
-            "reason": "User explicitly authorized a guided real transcription-wizard session for the two existing Bendini images; every transcription and decision must come from the user."
+            "section": "T90-T91: prova guidata sintetica del percorso completo",
+            "reason": "Richiesta utente di provare registrazione, preparazione review, ulteriore evidenza e piano senza rete."
         }
     ],
     "increment": {
-        "id": "bendini-transcription-human-review-20261124",
-        "title": "Bendini: trascrizione e review umana guidate da CLI",
-        "objective": "Run installed memoria transcription-wizard on the two already acquired image IDs; forward only literal user-supplied text and decisions and save only after explicit final confirmation.",
+        "id": "synthetic-rossi-offline-closure-20261128",
+        "title": "Aldo Rossi sintetico: review DUBBIA e chiusura del ciclo offline",
+        "objective": "Registrare la review di utilita confermata e chiudere il ciclo dimostrativo mantenendo esplicita la simulazione.",
         "scope": [
-            "T49 acquired report and image:1 only, through memoria",
-            "User excluded verso transcription; its note is not interpreted or entered",
-            "Interactive human transcription, scope/coverage and separate review decisions",
-            "New external run bendini-transcription-review-20261124-recto after user final confirmation"
+            "Review DUBBIA con reviewer Marco Fabbri e nota confermata dall utente",
+            "Launcher feedback triage review-wizard e feedback outcome con review-summary",
+            "Chiusura closed_with_auditable_outcome in modalita offline_simulation; outcome precedente conservato"
         ],
         "out_of_scope": [
-            "Assistant-authored transcription, coverage or review decisions",
-            "OCR/VLM, new searches, claims or canonical writes",
-            "Reuse or validation of the previous out-of-procedure sheet"
+            "Ricerche online o autorizzazioni live",
+            "Risoluzione della lacuna su comune di nascita/genitori",
+            "Fatti canonici o promozione claim"
         ],
         "candidate_files": [
-            "memoria-bootstrap/planning/current-work.json",
-            "P:/Comune/Me.Mo.Ri.a/risultati/runs/bendini-transcription-review-20261124-recto",
-            "Affected current-state documentation after the human-session outcome"
+            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-table.md",
+            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.json",
+            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.md",
+            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.json",
+            "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.md",
+            "memoria-bootstrap/planning/current-work.json"
         ],
-        "stop_condition": "Wait at every prompt for user input; do not manufacture answers or save before explicit final confirmation."
+        "stop_condition": "Ciclo offline chiuso con review umana; nessuna ricerca online autorizzata o avviata."
     },
     "verification": {
         "result": "passed",
         "tests": [
-            "Installed memoria transcription-wizard validated selected image/parent/sidecar/report hashes and rechecked inputs before saving",
-            "Original two-image CLI session cancelled: no writes or receipt reported; new recto-only session used only prior literal user answers",
-            "User supplied transcription, reviewer identity, accept decision, no-note choice and explicit final save confirmation; memoria returned review_complete=true and decision_count=1",
-            "Planner JSON schema/routing, scoped diff and preservation of prior notes/history; current documentation consistency"
+            "Launcher feedback triage review-wizard exit 0: DUBBIA, Marco Fabbri, nota confermata e accepted_count=1.",
+            "Launcher feedback outcome exit 0 con review-summary; closed_with_auditable_outcome e offline_simulation.",
+            "Verificati hash action-set matched, decisione DUBBIA, piano/azione collegati e zero documenti aggiunti.",
+            "Piano execution_allowed=false, online_search_started=false; esito precedente conservato."
         ],
         "documentation_touchpoints": [
-            "memoria-bootstrap/docs/current-focus.md",
-            "memoria-bootstrap/docs/current-next-increment.md",
-            "memoria-bootstrap/docs/roadmap/00-roadmap-master.md",
-            "memoria-bootstrap/docs/roadmap/01-mvp-roadmap.md",
-            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
-            "memoria-bootstrap/docs/decision-log.md",
-            "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
+            "memoria-bootstrap/planning/current-work.json"
         ],
-        "notes": "Human recto-only transcription session completed through installed memoria; exit code 0 and CLI output report receipt at P:/Comune/Me.Mo.Ri.a/risultati/runs/bendini-transcription-review-20261124-recto/transcription-review-receipt.json, review_complete=true, one accept_transcription. User limited coverage to the Formazione field, provided text and declared transcriber/reviewer, confirmed reading, chose no note and explicitly confirmed save. Verso excluded without transcription, illegibility label or interpretation. Session 30329 cancelled without writes; session 4248 saved the recto-only run. Source bindings/hashes rechecked by memoria; no separate-script document analysis. Claim eligibility, promotion, canonical/profile writes, identity resolution and machine_pass remain false as reported by the CLI. No OCR/VLM or network, new claim or historical conflict resolution. Prior out-of-procedure sheet remains NOT VALIDATED. Current-state docs updated; old history preserved.",
+        "notes": "Chiusura esclusivamente dimostrativa offline, esito no_results simulato. Lacuna su comune di nascita e genitori aperta. Review con identita dichiarata Marco Fabbri, non autenticata; tempi wizard non rappresentano la durata complessiva della valutazione in chat. Nessuna nuova ricerca.",
         "task_envelope": {
             "mode": "discovery-lite",
             "repositories": [
                 "me.mo.ri.a-kb"
             ],
             "read_set": [
-                "Current focus, planner summary and transcription-wizard playbook",
-                "T49 acquired report and selected recto image consumed only by memoria; verso excluded at user request"
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\feedback-actions.json",
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\feedback-plan.json",
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\simulated-feedback-outcome.json"
             ],
             "write_set": [
-                "memoria-bootstrap/planning/current-work.json",
-                "External run bendini-transcription-review-20261124-recto after user final confirmation",
-                "Affected current-state documentation after outcome"
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-table.md",
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.json",
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\utility-review-summary.md",
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.json",
+                "memoria-bootstrap\\planning\\.runtime\\demo-offline-20261128\\closed-simulated-outcome.md",
+                "memoria-bootstrap/planning/current-work.json"
             ],
-            "test_command": "Use installed memoria documents transcription-wizard; schema/routing checks for planner metadata only.",
+            "test_command": "memoria feedback triage review-wizard; memoria feedback outcome; schema/routing planner",
             "stop_conditions": [
-                "Await user answer at each content/decision prompt",
-                "No OCR/VLM/network or direct document analysis outside memoria",
-                "No canonical write or validity assigned to the old handoff"
+                "Nessuna rete",
+                "Usare solo decisione e nota confermate",
+                "Fermarsi alla chiusura offline"
             ]
         }
     },
     "session_notes": [
+        "2026-11-28: Utente conferma salvataggio review DUBBIA con Marco Fabbri e chiusura demo Rossi Aldo. Launcher triage review-wizard salva nota confermata; feedback outcome con review-summary produce closed_with_auditable_outcome, offline_simulation, no_results. Provenance action-set matched, nessun documento o fatto nuovo. Outcome precedente conservato; piano execution_allowed=false. Artifact utility-review-* e closed-simulated-outcome.* nella demo .runtime.",
+        "2026-11-28: Aldo Rossi sintetico, simulazione offline completed/passed. Launcher feedback outcome salva feedback-loop-outcome:ebf2ce8fd2464569 con no_results/offline_simulation, solo cognome-nome-contains Rossi/Aldo; piano feedback-search-plan:a8a0a79404fb519c. Zero documenti, pending_historian_approval, nessuna rete o autorizzazione online. JSON/MD in planning/.runtime/demo-offline-20261128/simulated-feedback-outcome.*.",
+        "2026-11-28: Utente conferma selezione esclusivamente offline per Aldo Rossi sintetico: partigiani_italia, solo cognome-nome-contains, cognome Rossi e nome Aldo (contains). solo-cognome-contains escluso. Nessuna autorizzazione online concessa, nessuna ricerca avviata. Piano salvato invariato, execution_allowed=false e online_search_started=false.",
+        "2026-11-28: Demo sintetica Rossi Aldo completed/passed. Utente conferma reviewer Marco Fabbri, motivazione e salvataggio: claims-wizard produce needs_more_evidence. Launcher crea 1 action e 1 piano partigiani_italia (2 attempt proposti), nota e collegamenti verificati. execution_allowed=false; online_search_started=false. Artifact in planning/.runtime/demo-offline-20261128.",
+        "2026-11-28: Avviata demo guidata sintetica Rossi Aldo in planning/.runtime/demo-offline-20261128. Dal launcher cattura registered e claims-prepare con exact_match 1/1. In attesa di decisione/reviewer/nota umani; nessuna receipt, feedback, piano o ricerca online ancora prodotti.",
+        "2026-11-28: T91c completed/passed. claims-prepare collega un claim esatto a receipt di trascrizione gia revisionata, verifica immagine figlia e parent registrati, genera queue consumabile dal claims-wizard. Receipt invalida o parent diverso bloccano prima dell output; nessuna review reale.",
+        "2026-11-28: T91b completed/passed. --quote-check estrae il testo della cattura selezionata e collega diagnostica exact_match/not_exact alla review queue; nessuna promozione o decisione automatica.",
+        "2026-11-28: T91a completed/passed. claims-prepare dal launcher usa report, profilo, ID e catalogo T90 per produrre claim/queue; payload esatto nel catalogo richiesto, omonimi separati, alias manuale o report/file alterati rifiutati.",
+        "2026-11-28: Utente autorizza tre incrementi successivi. Selezionata T91a-c dal gap catalogo T90 -> review: handoff claims, quote diagnostica e confronto opzionale con receipt revisionata; in_progress/pending, solo fixture offline.",
+        "2026-11-28: T90c completed/passed. Dal launcher, parent e due immagini acquisite registrati in una transazione su SQLite temporaneo; preview/retry, tampering e collisione senza write parziali. Claims-build -> text-extract -> evidence-verify exact 1/1 -> claims-preview risolvono ID originale. Nessun dato reale.",
+        "2026-11-28: T90b completed/passed. Registrazione di una singola immagine acquisita per ID con parent testuale gia registrato; sidecar/hash/parent verificati e claim_eligible=false mantenuto. Launcher offline, nessun OCR o review.",
+        "2026-11-28: T90a completed/passed. Registrazione testuale da report salvato con ID originale, path e digest/provenance distinti; preview/apply/retry, collisione con estratto manuale e tampering verificati dal launcher su fixture offline.",
+        "2026-11-28: Su richiesta utente, architetto ha selezionato T90a dopo verifica del gap acquisizione-catalogo-consumer. Roadmap/focus/avvio allineati. Planner selected/pending per sviluppo offline dal launcher; nessuna analisi di schede, ricerca live, apply DB reale o test di prodotto T90a in questa sessione.",
+        "2026-11-28: Andreoli ricerca autorizzata completed/passed. Solo partigiani_italia/cognome-nome-contains eseguito, query matched. 2 dettagli omonimi, 4 immagini, 16 claim unreviewed nel run andreoli-partigiani-cognome-nome-20261128. Outcome needs_manual_review, pending_historian_approval, memoria recuperabile. Blocco manual_only del runner risolto prima della rete, 29 test passati. Gli altri attempt restano esclusi; nessun fatto canonico o identita risolta.",
+        "2026-11-28: utente autorizza ora la ricerca live su Andreoli, solo partigiani_italia/cognome-nome-contains, cognome Andreoli e nome Dino. Avviata slice con nuovo run andreoli-partigiani-cognome-nome-20261128. Gli altri attempt restano esclusi.",
+        "2026-11-28: autorizzazione di perimetro confermata esplicitamente dall'utente per person:purocielo:andreoli-dino. Fonte partigiani_italia. Unico attempt cognome-nome-contains. Query del form cognome=Andreoli, cognome_op=contains, nome=Dino, nome_op=contains. Esclusi cognome-nome-nascita e solo-cognome-contains. Riferimento al piano feedback-search-plan:d8a5189e8ea33a34 nel run andreoli-human-feedback-review-20261128/feedback/plan-selected-sources.json. L'utente richiede soltanto la registrazione: nessuna ricerca online avviata. Attendere una successiva istruzione esplicita per eseguire il perimetro autorizzato.",
+        "2026-11-28: Andreoli completed/passed per review -> feedback -> piano offline dal launcher. Utente Marco Fabbri conferma nuova needs_more_evidence e salvataggio. Una azione, un piano pronto a review con 3 attempt partigiani_italia, retry hash-identico. Rimosso blocco manual_only nel registry con filtro selettivo, 31 test passati. Run andreoli-human-feedback-review-20261128; piano valido plan-selected-sources.json, diagnostico skipped preservato. Zero rete/canonici. Ciclo live ancora da replicare.",
+        "2026-11-28: utente Marco Fabbri conferma nota e salvataggio della nuova review Andreoli, poi autorizza azione e piano dal launcher senza ricerche online. Receipt salvata dal wizard exit 0. Selezionata partigiani_italia come fonte candidata del piano, senza attestare indipendenza.",
+        "2026-11-28: utente richiede review guidata del claim Andreoli per individuare lacuna e registrare richiesta motivata. Ripresa della slice, nuova preview/receipt via launcher nel run andreoli-human-feedback-review-20261128; input umani e conferma ancora da raccogliere.",
+        "2026-11-28: verifica secondo caso T89 Andreoli blocked/partial. Launcher inventory 1 receipt/1 accept_candidate, 4 riferimenti verificati e catalogo corrente. feedback actions exit 1: manca needs_more_evidence umano motivato. Log/inventory nel run esterno t89-andreoli-feedback-path-check-20261128; zero azioni e piani. Nessun assemblaggio o nuova decisione storica.",
+        "2026-11-28: avviata verifica reale del percorso sul secondo caso T89 Dino Andreoli. Selezionato claim death.place dalla receipt pregressa; esecuzione esclusivamente launcher, nuovo run esterno, stop al primo prerequisito mancante.",
+        "2026-11-28: claim-review-feedback completato. 98 test e launcher actions/plan ripetuti con output identici; concorrenza, recupero parziale e provenance da confronto verificati. Note/fonti/claim selezionati espliciti, output preview. ResourceWarning SQLite nelle fixture preesistenti; nessun test fallito. Nessun task successivo aperto.",
+        "2026-11-28: avviata seconda funzionalita su richiesta utente: needs_more_evidence selezionati verso feedback actions e piani esistenti, con retry idempotente. Fixture offline, nessun run live o scrittura canonica.",
+        "2026-11-28: claims-document-comparison completato; 59 test, preview e wizard dal launcher (terminale interattivo sintetico), receipt compatibile con consumer esistente. Ruff/schema/diff verificati. Nessuna review reale. Copertura: una immagine per un claim nella preview; selezione claim ripetibile. Modello attivo gpt-6.1-sol registrato, route configurata distinta.",
+        "2026-11-28: avviata su richiesta utente la funzionalita confronto documentale nel launcher. Test offline sintetici, nessuna decisione storica. Modello attivo gpt-6.1-sol, route configurata 6.2 Sol mantenuta distinta nella nota.",
+        "2026-11-28: rettifica confronto composto con PowerShell fuori dal launcher: appunto non validato escluso dagli input probatori. Quote-check memoria validi. Stato blocked/partial: manca consumo della receipt di trascrizione nel wizard claim. Review architetturale richiesta dall'utente, implementazione da avviare.",
+        "2026-11-28: confronto offline Formazione salvato in P:/Comune/Me.Mo.Ri.a/risultati/runs/bendini-formation-comparison-20261128-v1/formation-comparison.json (awaiting_human_review). CLI quote-check 1/1 e 9/9 exact. Due decisioni T61 needs_more_evidence, nessun nuovo claim o decisione storica.",
         "2026-11-15: T61 claim 1/3 completed via installed claims-wizard: death-date DOCX accept_candidate with exact ProcessedDocumentText span; new receipt in persistent run, canonical writes disabled. Original T55 receipt/claim unchanged. Exact quote verified 1/1 and catalog-bound preview verified.",
         "2026-11-15: T61 opened after user said proceed on the three T55 quote mismatches. Scope limited to exact-source diagnosis and one-at-a-time human decisions; existing claims and receipt remain immutable.",
         "2026-11-15: T60 completed; offline memory-view fixture verifies lineage and quote-verification artifact paths and SHA-256 in the returned and serialized view. 3 focused tests, planner schema validation with jsonschema, and diff check pass; no runtime or real data changed.",
@@ -283,15 +310,15 @@
         "2026-11-24 bendini-transcription-human-review completed via installed memoria: user-provided recto Formazione text, declared transcriber/reviewer, explicit accept reading, no note and final save yes. Saved draft/text/manifest/receipt in external run bendini-transcription-review-20261124-recto; CLI review_complete=true, decision_count=1, claim/promotion/canonical/identity/machine-pass flags false. Verso excluded by user; initial two-image session cancelled without writes. No invented answers, OCR/VLM, research or new claims. Old out-of-procedure sheet still NOT VALIDATED. Focus/roadmap/playbook updated; next comparison not started."
     ],
     "next_action": {
-        "mode": "recalculate",
-        "description": "Saved human-reviewed recto Formazione transcription only; verso excluded. Next candidate, not started: versioned comparison with portal text for a separate historical claim decision. Old sheet unvalidated; no automatic claim change or research."
+        "mode": "none",
+        "description": "Ciclo sintetico offline chiuso con review DUBBIA di Marco Fabbri. Lacuna storica aperta; nessuna ricerca online autorizzata o avviata. Nessun task successivo aperto."
     },
     "routing": {
         "model": "gpt-6.2-sol",
         "agent": "parent",
         "tier": "medium",
         "reasoning_effort": "medium",
-        "rationale": "Configured policy v3.2 parent route retained for guided human CLI session; actual client model/effort not independently verified. No delegation or autonomous historical decisions.",
+        "rationale": "Route configurata v3.2 per parent Sol/medium; modello effettivo della sessione gpt-6.1-sol dichiarato dal runtime. Nessuna delega; nessuna disponibilita /model attestata.",
         "task_class": "discovery",
         "policy_version": "3.2",
         "trace": [
@@ -573,6 +600,33 @@
                 "tier": "medium",
                 "at": "2026-11-21T19:34:33Z",
                 "reason": "Configured parent route for T87/T88. No delegation; client /model not independently checked."
+            },
+            {
+                "event": "selected",
+                "agent": "parent",
+                "model": "gpt-6.2-sol",
+                "reasoning_effort": "medium",
+                "tier": "medium",
+                "at": "2026-11-28T21:14:03Z",
+                "reason": "Route pianificata per la futura implementazione T90a richiesta dall utente; non rappresenta il modello attivo di questa sessione."
+            },
+            {
+                "event": "completed",
+                "agent": "parent",
+                "model": "gpt-6.2-sol",
+                "reasoning_effort": "medium",
+                "tier": "medium",
+                "at": "2026-11-28T21:31:40Z",
+                "reason": "T90a-T90c conclusi con 76 test offline e percorso launcher; route configurata, modello client effettivo non verificato."
+            },
+            {
+                "event": "completed",
+                "agent": "parent",
+                "model": "gpt-6.2-sol",
+                "reasoning_effort": "medium",
+                "tier": "medium",
+                "at": "2026-11-28T22:03:03Z",
+                "reason": "T91a-c completati con gate offline dal launcher e 84 test mirati; modello configurato, client effettivo non verificato."
             }
         ]
     }

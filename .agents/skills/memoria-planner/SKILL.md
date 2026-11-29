@@ -11,10 +11,14 @@ description: Gestisci il planner persistente all'avvio/chiusura di una slice, co
   quotidiana. Apri il JSON completo **solo quando devi aggiornarlo** oppure
   verificare una nota specifica: contiene molte sessioni storiche.
 - Se stato `selected/in_progress`, valida dipendenze e stop condition;
-  altrimenti seleziona una slice da `docs/current-focus.md` e sezione T85-T89 della roadmap tecnica.
+  altrimenti seleziona una slice dalla priorita' corrente di
+  `docs/current-focus.md` e della roadmap tecnica. T90a-T90c e T91a-T91c sono completati
+  al 2026-11-28; non selezionarli di nuovo senza regressione.
 - Non inferire la chiusura da `status`: controlla test e artefatti.
 - Registra increment, roadmap_basis, routing v3.2, scope, out_of_scope, files,
-  test, stop condition e next_action solo quando inizi davvero il task.
+  test, stop condition e next_action all'avvio o su richiesta esplicita
+  dell'utente. Una selezione richiesta ma non implementata resta `selected`
+  con verifica `pending`.
 
 ## Scrittura sicura
 
@@ -41,4 +45,6 @@ description: Gestisci il planner persistente all'avvio/chiusura di una slice, co
 - `blocked` + `review`/`recalculate` con blocker verificabile;
 - `superseded` + `recalculate` solo con decisione aggiornata esplicita.
 
-Non aprire automaticamente il task successivo a fine sessione. Non creare task di solo hardening se non sbloccano un dossier/feedback; lo storico T84 resta immutato.
+Non aprire automaticamente il task successivo a fine sessione. Una richiesta
+esplicita dell'utente puo' selezionare la prossima slice. Non creare task di
+solo hardening; lo storico T84 resta immutato.

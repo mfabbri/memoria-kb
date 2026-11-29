@@ -133,13 +133,19 @@ class AttemptSelectionTests(unittest.TestCase):
                     path = root / level / "fixture.yaml"
                     path.write_text(path.read_text(encoding="utf-8").replace("storia_memoria_bo", "fixture"), encoding="utf-8")
             registry = root / "sources.yaml"
-            registry.write_text("enabled_sources: [fixture]\nsources:\n- id: fixture\n  name: Offline fixture\n  kind: search_url_only\n  query_mode: default\n  url_template: https://example.invalid/?q={query}\n", encoding="utf-8")
+            registry.write_text(
+                "enabled_sources: [fixture]\nsources:\n- id: fixture\n  name: Offline fixture\n"
+                "  kind: search_url_only\n  query_mode: default\n  url_template: https://example.invalid/?q={query}\n"
+                "- id: local_docx\n  name: Manual local fixture\n  kind: local_document\n  query_mode: manual_only\n",
+                encoding="utf-8",
+            )
             args = [str(launcher), "sources", "online", "run", "--profiles-index", str(index), "--sources-yaml", str(registry), "--source", "fixture", "--limit", "1", "--attempt-id", "testo-libero-nome-completo", "--output-json", str(root / "report.json"), "--output-md", str(root / "report.md"), "--output-dir", str(root / "cards")]
             result = subprocess.run(args, cwd=ENGINE, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             report = json.loads((root / "report.json").read_text(encoding="utf-8"))
             self.assertEqual(report["selected_attempt_ids"], ["testo-libero-nome-completo"])
             self.assertEqual(report["planned_execution_mode"], "selected_attempts")
+            self.assertEqual(report["source_selection"]["selected_source_ids"], ["fixture"])
             self.assertEqual(len(report["profiles"][0]["results"]), 1)
             invalid = subprocess.run(args + ["--attempt-id", "nome-sconosciuto", "--ensure-authenticated-session"], cwd=ENGINE, capture_output=True, text=True, timeout=30)
             self.assertEqual(invalid.returncode, 2, invalid.stdout + invalid.stderr)

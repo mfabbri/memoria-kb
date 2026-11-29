@@ -1,6 +1,123 @@
 # Technical Roadmap
 
-Data di impianto: 2026-07-12; stato source-first aggiornato al 2026-11-24
+Data di impianto: 2026-07-12; T91a-T91c consegnati il 2026-11-28
+
+## T91 — handoff dalla cattura registrata alla review (P0; T91a-T91c completati)
+
+**Gap verificato:** T90 registra nel catalogo testo e immagini, ma il percorso
+verso la review richiedeva ancora assemblare separatamente `claims-build`,
+`text-extract`, `evidence-verify` e `claims-preview`. Inoltre la preview
+ordinaria controlla la presenza dell'ID nel catalogo, non l'identita' completa
+del record catturato. L'utente ha autorizzato tre incrementi funzionali.
+
+### T91a — claim e review queue dalla cattura registrata (completato)
+
+`memoria review claims-prepare` riceve report, profilo, ID testuale, catalogo
+SQLite e una nuova directory. Verifica che il payload nel catalogo corrisponda
+alla cattura T90 selezionata, poi compone i builder esistenti di claim e review
+queue. Il solo ID scelto entra nell'handoff; gli omonimi restano separati.
+Un estratto manuale con lo stesso ID o un report/file alterato viene rifiutato.
+
+### T91b — diagnostica delle citazioni nello stesso handoff (completato)
+
+Con `--quote-check` il comando estrae il testo dal sidecar gia' verificato,
+esegue il controllo esatto delle citazioni e lo collega alla review queue.
+`exact_match` e `not_exact` restano diagnostica, non decisioni o correzioni
+automatiche. Manifest e riferimenti SHA-256 degli artifact sono nell'handoff.
+
+### T91c — confronto opzionale con trascrizione revisionata (completato)
+
+`--comparison-claim-id`, `--transcription-receipt` e
+`--transcription-document-id` selezionano un claim e una immagine figlia.
+Il comando verifica parent, record immagine nel catalogo e receipt umana
+completa prima di preparare la queue; la citazione del claim deve avere match
+esatto per il confronto. Il wizard esistente consuma il manifest risultante;
+nessuna nuova review viene registrata dall'handoff.
+
+**Gate e limiti:** 5 test nuovi dal launcher con due dettagli omonimi, quote
+esatta/non esatta, ID manuale collidente, report/file alterati, receipt invalida
+e immagine di altro parent. 84 test mirati e di regressione passati; test finale
+mirato ripetuto dopo il controllo del manifest. Tutto su fixture e DB
+temporaneo, senza rete, data root reale o scritture canoniche. Il file finale
+`review-handoff.json` viene scritto solo a verifiche riuscite; se una fase
+fallisce dopo la generazione dei claim, la directory puo' contenere artifact
+intermedi da non trattare come handoff completato.
+
+**Dopo T91:** selezionare altra milestone funzionale solo da un gap verificato
+e su richiesta, senza riaprire automaticamente analisi di schede.
+
+## T90 — cattura online registrata nel catalogo (P0; T90a-T90c completati)
+
+**Decisione del 2026-11-28:** riprendere lo sviluppo di una capacita' riusabile,
+senza altre analisi di schede. T85-T89 sotto restano consegne e lacune storiche.
+L'architetto ha verificato il gap; l'utente ha autorizzato tre incrementi
+consecutivi. T90a, T90b e T90c sono consegnati con gate offline dal launcher.
+
+**Gap verificato:** l'acquisizione online conserva ID del dettaglio, file,
+sidecar e digest. `register-online-source` oggi registra metadati reinseriti
+manualmente come estratto, con `local_path` e `content_hash` vuoti;
+`register-local-source` assegna un diverso ID `local-source:…`. `claims-build`
+mantiene l'ID del report; claims-preview e feedback-outcome risolvono quell'ID
+nel catalogo. Manca quindi un percorso che registri la cattura esistente con
+la stessa identita' e la sua provenance verificata. Riusa acquisizione,
+registratore, catalogo e consumer presenti; non crea un secondo catalogo.
+
+### T90a — una cattura testuale selezionata da un report salvato (P0; completato)
+
+- **Input:** report di acquisizione gia' salvato, ID esplicito di un solo
+  dettaglio testuale, registry/profilo abilitato, file e sidecar della cattura.
+- **Scope:** modalita' del registratore online raggiungibile da `memoria`, con
+  preview prima dell'apply; verificare legame report/ID/profilo/file/sidecar e
+  digest secondo il contratto di acquisizione: il digest testuale e' SHA-256
+  del `raw_text.strip()` in UTF-8, mentre il file `.txt` contiene anche una
+  terminazione di riga. Verificare il contenuto serializzato senza uno
+  `.strip()` libero del file e distinguere SHA-256 dei byte di file, sidecar
+  e report nella provenance. Conservare nel record SQLite l'ID originale,
+  path, digest, provenance e `unreviewed`. Retry identico
+  idempotente; collisioni divergenti, anche con estratti manuali preesistenti,
+  rifiutate senza scritture. Il contratto manuale esistente resta valido.
+- **Verifica mirata:** fixture offline con due dettagli omonimi, selezione di
+  uno solo; preview senza write e apply su DB temporaneo. Quote-check,
+  claims-preview e risoluzione dell'ID nel catalogo usano la cattura scelta.
+  File, sidecar o digest inattesi bloccano prima della scrittura. Test di retry,
+  collisione e compatibilita' manuale; controllo del launcher installato.
+  Base di implementazione: `document_analysis/online_source_registration.py`
+  e `memoria_cli.py`; acquisitore riusato come contratto. Gate primario in
+  `test_online_source_registration.py` e `test_online_source_acquisition.py`,
+  regressioni mirate su catalogo, claims e feedback-outcome.
+- **Stop:** nessuna rete, registrazione di immagini figlie, disambiguazione
+  persone, review umana, promozione claim o modifica canonica. Le immagini
+  correlate potranno seguire in una slice distinta, conservando parent e
+  `claim_eligible=false`. Nessun caso reale e' prerequisito di T90a.
+
+**Esito T90a:** aggiunta modalita' `--source-report --profile-id --document-id`
+al registratore online. Preview, apply e retry usano l'ID originale; collisione
+con estratto manuale e alterazioni di testo/sidecar sono rifiutate. SHA logico
+del testo e SHA dei byte di file, sidecar e report restano distinti. Il comando
+manuale esistente rimane valido.
+
+### T90b — immagine correlata selezionata (P0; completato)
+
+`--image` registra per ID una immagine gia' acquisita, solo se il parent
+testuale corrispondente e' registrato nel catalogo. Sidecar, hash dei byte,
+URL, profilo e parent vengono verificati. Il record conserva ID originale,
+parent e `claim_eligible=false`; preview, apply e retry sono verificati dal
+launcher su fixture offline. Nessun OCR, lettura o interpretazione dell'immagine.
+
+### T90c — famiglia testuale e immagini in una transazione (P0; completato)
+
+`--include-related-images` seleziona da un report salvato il dettaglio
+testuale e tutte le immagini correlate gia' acquisite. Preview senza write;
+apply atomico e idempotente su DB temporaneo. Un file alterato o una collisione
+su qualunque ID ferma l'intera famiglia senza registrazioni parziali. Il test
+dal launcher con due dettagli omonimi registra solo il parent selezionato e
+due immagini; `claims-build`, `text-extract`, `evidence-verify` exact e
+`claims-preview` risolvono l'ID originale del testo. 76 test mirati e di
+regressione passati; nessun DB reale, ricerca live o review umana eseguiti.
+
+**Dopo T90:** la successiva richiesta dell'utente ha selezionato T91, descritta
+sopra. Le lacune storiche T85-T89 restano aperte ma non sono un avvio
+automatico di nuove analisi di schede.
 
 ## Nuova fase source-first T85-T89 — decisione 2026-11-21
 

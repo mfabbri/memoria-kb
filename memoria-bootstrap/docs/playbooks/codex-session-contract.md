@@ -1,7 +1,8 @@
 # Codex Session Contract
 
-> Stato 2026-11-21: MVP T29-T33 e sequenza T45-T84 sono storici.
-> Corrente: `docs/current-focus.md` e roadmap tecnica T85-T89;
+> Stato aggiornato 2026-11-28: MVP T29-T33 e sequenza T45-T84 sono storici.
+> Corrente: `docs/current-focus.md`; T90a-T90c e T91a-T91c completati;
+> T85-T89 restano consegne e lacune documentali pregresse;
 > OCR T41 e pCloud T27/T28 sospesi; routing v3.2. I contratti
 > storici sotto si aprono solo quando pertinenti.
 
@@ -90,11 +91,16 @@ prima un micro-incremento CLI delimitato.
 
 ## Priorita' corrente
 
-La corsia corrente proposta è T85 -> T86, seguita da T87-T89 secondo
-evidenze reali; T53-T84 sono chiusi nello snapshot del 2026-11-21. T29-T33 costituisce la golden run **già chiusa**; T45-T52 hanno
-implementato le capacità preliminari. Non riaprire golden run, OCR T41 o
-pCloud T27/T28 come prerequisiti. Per backlog e gate usare
-`docs/current-focus.md` e la roadmap tecnica.
+T90a-T90c hanno registrato dal launcher una cattura online gia' salvata,
+le immagini correlate e la famiglia atomica, conservando ID e provenance
+nel catalogo con gate offline. T91a-T91c hanno preparato dal launcher claim,
+quote-check e review queue con confronto opzionale a receipt gia' revisionata.
+Per nuovo sviluppo selezionare una milestone
+funzionale da un gap verificato. T85-T89 e le analisi di schede non sono il
+prossimo backlog ordinario. T53-T84 sono chiusi nello snapshot
+del 2026-11-21; T29-T33 costituisce la golden run **gia' chiusa**. Non riaprire
+golden run, OCR T41 o pCloud T27/T28 come prerequisiti. Per scope e gate
+usare `docs/current-focus.md` e la roadmap tecnica.
 
 ## Workspace e dati
 

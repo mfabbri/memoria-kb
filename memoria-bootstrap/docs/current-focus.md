@@ -1,6 +1,58 @@
-# Focus operativo Me.Mo.Ri.A — 2026-11-24
+# Focus operativo Me.Mo.Ri.A — 2026-11-28
 
-## Decisione di prodotto (prevale sulle priorita' storiche)
+## Stato corrente: T91a-T91c consegnati
+
+Su richiesta dell'utente sono stati completati altri tre incrementi funzionali.
+Il launcher `memoria review claims-prepare` prepara una review queue a partire
+da un solo dettaglio online gia' registrato con T90, verificando che il record
+del catalogo corrisponda integralmente alla cattura del report.
+
+- **T91a:** report + profilo + ID testuale + catalogo producono claim candidati
+  e review queue senza assemblare file intermedi a mano; omonimi separati.
+- **T91b:** `--quote-check` estrae il testo acquisito e collega gli stati
+  `exact_match`/`not_exact` alla queue come diagnostica.
+- **T91c:** il confronto opzionale con una receipt di trascrizione gia'
+  revisionata richiede claim, immagine figlia e parent/catalogo coerenti.
+
+Gate offline dal launcher su due dettagli omonimi: 5 test nuovi e 84 test
+mirati/regressione passati. La queue prodotta e' consumabile dal wizard;
+nessuna decisione umana, rete, DB reale o modifica canonica in questa sessione.
+`review-handoff.json` segnala il completamento; in caso di errore dopo una fase
+di scrittura, gli artifact intermedi non costituiscono un handoff valido.
+La prossima milestone funzionale non e' ancora selezionata. Per scope e limiti
+vedere `roadmap/02-technical-roadmap.md`.
+
+## Consegna precedente: T90a-T90c
+
+Su richiesta dell'utente, riprendere lo sviluppo senza altre analisi di schede.
+L'architetto ha verificato il gap fra acquisizione e catalogo: la cattura online
+ha ID del dettaglio, file, sidecar e digest, mentre `register-online-source`
+registra oggi un estratto manuale senza path/digest e `register-local-source`
+genera un ID diverso. Claims e feedback cercano nel catalogo l'ID del report.
+La milestone T90 registra una cattura online selezionata conservandone
+identita' e provenance. **T90a, T90b e T90c sono completati** su fixture offline.
+
+T90a registra dal launcher un solo dettaglio testuale gia' acquisito con ID,
+path, digest e provenance originali verificati. Distingue SHA-256 logico di
+`raw_text.strip()` dallo SHA dei byte di file, sidecar e report; controlla
+anche la serializzazione del `.txt`, comprese le terminazioni Windows.
+T90b registra una singola immagine selezionata, legata al parent gia' presente
+nel catalogo, con `claim_eligible=false`. T90c registra parent e immagini
+acquisite in una transazione, senza selezionare a mano ogni file.
+
+Gate: due dettagli omonimi sintetici, un solo parent scelto, due immagini,
+preview senza write, apply/retry idempotente su SQLite temporaneo, tampering e
+collisione senza scritture parziali. Dal launcher `claims-build`, estrazione
+testo, quote-check exact e `claims-preview` risolvono l'ID del parent. 76 test
+mirati e di regressione passati. Il comando manuale conserva il suo contratto.
+Non sono stati usati data root reale, rete, OCR, review o profili canonici.
+Per scope, file e limiti vedere `roadmap/02-technical-roadmap.md`.
+
+La sessione Andreoli del 28 novembre resta documentata sotto. Le sue lacune
+storiche non sono prerequisiti di un prossimo sviluppo e non vanno riprese
+automaticamente. Dopo T90 e' stata selezionata e consegnata T91, descritta sopra.
+
+## Decisione di prodotto al 2026-11-24 (snapshot storico)
 
 **MVP T29-T33 completato; T53-T84 sono storico implementativo.** Dopo T84
 sono stati consegnati dossier, viste e report T86-T89. Il problema aperto e'
@@ -11,11 +63,11 @@ summary del planner, non dedotto dal vecchio snapshot T84.
 T41 OCR e T27/T28 pCloud restano **sospesi senza data**. Non proporre
 scansioni/OCR, nuovi backend cloud o nuove golden run come prerequisiti.
 
-**P0:** applicare un criterio di uscita per *risultato storico*, non numero
+**P0 dello snapshot:** applicare un criterio di uscita per *risultato storico*, non numero
 di test, CLI, fixture, adapter o task chiusi. Non riaprire T53-T84 salvo
 regressione reale che impedisce il nuovo percorso.
 
-## T85-T89: consegne e prove residue al 2026-11-22
+## T85-T89: consegne e prove residue al 2026-11-22 (storico)
 
 | ID | Priorita' | Consegna riscontrata | Cosa resta da dimostrare |
 |---|---|---|---|
@@ -121,19 +173,166 @@ scrittura canonica/identita' risolta/machine pass tutti falsi. Non e' una
 decisione storica di accettazione del claim, ne' una validazione retroattiva
 della scheda fuori procedura o una soluzione dei conflitti T52/T61.
 
-**Prossimo candidato, non avviato:** confronto versionato fra questa lettura
-umana e l'attestazione del portale per un'eventuale nuova decisione storica,
-conservando gli ID delle rispettive fonti e le receipt pregresse. Procedura
-nel playbook. Nessun nuovo claim o task aperto automaticamente; nessuna
-ricerca o OCR/VLM, T41 resta sospeso.
+## Confronto documentale sulla formazione — 2026-11-28
+
+Il confronto versionato è disponibile nel data root esterno in
+`bendini-formation-comparison-20261128-v1/formation-comparison.json`.
+Collega il testo del recto alla receipt umana e conserva ID e hash delle
+attestazioni testuali. Il recto confermato e la copia acquisita di Storia e
+Memoria di Bologna riportano «Bianconcini». La scheda testuale di I Partigiani
+d’Italia riporta «Bonvicini». `memoria review evidence-verify` ha confermato
+1/1 citazioni del portale e 9/9 del set I Partigiani, inclusa Formazione.
+
+**Rettifica procedurale del 28 novembre:** il JSON di confronto è stato
+composto con PowerShell fuori dal launcher ed è un appunto non validato,
+escluso dagli input probatori. I due quote-check prodotti con `memoria`
+restano controlli letterali validi sui rispettivi testi. La verifica della
+slice è `partial`; il precedente `completed/passed` è rettificato.
+
+La trascrizione riguarda il solo campo Formazione del recto e non attesta
+il periodo. Le due decisioni T61 `needs_more_evidence` restano aperte,
+così come l’indipendenza archivistica delle fonti. La review architetturale
+ha individuato un gap nel percorso: il wizard dei claim non consuma la
+receipt di trascrizione per presentare il confronto allo storico.
+## Confronto integrato nella review dei claim — 2026-11-28
+
+Su richiesta dell'utente, `claims-preview` e `claims-wizard` ora consumano
+una receipt di trascrizione completa per presentare la lettura confermata
+accanto alla citazione esatta di un claim selezionato. La preview conserva
+copertura, porzione, ID dell'immagine e del parent e riferimenti hash-bound.
+La receipt della decisione conserva entrambe le fonti. Le preview pregresse
+restano supportate; `--claim-id` permette una review limitata ai claim scelti.
+La trascrizione mantiene `claim_eligible=false`.
+
+Verifica tecnica eseguita con fixture sintetiche dal launcher installato,
+inclusa sessione interattiva completa nel terminale. Test su manomissione,
+binding, verso escluso, annullamento e compatibilità con i consumer esistenti.
+La review storica reale del confronto resta da svolgere con il reviewer.
+L'appunto PowerShell precedente rimane non validato. Procedura e opzioni nel
+playbook `online-source-research-review.md`.
+
+## Decisioni needs_more_evidence collegate al feedback — 2026-11-28
+
+Su richiesta dell'utente, `memoria feedback actions --claim-review-receipt`
+ora converte le decisioni selezionate in `ResearchFeedbackActionSet`, con
+nota del reviewer obbligatoria e fonti candidate esplicite. Il comando
+`memoria feedback plan` riusa il planner esistente, mantenendo receipt,
+claim, nota, profilo per ID esatto e contesto documentale del confronto.
+
+Action ID e plan ID sono stabili al riavvio. Output identici sono recuperati,
+pubblicazioni parziali sono completabili e contenuti diversi vengono respinti.
+I test dal launcher coprono selezione, retry, concorrenza, manomissioni e
+compatibilità con i workflow precedenti. Le verifiche usano fixture sintetiche.
+Il piano è preview, con esecuzione disabilitata; la ricerca reale richiede
+fonte, query e attempt autorizzati. Procedura nel playbook
+`codex-person-profile-feedback-loop-core.md`.
+
+## Verifica su un secondo caso della coorte — 2026-11-28
+
+Selezionato Dino Andreoli, claim
+`claim:t89:andreoli:storia-memoria:death-place`, dalla receipt T89 esistente.
+`memoria review memory-inventory` ha verificato una receipt, una decisione,
+quattro riferimenti agli artifact e lo snapshot corrente del catalogo.
+Output nel nuovo run esterno
+`t89-andreoli-feedback-path-check-20261128/inventory/`.
+
+`memoria feedback actions --claim-review-receipt` ha restituito exit code 1
+con errore `Selected decisions must request more evidence with a nonempty
+reviewer note.` La decisione pregressa è `accept_candidate`, con nota di
+accettazione del luogo della morte. Il log originale del launcher è
+`t89-andreoli-feedback-path-check-20261128/feedback-actions.log`.
+
+Esito `blocked` / verifica `partial`. Azioni e piani prodotti zero; il piano
+non ha un'azione valida da consumare. Il prerequisito mancante è una lacuna
+selezionata dallo storico e una nuova decisione motivata `needs_more_evidence`.
+Il gate del feedback ha fermato correttamente il percorso. La verifica usa
+artifact reali preesistenti dal launcher; la replica completa su un secondo
+caso resta da dimostrare. La baseline T89 e le decisioni pregresse restano
+storiche. Nessuna nuova ricerca o decisione dello storico registrata.
+
+## Andreoli: review, azione e piano offline completati — 2026-11-28
+
+Nel nuovo run esterno `andreoli-human-feedback-review-20261128/` il launcher
+ha salvato `review-receipt.json` dopo decisione e conferma finale dell'utente.
+Reviewer dichiarato Marco Fabbri, una `needs_more_evidence`, con nota letterale
+confermata che richiede riscontro documentale indipendente sul luogo della
+morte e chiarimento del rapporto cronologico con la battaglia citata.
+L'identificativo del reviewer è dichiarato e non autenticato.
+
+Da questa receipt, `memoria feedback actions` ha prodotto una sola azione in
+`feedback/actions.json`. Fonte candidata scelta dall'agente `partigiani_italia`,
+con indipendenza archivistica ancora da accertare. Il piano valido è
+`feedback/plan-selected-sources.json`, stato `ready_for_review`, tre tentativi
+proposti e zero azioni saltate. Receipt SHA-256
+`a4a3b58167d7c34f74df6bb0b7f46e4e6fd64f2c2c08f2c84b71ad0f2ff4d490`;
+action ID `research-feedback-action:813006d33f7123bfcfdf73b8ef4d56312d5195081bff673012d872e3fb3d3ec4`;
+plan ID `feedback-search-plan:d8a5189e8ea33a34`. Inventario della nuova receipt
+in `inventory/`, prodotto dal launcher.
+
+Blocco concreto rimosso durante la prova: il caricamento completo del registry
+falliva sulla voce locale `manual_only` e il planner segnalava erroneamente
+`source_not_registered` per la fonte online. Ora carica le sole fonti suggerite,
+con opzione di filtro compatibile nel loader. Il primo `feedback/plan.json`
+rimane un esito diagnostico `skipped`; il piano corretto ha un percorso nuovo.
+31 test mirati passati, inclusa regressione dal launcher col registry modulare.
+Retry reali di azione e piano hanno conservato gli hash di receipt e quattro
+output. Verifiche ausiliarie SHA-256 misurano l'integrità dei file.
+
+Dimostrato il percorso reale review umana → azione → piano su un secondo caso,
+con artifact generati dal launcher. Il ciclo live T88/T89 rimane da replicare
+su questo caso. `execution_allowed=false`, `online_search_started=false`,
+piano `unreviewed`; nessun nuovo documento, claim o fatto canonico prodotto.
+Prossimo candidato, non avviato: review del piano e selezione esplicita di fonte,
+query e attempt per un eventuale seguito autorizzato.
+
+## Andreoli: attempt live autorizzato eseguito — 2026-11-28
+
+Dopo autorizzazione esplicita alla fonte, query e attempt e successivo ordine
+di esecuzione, il launcher ha interrogato `partigiani_italia` per
+`person:purocielo:andreoli-dino`, solo `cognome-nome-contains`, con cognome
+Andreoli e nome Dino e operatori `contains`. Un profilo, una fonte e un solo
+attempt selezionato; il report registra `matched` sulla query autorizzata.
+Run esterno `andreoli-partigiani-cognome-nome-20261128/`, con `run.json`,
+`report.md`, `reports/` e `acquired/`.
+
+Esito runner `candidate_results`, due schede omonime negli schedari Emilia
+Romagna e Lombardia. Acquisiti due testi e quattro immagini correlate con
+sidecar. Il report contiene 16 claim candidati `unreviewed`; identità e
+contenuti delle immagini richiedono review. Gli ID dei dettagli sono
+`partigiani_italia:b6b3c9e526723a27` e `partigiani_italia:b45553cd6b1673d8`.
+Questi documenti acquisiti restano da registrare nel catalogo operativo.
+La lacuna storica su luogo/data non è dichiarata risolta.
+
+Blocco tecnico rimosso prima del contatto con la fonte: anche il runner online
+caricava la voce locale `manual_only` e falliva. Ora usa il filtro sulla fonte
+esplicita del loader esistente. Primo avvio pre-rete conservato in
+`launch-1.log`, esecuzione successiva in `launch-2.log`. La sessione autenticata
+è stata rilevata dal connettore. 29 test mirati passati, incluso subprocess
+offline del launcher con fonte manuale non selezionata nel registry.
+
+`memoria feedback outcome` ha salvato `feedback-outcome.json` e Markdown,
+outcome `feedback-loop-outcome:f4018e015558d6c6`, collegati all'action e al
+piano precedenti, query effettiva e timestamp del report. Stato
+`needs_manual_review`, loop `pending_historian_approval`; review di utilità
+ancora da raccogliere. Nessun documento dichiarato registrato nell'outcome.
+`memoria review memory-view` conserva il nuovo outcome in `memory-view/`.
+Controlli SHA-256 ausiliari corrispondenti sul contenuto dei due testi secondo
+il contratto di acquisizione e sui byte delle quattro immagini, sidecar presenti.
+
+L'attempt autorizzato è ora eseguito. I due attempt esclusi restano esclusi.
+La consegna esecuzione/esiti è completata; il ciclo storico resta in attesa
+di disambiguazione, review documentale e valutazione umana dell'utilità.
+Nessuna modifica canonica o decisione storica automatica. Prossimo candidato
+storico, non avviato: review dei due documenti e delle immagini, con ID
+distinti. Lo sviluppo T90a-T90c descritto sopra e' ora completato.
 
 ## Avvio quotidiano (solo 3 passi)
 
 1. Leggi questo file e `AGENTS.md`.
 2. Esegui `python memoria-bootstrap/planning/current-work-summary.py`.
-3. Se nessun lavoro aperto coerente: valuta una lacuna residua T86-T89 in base
-   al primo *blocco documentale reale*, senza riavviare le consegne concluse;
-   registra nel planner solo quando avvii la slice autorizzata.
+3. T90a-T90c e T91a-T91c sono completati. Se l'utente chiede ulteriore sviluppo, seleziona
+   una nuova milestone funzionale da un gap verificato, con file, gate e stop.
+   Non aprire analisi di schede come lavoro successivo ordinario.
 
 Per ricerche reali, leggere `docs/playbooks/online-source-research-review.md`.
 Per il feedback, `docs/playbooks/codex-person-profile-feedback-loop-core.md`.
@@ -144,5 +343,6 @@ Per modello/delega, `docs/model-routing-policy.md` (v3.2).
 Nessuna ricerca live prima di autorizzazione per fonte/query/attempt; nessuna
 review fittizia; nessuna promozione automatica da search result a documento o
 claim; nessuna canonizzazione, risoluzione conflitti o pubblicazione autonoma.
-Se mancano data root, documento, review o autorizzazione: esito `blocked`
-con prova del blocco e prossimo passo eseguibile, non nuovo micro-task tecnico.
+Per sviluppo offline usa fixture e DB temporaneo: i gate su data root, review e
+autorizzazione valgono quando si agisce su casi reali. Un prerequisito tecnico
+mancante va riportato con prova del blocco e prossimo passo eseguibile.

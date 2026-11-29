@@ -1,6 +1,25 @@
 # MVP Roadmap
 
-Data di impianto: 2026-07-18; aggiornamento stato: 2026-11-24
+Data di impianto: 2026-07-18; priorita' post-MVP aggiornata al 2026-11-28
+
+## Milestone post-MVP T91 — completata il 2026-11-28
+
+Da una cattura online registrata con T90, `memoria review claims-prepare`
+produce claim e queue con verifica del catalogo (T91a), diagnostica delle
+citazioni (T91b) e confronto opzionale con trascrizione revisionata (T91c).
+Il gate usa fixture offline e database temporaneo; nessuna decisione umana
+o scrittura canonica. Dettagli in `02-technical-roadmap.md`.
+
+## Milestone post-MVP T90 — completata il 2026-11-28
+
+Il prossimo sviluppo funzionale e' T90a: dal launcher, selezionare una cattura
+testuale di un report online gia' salvato e registrarla nel catalogo con ID,
+file, digest e provenance originali verificati. Gate su fixture offline e DB
+temporaneo. T90a, T90b e T90c sono completati, inclusa registrazione atomica
+del dettaglio e delle immagini correlate. Analisi di nuove schede e ricerche
+live non sono state richieste. La prossima milestone funzionale richiede
+selezione da un gap verificato. Dettagli in `02-technical-roadmap.md`;
+l'MVP T29-T33 resta completato.
 
 ## Stato formale — 2026-11-01 (storico, superato dalle priorita' del 2026-11-21)
 
@@ -13,7 +32,7 @@ allora previsto era T53-T58: usare fonti già disponibili per dossier multi-font
 collegare persone/luoghi/eventi e conservare feedback e provenance. T27/T28
 pCloud e T41 OCR restano sospesi. Vedi `docs/current-focus.md`.
 
-## Decisione source-first post-T84 — stato al 2026-11-24
+## Decisione source-first post-T84 — snapshot storico al 2026-11-24
 
 Stato storico di partenza: T84 `completed` al 2026-11-21;
 T53-T84 non vanno scelti di nuovo come backlog ordinario. Il valore atteso

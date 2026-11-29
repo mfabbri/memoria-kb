@@ -82,7 +82,10 @@ from caduti_fonti_report.document_analysis.entity_preview_review import (
     build_entity_preview_review_template,
     run_entity_preview_review_wizard,
 )
-from caduti_fonti_report.document_analysis.online_source_registration import register_online_source_document
+from caduti_fonti_report.document_analysis.online_source_registration import (
+    register_acquired_online_source_document, register_acquired_online_source_family,
+    register_online_source_document,
+)
 from caduti_fonti_report.document_analysis.feedback_loop_evaluation import build_feedback_loop_evaluation
 from caduti_fonti_report.workspace_storage import LocalWorkspaceStorage, PCloudStorageError, WorkspaceStorage
 from caduti_fonti_report.workspace_resolver import (
@@ -1189,6 +1192,10 @@ def _command_review_claims_preview(args: argparse.Namespace) -> int:
             claims_json=Path(args.claims_json), source_documents_db=Path(args.source_documents_db),
             output_dir=Path(args.output_dir),
             quote_verification_path=Path(args.quote_verification) if args.quote_verification else None,
+            claim_ids=args.claim_id,
+            comparison_claim_id=args.comparison_claim_id,
+            transcription_receipt=Path(args.transcription_receipt) if args.transcription_receipt else None,
+            transcription_document_id=args.transcription_document_id,
         )
     except (OSError, UnicodeError, ValueError, TypeError) as exc:
         print(f"ERROR review claims-preview: {exc}", file=sys.stderr)
@@ -1202,6 +1209,34 @@ def _command_review_claims_preview(args: argparse.Namespace) -> int:
         print(f"Quote diagnostics: {report['quote_status_counts']}")
     print("Review-only: nessuna decisione, promozione claim o modifica canonica.")
     print("SourceDocument: presenza verificata nel catalogo SQLite esplicito; contenuti non validati.")
+    return 0
+
+
+def _command_review_claims_prepare(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.online_capture_review_handoff import (
+        build_online_capture_review_handoff,
+    )
+
+    try:
+        handoff = build_online_capture_review_handoff(
+            source_report=Path(args.report_json), profile_id=args.profile_id,
+            document_id=args.source_document_id,
+            source_documents_db=Path(args.source_documents_db), output_dir=Path(args.output_dir),
+            quote_check=args.quote_check, comparison_claim_id=args.comparison_claim_id,
+            transcription_receipt=Path(args.transcription_receipt) if args.transcription_receipt else None,
+            transcription_document_id=args.transcription_document_id,
+        )
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, sqlite3.Error) as exc:
+        print(f"ERROR review claims-prepare: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({
+        "review_handoff": str(Path(args.output_dir).resolve() / "review-handoff.json"),
+        "review_manifest": handoff["review_manifest"]["path"],
+        "claim_count": handoff["claim_count"],
+        "quote_status_counts": handoff.get("quote_status_counts"),
+        "comparison_claim_id": handoff.get("comparison_claim_id"),
+        "review_status": "unreviewed",
+    }, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -2080,14 +2115,27 @@ def _command_feedback_actions_build(args: argparse.Namespace) -> int:
     )
 
     try:
-        report = build_document_research_feedback_actions(
-            mentions_dir=Path(args.mentions_dir),
-            output_dir=Path(args.output_dir) if args.output_dir else None,
-            output_json=Path(args.output_json),
-            output_md=Path(args.output_md) if args.output_md else None,
-            person_mention_ids=args.person_mention_id,
-            profile_id=args.profile_id or "",
-        )
+        if args.claim_review_receipt:
+            from caduti_fonti_report.document_analysis.claim_review_feedback import build_claim_review_feedback_actions
+
+            if args.output_dir or args.profile_id or args.person_mention_id:
+                raise ValueError("Claim review feedback uses the receipt profile IDs and aggregate outputs.")
+            report = build_claim_review_feedback_actions(
+                receipt_path=Path(args.claim_review_receipt), claim_ids=args.claim_id,
+                suggested_sources=args.suggested_source, output_json=Path(args.output_json),
+                output_md=Path(args.output_md) if args.output_md else None,
+            )
+        else:
+            if args.claim_id or args.suggested_source:
+                raise ValueError("--claim-id and --suggested-source require --claim-review-receipt.")
+            report = build_document_research_feedback_actions(
+                mentions_dir=Path(args.mentions_dir),
+                output_dir=Path(args.output_dir) if args.output_dir else None,
+                output_json=Path(args.output_json),
+                output_md=Path(args.output_md) if args.output_md else None,
+                person_mention_ids=args.person_mention_id,
+                profile_id=args.profile_id or "",
+            )
     except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"Errore feedback actions: {exc}", file=sys.stderr)
         return 1
@@ -2266,14 +2314,40 @@ def _command_documents_preview_review_wizard(args: argparse.Namespace) -> int:
 
 def _command_documents_register_online_source(args: argparse.Namespace) -> int:
     try:
-        report = register_online_source_document(
-            database_path=Path(args.database), source_id=args.source_id, document_id=args.document_id,
-            title=args.title, url=args.url, access_date=args.access_date,
-            sources_registry=Path(args.sources_registry) if args.sources_registry else None,
-            apply=args.apply, timestamp=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            expected_existing_title=args.expected_existing_title,
-        )
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+        common = {
+            "database_path": Path(args.database),
+            "sources_registry": Path(args.sources_registry) if args.sources_registry else None,
+            "apply": args.apply,
+            "timestamp": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        }
+        if args.source_report:
+            if not args.profile_id or not args.document_id:
+                raise ValueError("--source-report requires --profile-id and --document-id.")
+            if args.image and args.include_related_images:
+                raise ValueError("--image and --include-related-images are mutually exclusive.")
+            if any((args.source_id, args.title, args.url, args.access_date, args.expected_existing_title)):
+                raise ValueError("Report-bound registration cannot mix manual source metadata.")
+            if args.include_related_images:
+                report = register_acquired_online_source_family(
+                    **common, source_report=Path(args.source_report), profile_id=args.profile_id,
+                    document_id=args.document_id,
+                )
+            else:
+                report = register_acquired_online_source_document(
+                    **common, source_report=Path(args.source_report), profile_id=args.profile_id,
+                    document_id=args.document_id, image=args.image,
+                )
+        else:
+            if args.profile_id or args.image or args.include_related_images:
+                raise ValueError("--profile-id, --image and --include-related-images require --source-report.")
+            if not all((args.source_id, args.document_id, args.title, args.url, args.access_date)):
+                raise ValueError("Manual registration requires --source-id, --document-id, --title, --url and --access-date.")
+            report = register_online_source_document(
+                **common, source_id=args.source_id, document_id=args.document_id,
+                title=args.title, url=args.url, access_date=args.access_date,
+                expected_existing_title=args.expected_existing_title,
+            )
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as exc:
         print(f"Errore documents register-online-source: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -3900,8 +3974,24 @@ def build_parser() -> argparse.ArgumentParser:
     review_claims_preview.add_argument("--claims-json", required=True, help="CandidateEvidenceClaimSet esplicito.")
     review_claims_preview.add_argument("--source-documents-db", required=True, help="Catalogo SQLite esistente; sola lettura.")
     review_claims_preview.add_argument("--quote-verification", help="CandidateEvidenceQuoteVerification per lo stesso input; sola diagnostica.")
+    review_claims_preview.add_argument("--claim-id", action="append", help="Seleziona un claim dell'input; ripetibile. Default: tutti.")
+    review_claims_preview.add_argument("--comparison-claim-id", help="Claim selezionato a cui associare il confronto documentale.")
+    review_claims_preview.add_argument("--transcription-receipt", help="Receipt completa del transcription-wizard per il confronto.")
+    review_claims_preview.add_argument("--transcription-document-id", help="ID esatto dell'immagine trascritta da confrontare.")
     review_claims_preview.add_argument("--output-dir", required=True, help="Directory nuova o preview precedente identica.")
     review_claims_preview.set_defaults(handler=_command_review_claims_preview)
+    review_claims_prepare = review_subparsers.add_parser(
+        "claims-prepare", help="Prepara dal report e dal catalogo una review queue senza assemblare artifact intermedi.")
+    review_claims_prepare.add_argument("--report-json", required=True, help="Report online gia' salvato con dettaglio acquisito.")
+    review_claims_prepare.add_argument("--profile-id", required=True, help="Profilo esatto del report.")
+    review_claims_prepare.add_argument("--source-document-id", required=True, help="Un dettaglio testuale registrato nel catalogo.")
+    review_claims_prepare.add_argument("--source-documents-db", required=True, help="Catalogo SQLite esistente; sola lettura.")
+    review_claims_prepare.add_argument("--output-dir", required=True, help="Nuova directory per handoff e preview.")
+    review_claims_prepare.add_argument("--quote-check", action="store_true", help="Estrae il testo acquisito e verifica le citazioni.")
+    review_claims_prepare.add_argument("--comparison-claim-id", help="Claim esatto da confrontare con trascrizione gia' revisionata.")
+    review_claims_prepare.add_argument("--transcription-receipt", help="Receipt completata del transcription-wizard.")
+    review_claims_prepare.add_argument("--transcription-document-id", help="ID immagine figlia della cattura selezionata.")
+    review_claims_prepare.set_defaults(handler=_command_review_claims_prepare)
     review_memory_inventory = review_subparsers.add_parser(
         "memory-inventory", help="Verifica receipt di review e artifact espliciti senza modificare gli input.")
     review_memory_inventory.add_argument("--receipt", action="append", required=True,
@@ -3990,8 +4080,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     feedback = subparsers.add_parser("feedback", help="Workflow ed evaluation audit-only del feedback loop.")
     feedback_subparsers = feedback.add_subparsers(dest="feedback_command", required=True)
-    feedback_actions = feedback_subparsers.add_parser("actions", help="Genera candidate di ricerca da menzioni documento.")
-    feedback_actions.add_argument("--mentions-dir", required=True, help="Directory esplicita dei DocumentMentionCandidate.")
+    feedback_actions = feedback_subparsers.add_parser("actions", help="Genera azioni candidate da menzioni o decisioni claim selezionate.")
+    feedback_actions_input = feedback_actions.add_mutually_exclusive_group(required=True)
+    feedback_actions_input.add_argument("--mentions-dir", help="Directory esplicita dei DocumentMentionCandidate.")
+    feedback_actions_input.add_argument("--claim-review-receipt", help="Receipt completa verificabile dei claim da cui richiedere altra evidenza.")
+    feedback_actions.add_argument("--claim-id", action="append", default=[], help="Decisione needs_more_evidence selezionata; ripetibile.")
+    feedback_actions.add_argument("--suggested-source", action="append", default=[], help="Fonte candidata per il piano da receipt; ripetibile, senza autorizzazione live.")
     feedback_actions.add_argument("--output-dir", help="Directory opzionale per artifact per documento.")
     feedback_actions.add_argument("--output-json", required=True, help="Nuovo ResearchFeedbackActionSet JSON.")
     feedback_actions.add_argument("--output-md", help="Preview Markdown opzionale.")
@@ -4082,11 +4176,17 @@ def build_parser() -> argparse.ArgumentParser:
     documents_online_source = documents_subparsers.add_parser(
         "register-online-source", help="Preview o registra un SourceDocument online da una fonte abilitata nel registry.")
     documents_online_source.add_argument("--database", required=True, help="SQLiteEvidenceStore operativo già esistente.")
-    documents_online_source.add_argument("--source-id", required=True, help="ID abilitato in camalanca_fonti.yaml.")
-    documents_online_source.add_argument("--document-id", required=True, help="ID SourceDocument univoco; non sovrascrive record esistenti.")
-    documents_online_source.add_argument("--title", required=True, help="Titolo esatto della pagina online.")
-    documents_online_source.add_argument("--url", required=True, help="URL HTTPS della pagina.")
-    documents_online_source.add_argument("--access-date", required=True, help="Data di accesso YYYY-MM-DD.")
+    documents_online_source.add_argument("--source-report", help="Report online salvato con cattura offline; selezione esplicita per profilo e ID.")
+    documents_online_source.add_argument("--profile-id", help="Profilo del dettaglio nel report salvato.")
+    documents_online_source.add_argument("--image", action="store_true",
+                                         help="Seleziona un'immagine acquisita; richiede il parent testuale gia' registrato.")
+    documents_online_source.add_argument("--include-related-images", action="store_true",
+                                         help="Registra il dettaglio e tutte le immagini gia' acquisite in una transazione.")
+    documents_online_source.add_argument("--source-id", help="ID abilitato in camalanca_fonti.yaml, per registrazione manuale.")
+    documents_online_source.add_argument("--document-id", help="ID SourceDocument esplicito; non sovrascrive record esistenti.")
+    documents_online_source.add_argument("--title", help="Titolo esatto della pagina online, per registrazione manuale.")
+    documents_online_source.add_argument("--url", help="URL HTTPS della pagina, per registrazione manuale.")
+    documents_online_source.add_argument("--access-date", help="Data di accesso YYYY-MM-DD, per registrazione manuale.")
     documents_online_source.add_argument("--sources-registry", default="", help="Registry fonti esplicito opzionale.")
     documents_online_source.add_argument("--expected-existing-title", default=None,
                                          help="Titolo attuale esatto, richiesto per correggere solo il titolo di un record esistente.")

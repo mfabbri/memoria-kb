@@ -144,7 +144,9 @@ def run_profiles_report(
             "error": "profile_not_found",
         }
 
-    source_registry = load_source_registry(sources_yaml)
+    source_registry = load_source_registry(
+        sources_yaml, source_ids={source_id.strip()} if source_id.strip() else None,
+    )
     source_selection = load_sources_from_yaml(sources_yaml, source_registry, only_source_id=source_id.strip())
     if not source_selection.selected_sources:
         available_source_ids = ", ".join(source_registry.keys())

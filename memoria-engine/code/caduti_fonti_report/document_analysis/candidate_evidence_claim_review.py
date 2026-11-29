@@ -16,7 +16,11 @@ DECISIONS = ("accept_candidate", "reject_candidate", "needs_more_evidence")
 
 
 def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
-                        quote_verification_path: Path | None = None) -> dict[str, Any]:
+                        quote_verification_path: Path | None = None,
+                        claim_ids: list[str] | None = None,
+                        comparison_claim_id: str | None = None,
+                        transcription_receipt: Path | None = None,
+                        transcription_document_id: str | None = None) -> dict[str, Any]:
     raw = claims_json.read_bytes()
     payload = json.loads(raw)
     if not isinstance(payload, dict) or payload.get("@type") != "CandidateEvidenceClaimSet":
@@ -85,6 +89,28 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
         )
         for item in items:
             item["evidence_quote_status"] = quote_statuses[item["claim_id"]]
+    selection = {}
+    if claim_ids is not None:
+        if not claim_ids or len(set(claim_ids)) != len(claim_ids) or not set(claim_ids) <= seen:
+            raise ValueError("Select distinct claim IDs present in the claims input.")
+        selection["selected_claim_ids"] = sorted(claim_ids)
+        items = [item for item in items if item["claim_id"] in claim_ids]
+    comparison_args = (comparison_claim_id, transcription_receipt, transcription_document_id)
+    if any(value is not None for value in comparison_args):
+        if not all(comparison_args):
+            raise ValueError("Comparison requires claim ID, transcription receipt and image document ID together.")
+        target = next((item for item in items if item["claim_id"] == comparison_claim_id), None)
+        if target is None or target.get("evidence_quote_status") != "exact_match":
+            raise ValueError("Comparison requires a selected claim with an exact quote verification.")
+        from .document_transcription_review import load_reviewed_manual_transcription
+
+        target["document_comparison"] = load_reviewed_manual_transcription(
+            receipt_path=transcription_receipt, document_id=transcription_document_id,
+        )
+        selection["document_comparison"] = {
+            "claim_id": comparison_claim_id, "transcription_document_id": transcription_document_id,
+            "transcription_receipt": target["document_comparison"]["receipt"],
+        }
     return {
         "@type": "CandidateEvidenceClaimReviewQueue",
         "claims_input": input_ref,
@@ -93,6 +119,7 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
         "source_document_existence_verified": True,
         **({"quote_verification": quote_reference} if quote_reference else {}),
         "items": items,
+        **selection,
         **_review_only_flags(),
     }
 
@@ -100,9 +127,13 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
 def build_candidate_evidence_claim_review(
     *, claims_json: Path, source_documents_db: Path, output_dir: Path,
     quote_verification_path: Path | None = None,
+    claim_ids: list[str] | None = None, comparison_claim_id: str | None = None,
+    transcription_receipt: Path | None = None, transcription_document_id: str | None = None,
 ) -> dict[str, Any]:
     queue = _build_review_queue(claims_json=claims_json, source_documents_db=source_documents_db,
-                                quote_verification_path=quote_verification_path)
+                                quote_verification_path=quote_verification_path, claim_ids=claim_ids,
+                                comparison_claim_id=comparison_claim_id, transcription_receipt=transcription_receipt,
+                                transcription_document_id=transcription_document_id)
     input_ref, items = queue["claims_input"], queue["items"]
     queue_bytes = _json_bytes(queue)
     markdown = _render_markdown(queue).encode("utf-8")
@@ -111,7 +142,8 @@ def build_candidate_evidence_claim_review(
     markdown_path = output_dir / "candidate_claim_review_queue.md"
     manifest = {
         "@type": "CandidateEvidenceClaimReviewManifest",
-        "schema_version": "1.3" if quote_verification_path is not None else "1.2",
+        "schema_version": "1.4" if claim_ids is not None or comparison_claim_id else (
+            "1.3" if quote_verification_path is not None else "1.2"),
         "claims_input": input_ref,
         "artifacts": {
             "review_queue": {"path": str(queue_path), "sha256": _digest(queue_bytes)},
@@ -129,6 +161,9 @@ def build_candidate_evidence_claim_review(
     if quote_verification_path is not None:
         manifest["quote_verification"] = queue["quote_verification"]
         manifest["quote_status_counts"] = dict(sorted(Counter(item["evidence_quote_status"] for item in items).items()))
+    for key in ("selected_claim_ids", "document_comparison"):
+        if key in queue:
+            manifest[key] = queue[key]
     files = {queue_path.name: queue_bytes, markdown_path.name: markdown,
              "candidate_claim_review_manifest.json": _json_bytes(manifest)}
     _protect_catalog_output(output_dir, queue["source_documents_catalog"])
@@ -193,6 +228,8 @@ def run_candidate_evidence_claim_review_wizard(
         output_fn("Evidenza: " + (item["evidence_span"] or item["context"]))
         if item["context"] and item["context"] != item["evidence_span"]:
             output_fn("Contesto: " + item["context"])
+        for line in _comparison_lines(item):
+            output_fn(line)
         while True:
             output_fn("Effetto: [a] associa questo valore al profilo solo come candidato; [r] lo esclude dal profilo; [e] lo lascia in sospeso per altra evidenza. Nessuna scelta crea un fatto canonico.")
             answer = ask("Dato questo contesto, quale decisione vuoi registrare? [a] candidato / [r] respingi / [e] altra evidenza / [q] annulla: ").strip().lower()
@@ -247,8 +284,8 @@ def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict
     manifest = json.loads(raw)
     if (not isinstance(manifest, dict)
             or manifest.get("@type") != "CandidateEvidenceClaimReviewManifest"
-            or manifest.get("schema_version") not in {"1.1", "1.2", "1.3"}):
-        raise ValueError("Expected a catalog-bound CandidateEvidenceClaimReviewManifest v1.1, v1.2, or v1.3.")
+            or manifest.get("schema_version") not in {"1.1", "1.2", "1.3", "1.4"}):
+        raise ValueError("Expected a catalog-bound CandidateEvidenceClaimReviewManifest v1.1 to v1.4.")
     for key, value in {**_review_only_flags(), "source_document_existence_verified": True}.items():
         if manifest.get(key) is not value:
             raise ValueError(f"Review manifest has an invalid {key} flag.")
@@ -259,22 +296,41 @@ def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict
     if not isinstance(catalog, dict) or not isinstance(catalog.get("path"), str) or not Path(catalog["path"]).is_absolute():
         raise ValueError("Review manifest requires an absolute SourceDocument catalog reference.")
     quote_verification_path = None
-    if manifest["schema_version"] == "1.3":
+    if manifest["schema_version"] == "1.3" or (manifest["schema_version"] == "1.4" and "quote_verification" in manifest):
         quote_ref = manifest.get("quote_verification")
         quote_verification_path, _ = _checked_reference(quote_ref, "quote verification")
     elif manifest.get("quote_verification") is not None:
         raise ValueError("Legacy review manifests cannot add quote-verification references.")
-    expected_queue = _build_review_queue(claims_json=claims_path, source_documents_db=Path(catalog["path"]),
-                                        quote_verification_path=quote_verification_path)
+    comparison = manifest.get("document_comparison")
+    selection = manifest.get("selected_claim_ids")
+    comparison_path = None
+    if manifest["schema_version"] != "1.4" and (comparison is not None or selection is not None):
+        raise ValueError("Document comparison and claim selection require manifest v1.4.")
+    if comparison is not None:
+        if not isinstance(comparison, dict):
+            raise ValueError("Expected an explicit document comparison binding.")
+        comparison_path, _ = _checked_reference(comparison.get("transcription_receipt"), "transcription receipt")
+    if selection is not None and (not isinstance(selection, list) or any(not isinstance(x, str) for x in selection)):
+        raise ValueError("Expected explicit selected claim IDs.")
+    expected_queue = _build_review_queue(
+        claims_json=claims_path, source_documents_db=Path(catalog["path"]),
+        quote_verification_path=quote_verification_path, claim_ids=selection,
+        comparison_claim_id=comparison.get("claim_id") if comparison is not None else None,
+        transcription_receipt=comparison_path,
+        transcription_document_id=comparison.get("transcription_document_id") if comparison is not None else None,
+    )
+    for key in ("selected_claim_ids", "document_comparison"):
+        if manifest.get(key) != expected_queue.get(key):
+            raise ValueError("Claim selection or comparison differs from the review queue.")
     if manifest["schema_version"] == "1.1":
         for item in expected_queue["items"]:
             item.pop("source_document_title", None)
             item.pop("source_document_url", None)
     if catalog != expected_queue["source_documents_catalog"]:
         raise ValueError("SourceDocument catalog changed or referenced IDs differ from the preview.")
-    if manifest["schema_version"] == "1.3" and manifest.get("quote_verification") != expected_queue.get("quote_verification"):
+    if quote_verification_path is not None and manifest.get("quote_verification") != expected_queue.get("quote_verification"):
         raise ValueError("Quote-verification reference does not match the review queue.")
-    if manifest["schema_version"] == "1.3":
+    if quote_verification_path is not None:
         expected_quote_counts = dict(sorted(Counter(item["evidence_quote_status"] for item in expected_queue["items"]).items()))
         if manifest.get("quote_status_counts") != expected_quote_counts:
             raise ValueError("Quote-verification status counts do not match the review queue.")
@@ -453,4 +509,23 @@ def _render_markdown(queue: dict[str, Any]) -> str:
             lines.insert(-1, f"- Quote verification: `{item['evidence_quote_status']}` (diagnostic only)")
         if item["context"] and item["context"] != item["evidence_span"]:
             lines.extend(["Contesto: " + item["context"], ""])
+        lines.extend(_comparison_lines(item))
     return "\n".join(lines) + "\n"
+
+
+def _comparison_lines(item: dict[str, Any]) -> list[str]:
+    comparison = item.get("document_comparison")
+    if comparison is None:
+        return []
+    return [
+        "Confronto documentale selezionato per questo claim",
+        f"Citazione del claim ({item['source_document_id']}): {item['evidence_span']}",
+        f"Fonte della trascrizione: {comparison['source_id']}",
+        f"Immagine: {comparison['source_document_id']}; parent: {comparison['parent_source_document_id']}",
+        f"File immagine: {comparison['image']['path']}",
+        f"Porzione trascritta: {comparison['scope']}; copertura: {comparison['coverage']}",
+        f"Lettura confermata: {comparison['text']}",
+        f"Stato: {comparison['review_status']}; claim_eligible=false; metodo: {comparison['transcription_method']}",
+        f"Receipt trascrizione: {comparison['receipt']['path']}; SHA-256: {comparison['receipt']['sha256']}",
+        "Il collegamento di confronto è una selezione esplicita. Identità e indipendenza delle fonti richiedono review.",
+    ]

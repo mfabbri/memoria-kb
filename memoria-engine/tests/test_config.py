@@ -33,6 +33,22 @@ def workspace_temp_dir():
 
 
 class ConfigTests(unittest.TestCase):
+    def test_registry_selection_ignores_unrelated_manual_source(self) -> None:
+        with workspace_temp_dir() as root:
+            path = root / "sources.yaml"
+            path.write_text(
+                "sources:\n"
+                "  - {id: online, name: Online, kind: search_page, query_mode: default}\n"
+                "  - {id: local, name: Local, kind: local_document, query_mode: manual_only}\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(set(load_source_registry(path, source_ids={"online"})), {"online"})
+            self.assertEqual(load_source_registry(path, source_ids={"missing"}), {})
+            with self.assertRaises(ValueError):
+                load_source_registry(path)
+            with self.assertRaises(ValueError):
+                load_source_registry(path, source_ids={"local"})
+
     def test_build_url_template_quotes_query(self) -> None:
         builder = build_url_template("https://example.test/search?q={query}")
         self.assertEqual(builder("Mario Rossi"), "https://example.test/search?q=Mario%20Rossi")

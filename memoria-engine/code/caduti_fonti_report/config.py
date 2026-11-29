@@ -11,7 +11,6 @@ import yaml
 from .models import Caduto, Source, SourceSelection
 from .queries import QUERY_BUILDERS
 
-
 ENV_PLACEHOLDER_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
 
 
@@ -80,7 +79,7 @@ def load_caduti(csv_path: Path) -> list[Caduto]:
         return [Caduto(**row) for row in reader]
 
 
-def load_source_registry(source_config_path: Path) -> dict[str, Source]:
+def load_source_registry(source_config_path: Path, *, source_ids: set[str] | None = None) -> dict[str, Source]:
     load_nearest_env_file(source_config_path)
     raw_config = yaml.safe_load(source_config_path.read_text(encoding="utf-8")) or {}
     source_items = raw_config.get("sources", [])
@@ -88,6 +87,8 @@ def load_source_registry(source_config_path: Path) -> dict[str, Source]:
 
     for item in source_items:
         source_id = item["id"]
+        if source_ids is not None and source_id not in source_ids:
+            continue
         query_mode = item.get("query_mode", "default")
         query_builder = QUERY_BUILDERS.get(query_mode)
         if query_builder is None:

@@ -15,6 +15,181 @@ import yaml
 from caduti_fonti_report.models import SearchRun, SourceDocument
 from caduti_fonti_report.source_catalog import resolve_source_registry_path
 
+from .online_capture_binding import load_online_image_capture, load_online_text_capture
+
+
+def register_acquired_online_source_document(
+    *, database_path: Path, source_report: Path, profile_id: str, document_id: str,
+    sources_registry: Path | None = None, apply: bool = False, timestamp: str, image: bool = False,
+) -> dict[str, Any]:
+    """Register one report-bound capture under its original online ID."""
+    binding = {"source_report": source_report, "profile_id": profile_id}
+    if image:
+        parent, source = load_online_image_capture(**binding, image_id=document_id)
+    else:
+        parent = None
+        source = load_online_text_capture(**binding, document_id=document_id)
+    _validate_registry_source(source.source_id, sources_registry or resolve_source_registry_path())
+    if not database_path.is_file():
+        raise ValueError("Operational SQLite database must already exist; registration will not create it.")
+    run_id = "source-registration-" + source.document_id
+    run = SearchRun(
+        run_id=run_id, timestamp=timestamp, input_file=source.metadata["source_report_path"],
+        source_ids=[source.source_id],
+        parameters={"operation": "register-acquired-online-image" if image else "register-acquired-online-source-document"},
+        metadata={"document_id": source.document_id, "profile_id": profile_id,
+                  "source_report_sha256": source.metadata["source_report_sha256"]},
+    )
+    columns = {"document_id", "run_id", "source_id", "title", "url", "access_date",
+               "local_path", "content_hash", "payload_json"}
+    uri = database_path.resolve().as_uri() + "?mode=ro" if not apply else str(database_path)
+    with closing(sqlite3.connect(uri, uri=not apply)) as connection:
+        if apply:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("BEGIN IMMEDIATE")
+        present = {row[1] for row in connection.execute("PRAGMA table_info(source_documents)")}
+        if not columns.issubset(present):
+            raise ValueError("Operational database has no compatible source_documents table.")
+        if parent is not None:
+            parent_row = connection.execute(
+                "SELECT payload_json FROM source_documents WHERE document_id=?", (parent.document_id,)
+            ).fetchone()
+            if not parent_row or json.loads(parent_row[0]) != asdict(parent):
+                raise ValueError("Image parent must be the matching registered text capture.")
+        row = connection.execute(
+            "SELECT payload_json FROM source_documents WHERE document_id=?", (source.document_id,)
+        ).fetchone()
+        if row:
+            if json.loads(row[0]) != asdict(source):
+                raise ValueError("Existing SourceDocument differs from acquired capture; refusing overwrite.")
+            status = "already_registered"
+        else:
+            if connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (run_id,)).fetchone():
+                raise ValueError("Registration run ID already exists without its SourceDocument; refusing overwrite.")
+            status = "registered" if apply else "would_register"
+            if apply:
+                # Revalidate local files and report immediately before the catalog write.
+                current = (load_online_image_capture(**binding, image_id=document_id)[1] if image
+                           else load_online_text_capture(**binding, document_id=document_id))
+                if current != source:
+                    raise ValueError("Acquired capture changed before registration; refusing write.")
+                def encode(value: Any) -> str:
+                    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+                connection.execute(
+                    "INSERT INTO search_runs (run_id,timestamp,input_file,source_ids_json,parameters_json,metadata_json,payload_json) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (run.run_id, run.timestamp, run.input_file, encode(run.source_ids), encode(run.parameters),
+                     encode(run.metadata), encode(asdict(run))),
+                )
+                connection.execute(
+                    "INSERT INTO source_documents "
+                    "(document_id,run_id,source_id,title,url,access_date,local_path,content_hash,payload_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (source.document_id, run.run_id, source.source_id, source.title, source.url, source.access_date,
+                     source.local_path, source.content_hash, encode(asdict(source))),
+                )
+        if apply:
+            connection.commit()
+    return {"status": status, "apply": apply, "database_path": str(database_path.resolve()),
+            "source_document": asdict(source), "run_id": run_id}
+
+
+def register_acquired_online_source_family(
+    *, database_path: Path, source_report: Path, profile_id: str, document_id: str,
+    sources_registry: Path | None = None, apply: bool = False, timestamp: str,
+) -> dict[str, Any]:
+    """Atomically register one text capture and all its acquired image children."""
+    parent = load_online_text_capture(
+        source_report=source_report, profile_id=profile_id, document_id=document_id,
+    )
+    report_path = source_report.resolve(strict=True)
+    report = json.loads(report_path.read_bytes())
+    items = report["acquired_documents_summary"]["items"]
+    selected = [item for item in items if isinstance(item, dict)
+                and item.get("source_document_id") == document_id]
+    if len(selected) != 1 or not isinstance(selected[0].get("related_documents"), list):
+        raise ValueError("Selected text capture has ambiguous related documents.")
+    image_ids = [item["source_document_id"] for item in selected[0]["related_documents"]
+                 if isinstance(item, dict) and item.get("status") == "acquired"]
+    if len(image_ids) != len(set(image_ids)) or any(not isinstance(value, str) or not value for value in image_ids):
+        raise ValueError("Related image IDs must be distinct and explicit.")
+    documents = [parent]
+    for image_id in image_ids:
+        verified_parent, image = load_online_image_capture(
+            source_report=report_path, profile_id=profile_id, image_id=image_id,
+        )
+        if verified_parent != parent:
+            raise ValueError("Related image parent differs from selected text capture.")
+        documents.append(image)
+    _validate_registry_source(parent.source_id, sources_registry or resolve_source_registry_path())
+    if not database_path.is_file():
+        raise ValueError("Operational SQLite database must already exist; registration will not create it.")
+    uri = database_path.resolve().as_uri() + "?mode=ro" if not apply else str(database_path)
+    with closing(sqlite3.connect(uri, uri=not apply)) as connection:
+        if apply:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(source_documents)")}
+        if not {"document_id", "run_id", "source_id", "title", "url", "access_date",
+                "local_path", "content_hash", "payload_json"}.issubset(columns):
+            raise ValueError("Operational database has no compatible source_documents table.")
+        statuses = []
+        for source in documents:
+            row = connection.execute(
+                "SELECT payload_json FROM source_documents WHERE document_id=?", (source.document_id,)
+            ).fetchone()
+            if row:
+                if json.loads(row[0]) != asdict(source):
+                    raise ValueError("Existing SourceDocument differs from acquired family; refusing overwrite.")
+                statuses.append("already_registered")
+            else:
+                run_id = "source-registration-" + source.document_id
+                if connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (run_id,)).fetchone():
+                    raise ValueError("Registration run ID exists without its SourceDocument; refusing overwrite.")
+                statuses.append("registered" if apply else "would_register")
+        if apply:
+            # Re-read every artifact before the first write, after all collision checks.
+            if load_online_text_capture(
+                source_report=report_path, profile_id=profile_id, document_id=document_id,
+            ) != parent or any(
+                load_online_image_capture(source_report=report_path, profile_id=profile_id, image_id=image_id)[1]
+                != source for image_id, source in zip(image_ids, documents[1:], strict=True)
+            ):
+                raise ValueError("Acquired family changed before registration; refusing write.")
+            for source, status in zip(documents, statuses, strict=True):
+                if status == "already_registered":
+                    continue
+                run = SearchRun(
+                    run_id="source-registration-" + source.document_id, timestamp=timestamp,
+                    input_file=source.metadata["source_report_path"], source_ids=[source.source_id],
+                    parameters={"operation": "register-acquired-online-family"},
+                    metadata={"document_id": source.document_id, "profile_id": profile_id,
+                              "source_report_sha256": source.metadata["source_report_sha256"]},
+                )
+
+                def encode(value: Any) -> str:
+                    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+                connection.execute(
+                    "INSERT INTO search_runs (run_id,timestamp,input_file,source_ids_json,parameters_json,metadata_json,payload_json) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (run.run_id, run.timestamp, run.input_file, encode(run.source_ids), encode(run.parameters),
+                     encode(run.metadata), encode(asdict(run))),
+                )
+                connection.execute(
+                    "INSERT INTO source_documents "
+                    "(document_id,run_id,source_id,title,url,access_date,local_path,content_hash,payload_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (source.document_id, run.run_id, source.source_id, source.title, source.url, source.access_date,
+                     source.local_path, source.content_hash, encode(asdict(source))),
+                )
+            connection.commit()
+    return {"status": "registered" if any(value == "registered" for value in statuses) else
+            "would_register" if any(value == "would_register" for value in statuses) else "already_registered",
+            "apply": apply, "database_path": str(database_path.resolve()),
+            "source_documents": [asdict(source) for source in documents],
+            "document_statuses": dict(zip((source.document_id for source in documents), statuses, strict=True))}
+
 
 def register_online_source_document(
     *, database_path: Path, source_id: str, document_id: str, title: str,
@@ -90,7 +265,8 @@ def register_online_source_document(
                     "run_id": run_id}
         if connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (run_id,)).fetchone():
             raise ValueError("Registration run ID already exists without its SourceDocument; refusing overwrite.")
-        encode = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True)
+        def encode(value: Any) -> str:
+            return json.dumps(value, ensure_ascii=False, sort_keys=True)
         connection.execute(
             "INSERT INTO search_runs (run_id,timestamp,input_file,source_ids_json,parameters_json,metadata_json,payload_json) "
             "VALUES (?,?,?,?,?,?,?)",

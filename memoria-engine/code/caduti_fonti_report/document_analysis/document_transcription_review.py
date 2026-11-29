@@ -127,6 +127,92 @@ def _timestamp(now_fn=None) -> str:
     return value.isoformat()
 
 
+def load_reviewed_manual_transcription(*, receipt_path: Path, document_id: str) -> dict[str, Any]:
+    """Read and revalidate an explicitly selected transcription as review context."""
+    def read_reference(reference):
+        if not isinstance(reference, dict) or not isinstance(reference.get("path"), str):
+            raise ValueError("Missing transcription artifact reference.")
+        path = Path(reference["path"])
+        if not path.is_absolute():
+            raise ValueError("Transcription references must be absolute.")
+        raw = path.read_bytes()
+        if _digest(raw) != reference.get("sha256"):
+            raise ValueError("Transcription artifact SHA-256 mismatch.")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("Expected a transcription artifact object.")
+        return payload
+
+    receipt_path = receipt_path.resolve(strict=True)
+    receipt_ref = _reference(receipt_path)
+    receipt = read_reference(receipt_ref)
+    manifest = read_reference(receipt.get("manifest"))
+    draft = read_reference(manifest.get("draft"))
+    for artifact, expected_type in ((receipt, "ManualTranscriptionReviewReceipt"),
+                                    (manifest, "ManualTranscriptionManifest"),
+                                    (draft, "ManualTranscriptionDraftSet")):
+        if artifact.get("@type") != expected_type or artifact.get("schema_version") != "1.0":
+            raise ValueError("Unsupported manual transcription artifact.")
+        if any(artifact.get(key) is not value for key, value in _FLAGS.items()):
+            raise ValueError("Manual transcription must preserve review-only flags.")
+    if (receipt.get("review_complete") is not True or receipt.get("review_status") != "complete"
+            or receipt.get("human_review_recorded") is not True
+            or receipt.get("decision_method") != "interactive_cli_wizard"
+            or receipt.get("transcription_method") != "manual_transcription"):
+        raise ValueError("Comparison requires a completed manual transcription review.")
+    images = manifest.get("images")
+    if not isinstance(images, list) or not images or any(not isinstance(row, dict) for row in images):
+        raise ValueError("Transcription manifest requires explicit images.")
+    source_report = manifest.get("source_report")
+    read_reference(source_report)
+    binding = _load_images(Path(source_report["path"]), [row.get("source_document_id") for row in images])
+    if any(manifest.get(key) != value or draft.get(key) != value for key, value in binding.items()):
+        raise ValueError("Transcription image/parent binding changed.")
+    ids = [row["source_document_id"] for row in images]
+    groups = (receipt.get("decisions"), manifest.get("processed_texts"), draft.get("items"))
+    for rows in groups:
+        if (not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows)
+                or [row.get("source_document_id") for row in rows] != ids):
+            raise ValueError("Transcription decisions, texts and drafts must match image IDs.")
+    decisions, texts, drafts = groups
+    if (receipt.get("decision_count") != len(decisions)
+            or receipt.get("decision_counts") != dict(Counter(row.get("decision") for row in decisions))
+            or any(row.get("decision") not in {"accept_transcription", "reject_transcription"} for row in decisions)):
+        raise ValueError("Transcription receipt decision counts differ.")
+    if document_id not in ids:
+        raise ValueError("Selected image is absent from the transcription receipt.")
+    index = ids.index(document_id)
+    image, decision, text_ref, row = images[index], decisions[index], texts[index], drafts[index]
+    if (decision.get("decision") != "accept_transcription"
+            or decision.get("image_consultation_attested") is not True
+            or decision.get("processed_text") != text_ref
+            or not isinstance(decision.get("reviewer"), str) or not decision["reviewer"].strip()
+            or row.get("coverage") not in {"partial", "full"}
+            or not isinstance(row.get("scope"), str) or not row["scope"].strip()
+            or not isinstance(row.get("text"), str) or not row["text"].strip()
+            or row.get("legibility") != "transcribed"
+            or row.get("transcription_method") != "manual_transcription"
+            or not isinstance(row.get("transcriber"), str) or not row["transcriber"].strip()
+            or decision.get("scope") != row["scope"] or decision.get("coverage") != row["coverage"]):
+        raise ValueError("Selected transcription must have a confirmed reading and explicit coverage.")
+    text = read_reference(text_ref)
+    expected = build_bound_manual_transcription(
+        source_id=image["source_id"], document_id=document_id,
+        image_path=Path(image["image"]["path"]), sidecar_path=Path(image["sidecar"]["path"]),
+        text=row["text"], provenance={**image, "source_report": source_report,
+            "scope": row["scope"], "coverage": row["coverage"], "transcriber": row.get("transcriber")},
+        review_decision="accept_transcription",
+    )
+    if text != expected:
+        raise ValueError("Transcription text does not match its reviewed draft and source binding.")
+    return {**image, "text": text["text"], "scope": row["scope"], "coverage": row["coverage"],
+            "review_status": text["review_status"], "confidence": text["confidence"],
+            "transcription_method": text["transcription_method"], "claim_eligible": False,
+            "reviewer": decision["reviewer"], "reviewed_at": decision.get("reviewed_at"),
+            "receipt": receipt_ref, "manifest": receipt["manifest"], "processed_text": text_ref,
+            "source_report": source_report}
+
+
 class _Cancelled(Exception):
     pass
 

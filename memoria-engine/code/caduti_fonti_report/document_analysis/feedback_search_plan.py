@@ -24,24 +24,51 @@ def build_feedback_search_plan(
     output_md: Path | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
+    actions_hash = hashlib.sha256(actions_json.read_bytes()).hexdigest()
     actions_payload = _load_json_object(actions_json)
+    from .claim_review_feedback import (
+        GENERATION_METHOD,
+        publish_feedback_preview,
+        validate_claim_review_feedback_actions,
+    )
+
     documents = actions_payload.get("documents", []) if isinstance(actions_payload, dict) else []
     if not isinstance(documents, list):
         documents = []
+    claim_feedback = (actions_payload.get("generation_method") == GENERATION_METHOD
+                      or "claim_review_receipt" in actions_payload
+                      or any(isinstance(action, dict) and "claim_review" in action
+                             for document in documents if isinstance(document, dict)
+                             for action in document.get("actions", [])))
+    if claim_feedback:
+        validate_claim_review_feedback_actions(actions_payload)
 
-    source_registry = _load_sources_if_possible(sources_yaml)
+    selected_sources = {
+        source_id for document in documents if isinstance(document, dict)
+        for action in document.get("actions", []) if isinstance(action, dict)
+        for source_id in _string_list(action.get("suggested_sources", []))
+    }
+    source_registry = _load_sources_if_possible(sources_yaml, source_ids=selected_sources)
     repository = ProfileRepository(profiles_index) if profiles_index.exists() else None
     repo_root = repo_root or _repo_root_from_sources_yaml(sources_yaml)
     links_by_document = _load_candidate_links_by_document(links_json)
 
     plans: list[dict[str, Any]] = []
     skipped_actions: list[dict[str, str]] = []
+    seen_actions: dict[str, dict[str, Any]] = {}
     for document in documents:
         if not isinstance(document, dict):
             continue
         for action in document.get("actions", []):
             if not isinstance(action, dict):
                 continue
+            action_id = str(action.get("action_id", ""))
+            if action_id and action_id in seen_actions:
+                if action != seen_actions[action_id]:
+                    raise ValueError("Conflicting feedback actions share the same action ID.")
+                continue
+            if action_id:
+                seen_actions[action_id] = action
             plan = _plan_for_action(
                 action=action,
                 repository=repository,
@@ -63,7 +90,7 @@ def build_feedback_search_plan(
         "@type": "FeedbackSearchPlanSet",
         "generated_at": datetime.now(UTC).isoformat(),
         "actions_json": str(actions_json),
-        "actions_sha256": hashlib.sha256(actions_json.read_bytes()).hexdigest(),
+        "actions_sha256": actions_hash,
         "links_json": str(links_json or ""),
         "profiles_index": str(profiles_index),
         "sources_yaml": str(sources_yaml),
@@ -77,6 +104,15 @@ def build_feedback_search_plan(
         "plans": plans,
         "skipped_actions": skipped_actions,
     }
+    if claim_feedback:
+        # Recheck receipt and action bytes after planning, before publishing.
+        validate_claim_review_feedback_actions(actions_payload)
+        if hashlib.sha256(actions_json.read_bytes()).hexdigest() != result["actions_sha256"]:
+            raise ValueError("Feedback actions changed during planning.")
+        protected = {path.resolve() for path in (actions_json, profiles_index, sources_yaml, links_json) if path is not None}
+        if any(path is not None and path.resolve() in protected for path in (output_json, output_md)):
+            raise ValueError("Feedback plan outputs must be distinct from their inputs.")
+        return publish_feedback_preview(result, output_json, output_md, render_feedback_search_plan_markdown)
     if output_json is not None:
         output_json.parent.mkdir(parents=True, exist_ok=True)
         output_json.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -118,6 +154,14 @@ def render_feedback_search_plan_markdown(payload: dict[str, Any]) -> str:
                     "",
                 ]
             )
+            if plan.get("claim_review"):
+                review = plan["claim_review"]
+                decision = review["decision"]
+                lines.extend([
+                    f"Richiesta del reviewer {decision['reviewer']} sul claim {decision['claim_id']}",
+                    decision["note"], "",
+                    f"Receipt {review['receipt']['path']}; SHA-256 {review['receipt']['sha256']}", "",
+                ])
             source_plans = plan.get("source_plans", [])
             if isinstance(source_plans, list) and source_plans:
                 lines.append("#### Fonti")
@@ -144,7 +188,7 @@ def _plan_for_action(
     links_by_document: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
     action_id = str(action.get("action_id", ""))
-    person_name = str(action.get("value", ""))
+    person_name = "" if action.get("claim_review") else str(action.get("value", ""))
     resolution = _resolve_profile_from_candidate_links(action=action, links_by_document=links_by_document)
     profile_id = str(action.get("person_id", "")).strip() or str(resolution.get("profile_id", "")).strip()
     plan_id = _plan_id(action_id=action_id, profile_id=profile_id, person_name=person_name)
@@ -173,6 +217,8 @@ def _plan_for_action(
             "feedback_search_plan_preview_only",
             "requires_human_review_before_execution",
         ],
+        **({"claim_review": action["claim_review"], "research_gap": action["research_gap"]}
+           if action.get("claim_review") else {}),
     }
     if not profile_id:
         return {
@@ -199,6 +245,10 @@ def _plan_for_action(
         }
 
     profile = profiles[0]
+    if action.get("claim_review"):
+        if profile.profile_id != profile_id:
+            raise ValueError("Claim feedback requires the exact profile ID from its receipt.")
+        base["person_name"] = profile.identity.canonical_name
     source_plans = []
     for source_id in _string_list(action.get("suggested_sources", [])):
         source = source_registry.get(source_id)
@@ -347,11 +397,11 @@ def _resolution_warnings(resolution: dict[str, Any]) -> list[str]:
     return warnings or ["missing_person_id_no_profile_lookup"]
 
 
-def _load_sources_if_possible(sources_yaml: Path) -> dict[str, Any]:
+def _load_sources_if_possible(sources_yaml: Path, *, source_ids: set[str] | None = None) -> dict[str, Any]:
     if not sources_yaml.exists():
         return {}
     try:
-        return load_source_registry(sources_yaml)
+        return load_source_registry(sources_yaml, source_ids=source_ids)
     except Exception:
         return {}
 

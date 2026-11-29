@@ -136,6 +136,15 @@ def render_research_feedback_actions_markdown(payload: dict[str, Any]) -> str:
                     f"risk `{action.get('risk', '')}` | "
                     f"sources `{sources}`"
                 )
+                if action.get("claim_review"):
+                    review = action["claim_review"]
+                    decision = review["decision"]
+                    lines.extend([
+                        f"  - Profilo di ricerca {action['person_id']}",
+                        f"  - Claim {decision['claim_id']}; campo {decision['candidate']['field']}",
+                        f"  - Richiesta del reviewer {decision['reviewer']}: {decision['note']}",
+                        f"  - Receipt {review['receipt']['path']}; SHA-256 {review['receipt']['sha256']}",
+                    ])
             lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

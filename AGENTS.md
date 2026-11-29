@@ -1,4 +1,4 @@
-# AGENTS.md — Me.Mo.Ri.A (source-first, 2026-11-21)
+# AGENTS.md — Me.Mo.Ri.A (source-first, aggiornato 2026-11-28)
 
 ## Contratto storico (sempre)
 
@@ -21,17 +21,20 @@ il launcher installato `memoria`, non chiamate Python interne.
 
 1. Leggi `memoria-bootstrap/docs/current-focus.md` e l'output breve di
    `python memoria-bootstrap/planning/current-work-summary.py`.
-2. Se esiste lavoro aperto, riprendilo solo se coerente con la decisione
-   source-first; altrimenti valuta T85-T89 nella sezione **corrente** della
-   roadmap tecnica. Il planner T84 e' chiuso: non riprendere T53-T84.
-3. L'uscita della slice deve essere un risultato storico osservabile o un
-   blocker reale. Un micro-test, una nuova CLI o una rifinitura di provenance
-   senza dossier/feedback sbloccato non sono un risultato di prodotto.
+2. Riprendi il lavoro `selected/in_progress` se coerente con il focus corrente.
+   T90a-T90c e T91a-T91c sono completati il 2026-11-28; non riaprirli senza regressione.
+   T85-T89 restano storico e lacune documentali: non avviare altre analisi di
+   schede come prossimo lavoro ordinario. Non riprendere T53-T84.
+3. Per un nuovo sviluppo seleziona una milestone funzionale da un gap verificato
+   nei componenti esistenti, con capacita' osservabile del launcher e gate
+   mirati, anche su fixture offline. La review di un caso reale non e' un
+   prerequisito di ogni incremento tecnico.
 4. T41 OCR e T27/T28 pCloud sospesi, golden run T29-T33 completata.
    Riattivarli solo con decisione esplicita dell'utente.
 5. Prima di partire: obiettivo, set minimo di file, evidenza attesa,
-   test, stop condition. Non creare un nuovo record nel planner prima
-   dell'avvio effettivo. Non aprire automaticamente il task successivo.
+   test, stop condition. Registra una selezione nel planner solo all'avvio
+   effettivo o su richiesta esplicita dell'utente; distingui `selected` da
+   implementato. Non aprire automaticamente il task successivo.
 
 Per dati reali e run online: usa
 `memoria-bootstrap/docs/playbooks/online-source-research-review.md`; chiedi
@@ -55,6 +58,6 @@ backlog. Per sessioni sostanziali: `$memoria-session`.
 
 ## Chiusura
 
-Riporta artefatto storico ottenuto o blocker specifico, file cambiati,
+Riporta capacita' funzionale o artefatto storico ottenuto, o blocker specifico, file cambiati,
 provenance, test mirati, stato della review/autorizzazioni, limiti e prossimo
 candidato. Non dichiarare risparmi token senza metriche comparabili.

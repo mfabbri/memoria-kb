@@ -1,10 +1,33 @@
 # Roadmap Master Post-Migrazione
 
-Data di impianto: 2026-07-18; stato aggiornato al 2026-11-24
+Data di impianto: 2026-07-18; priorita' aggiornata al 2026-11-28
 
 Scope: architettura multi-repo Me.Mo.Ri.A in `D:\CaDiMalanca\me.mo.ri.a-kb`.
 
-## Decisione source-first post-T84 — stato al 2026-11-24
+## Milestone funzionale T91 — completata il 2026-11-28
+
+Il launcher `memoria review claims-prepare` prepara una review queue da un
+dettaglio online gia' acquisito e registrato con T90. T91a verifica il payload
+del catalogo e compone claim/queue; T91b aggiunge diagnostica exact/not_exact
+delle citazioni; T91c collega una trascrizione revisionata di immagine figlia
+con parent e catalogo verificati. Gate solo offline, senza nuova review o
+scritture canoniche. Dettagli in `02-technical-roadmap.md` e `../current-focus.md`.
+
+## Milestone funzionale T90 — completata il 2026-11-28
+
+L'architetto ha verificato un gap fra catture online gia' salvate e catalogo:
+l'ID e la provenance del dettaglio non passano nel record registrato. Sviluppare
+T90a, selezione di una cattura testuale da un report salvato e registrazione
+tramite launcher con lo stesso ID, path, digest e provenance verificati. Il
+primo gate usa fixture offline e un DB temporaneo, senza analisi di nuove
+schede o ricerche live. T90a registra il testo selezionato, T90b una immagine
+legata al parent, T90c la famiglia testo/immagini in modo atomico. I tre
+incrementi sono completati; il successivo sviluppo T91 e' descritto sopra.
+Un nuovo sviluppo resta da selezionare su richiesta e gap verificato.
+Scope, test e stop in `02-technical-roadmap.md` e
+`../current-focus.md`.
+
+## Decisione source-first post-T84 — snapshot storico al 2026-11-24
 
 Stato storico di partenza: T84 `completed` al 2026-11-21;
 T53-T84 non vanno scelti di nuovo come backlog ordinario. Il valore atteso

@@ -83,6 +83,57 @@ action risultati di ricerche avvenute prima che action e piano fossero creati.
 Registrare `FeedbackLoopOutcome` solo dopo il run autorizzato collegato a
 quell'action e a quel piano.
 
+## Da needs_more_evidence ad azione e piano di ricerca
+
+Una receipt completa di `claims-wizard` può alimentare `feedback actions`.
+Selezionare gli ID dei claim con decisione `needs_more_evidence` e nota del
+reviewer non vuota, poi indicare le fonti candidate per la pianificazione.
+Il launcher verifica receipt, manifest, coda, claim e catalogo usando il
+consumer delle receipt esistente. Il profilo destinatario proviene dalla
+decisione selezionata e conserva il proprio stato di ricerca.
+
+```powershell
+memoria feedback actions `
+  --claim-review-receipt <receipt-claims-wizard.json> `
+  --claim-id <claim-che-richiede-evidenza> `
+  --suggested-source <source-id> `
+  --output-json <run-dir/feedback/actions.json> `
+  --output-md <run-dir/feedback/actions.md>
+
+memoria feedback plan `
+  --actions-json <run-dir/feedback/actions.json> `
+  --profiles-index <indice-profili.jsonld> `
+  --sources-yaml memoria-sources/registry/camalanca_fonti.yaml `
+  --output-json <run-dir/feedback/plan.json> `
+  --output-md <run-dir/feedback/plan.md>
+```
+
+`--claim-id` e `--suggested-source` sono ripetibili. Le selezioni duplicate
+sono deduplicate. Ogni azione è identificata dalla receipt esatta e dal claim;
+il piano mantiene quell'action ID, la decisione, la nota e la provenance,
+compreso l'eventuale confronto con una trascrizione. Il nome usato nel piano
+proviene dal profilo recuperato tramite il suo ID esatto. La nota resta una
+richiesta di ricerca visibile anche nel triage.
+
+Il riavvio con gli stessi input recupera gli stessi output, action ID, plan ID
+e timestamp del piano. Le pubblicazioni parziali possono essere completate
+con lo stesso comando. Un output con contenuto diverso richiede un nuovo
+percorso. Per queste azioni il planner riverifica la receipt e rifiuta modifiche
+a note, fonti o provenance. Receipt diverse rappresentano decisioni distinte;
+le receipt pregresse con note vuote richiedono una nuova review motivata.
+
+Il planner carica dal registry le sole fonti suggerite nelle azioni.
+Questo consente di pianificare una fonte online anche quando il registry
+comprende fonti locali con `query_mode: manual_only`. Il caricamento completo
+del registry mantiene il proprio contratto. Un piano diagnostico già salvato
+rimane consultabile; dopo una correzione usare un nuovo percorso di output.
+
+Questo ingresso usa gli output aggregati JSON/Markdown. Il percorso da
+menzioni rimane disponibile con `--mentions-dir`. I piani prodotti conservano
+`execution_allowed=false` e `online_search_started=false`. Selezione delle fonti
+e piano preview richiedono ancora autorizzazione specifica per query e attempt
+prima di un'esecuzione live.
+
 ## Review dei claim persona da un report fonte
 
 Tutti gli artifact di una review reale devono restare nella destinazione

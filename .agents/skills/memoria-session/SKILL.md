@@ -50,9 +50,10 @@ starting broad scraping without an explicit authorized increment.
 
 ## Close
 
-Prioritize actual SourceDocument/claim/review/feedback artifacts over another
-quality-only iteration. If the task is blocked by missing authorization or
-data, stop with a concrete blocker rather than inventing tests.
+For a feature slice, close on observable launcher behavior and downstream
+resolution verified with targeted fixtures where appropriate.
+For historical case work, retain the real SourceDocument/claim/review/feedback
+gate. If required authorization or data is missing, report a concrete blocker.
 
 Update only the persistent planner/notes and documentation actually affected by
 the completed work. Report file changes, targeted tests, result and residual risk.
