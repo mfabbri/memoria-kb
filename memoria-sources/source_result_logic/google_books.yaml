@@ -1,0 +1,10 @@
+result_logic:
+  source_id: google_books
+  engine: bibliographic_api
+  candidate_limit: 5
+  too_broad_threshold: 5
+  signals:
+    metadata_only: true
+  rules: []
+  review_notes:
+  - Matching titles alone requires manual reconciliation; no claim from a volume list.

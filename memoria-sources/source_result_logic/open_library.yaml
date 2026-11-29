@@ -1,0 +1,10 @@
+result_logic:
+  source_id: open_library
+  engine: bibliographic_api
+  candidate_limit: 25
+  too_broad_threshold: 50
+  signals:
+    metadata_only: true
+  rules: []
+  review_notes:
+  - Work metadata is not evidence of book contents or full text availability.

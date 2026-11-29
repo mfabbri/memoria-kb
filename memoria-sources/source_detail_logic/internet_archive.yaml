@@ -1,0 +1,7 @@
+detail_logic:
+  source_id: internet_archive
+  engine: bibliographic_api
+  detail_level: detail_document_only
+  rules: []
+  review_notes:
+  - Metadata file lists identify possible assets but do not authorize acquisition or claim extraction.

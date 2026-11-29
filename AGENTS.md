@@ -41,6 +41,14 @@ Per dati reali e run online: usa
 l'autorizzazione per fonte, query e attempt specifici. Non lanciare nuove
 ricerche live autonomamente. La sola preview non equivale a review umana.
 
+Eccezione autorizzata dall'utente il 2026-11-29: per chiudere T94-T97 e
+proseguire con discovery bibliografica sono consentite ricerche live API
+pubbliche con fonte/query/budget espliciti nel piano, senza richiedere ogni
+volta una nuova conferma. Conservare ledger, cache, report nel data root
+esterno e rispettare termini, rate limit e arresti. Questa autorizzazione
+non accetta claim, non risolve identita e non autorizza pubblicazione o
+download di opere soggette a restrizioni. OCR e pCloud restano sospesi.
+
 ## Codex: modelli e contesto
 
 Policy v3.2: `memoria-bootstrap/docs/model-routing-policy.md`.

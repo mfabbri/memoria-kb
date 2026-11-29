@@ -1,5 +1,6 @@
 ﻿enabled_sources:
 - partigiani_italia
+- istoreco_cne
 - albi_memoria_re
 - storia_memoria_bo
 - storia_memoria_bo_excel
@@ -19,6 +20,62 @@
 - noi_partigiani
 - local_docx
 sources:
+- id: istoreco_cne
+  name: Istoreco - Dizionario della Resistenza nell'Emilia nord-occidentale
+  kind: digital_monograph
+  query_mode: manual_only
+  search_profile_path: source_profiles/istoreco_cne.yaml
+  group: italian_institutional_sources
+  access_type: public_pdf
+  priority: 2
+  legal_policy:
+    allow_automated_search: false
+    allow_mass_extraction: false
+    attribution_required: true
+    notes: 'Singolo PDF esplicitamente consultabile e scaricabile dalla pagina Istoreco; conservare URL e hash, nessuna ripubblicazione automatica.'
+  supports:
+  - document_registration
+  - pdf_text_layer
+  raw_storage:
+    enabled: true
+    strategy: approved_explicit_pdf
+  review:
+    required: true
+    reason: 'Testo e claim restano unreviewed fino a decisione umana.'
+- id: open_library
+  name: Open Library bibliographic discovery
+  kind: bibliographic_api
+  query_mode: manual_only
+  search_profile_path: source_profiles/open_library.yaml
+  bibliographic_capabilities:
+    search: true
+    endpoint: https://openlibrary.org/search.json
+    max_requests_per_second: 1
+    claim_eligible: false
+    metadata_only: true
+- id: google_books
+  name: Google Books public volume metadata
+  kind: bibliographic_api
+  query_mode: manual_only
+  search_profile_path: source_profiles/google_books.yaml
+  bibliographic_capabilities:
+    search: true
+    endpoint: https://www.googleapis.com/books/v1/volumes
+    max_requests_per_second: 1
+    claim_eligible: false
+    metadata_only: true
+- id: internet_archive
+  name: Internet Archive public item discovery
+  kind: bibliographic_api
+  query_mode: manual_only
+  search_profile_path: source_profiles/internet_archive.yaml
+  bibliographic_capabilities:
+    search: true
+    endpoint: https://archive.org/advancedsearch.php
+    metadata_endpoint: https://archive.org/metadata/
+    max_requests_per_second: 1
+    claim_eligible: false
+    metadata_only: true
 - id: partigiani_italia
   name: I Partigiani d'Italia - ricerca pubblica
   kind: search_form_get_name

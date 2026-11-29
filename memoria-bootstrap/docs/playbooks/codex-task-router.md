@@ -15,3 +15,11 @@ risparmi. Nuove route planner v3.2; storico intatto.
 
 Prima di modificare il runtime serve un blocco storico concreto, evidenza
 attesa e test minimo. Dopo: dossier/feedback migliorato o blocker riproducibile.
+
+Per l'estensione bibliografica T93-T100, una capacità mancante verificata
+(query non-persona, identità edizione/copia, disponibilità, recupero testo)
+giustifica una slice offline con output launcher e gate producer/consumer.
+Non richiedere una review reale per ogni incremento tecnico. Nessun nuovo
+modello è selezionato da una configurazione di campagna; ranking/parser
+deterministici di default, LLM solo su metadati top-K e budget esplicito.
+La progettazione 2026-11-29 non avvia T93 né autorizza ricerche live.

@@ -2,47 +2,84 @@
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
     "status": "completed",
-    "selected_at": "2026-11-29T11:21:45.093132+00:00",
-    "updated_at": "2026-11-29T11:24:30.962802+00:00",
+    "selected_at": "2026-11-29T20:39:59.390352+00:00",
+    "updated_at": "2026-11-29T20:44:30.183900+00:00",
     "roadmap_basis": [
         {
-            "path": "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
-            "section": "Dopo T91",
-            "reason": "Richiesta utente esplicita di consumo handoff nel wizard."
+            "path": "memoria-bootstrap/docs/current-focus.md",
+            "section": "T130-T134",
+            "reason": "Decision packet Istoreco has unresolved title, extent and credits; exact asset acquisition needs a specific reviewable handoff."
         }
     ],
     "increment": {
-        "id": "t92-handoff-wizard-20261129",
-        "title": "Claims wizard da handoff verificato",
-        "objective": "Aprire handoff integri e rifiutare input incompleti o alterati prima degli input umani.",
+        "id": "t135-t139-istoreco-review-handoff-20261129",
+        "title": "Handoff di review e preflight acquisizione Istoreco",
+        "objective": "Rendere verificabili dal launcher le lacune del packet Istoreco, la richiesta di review e il gate specifico di acquisizione senza decisioni automatiche.",
         "scope": [
-            "CLI --handoff, binding e gate offline"
+            "T135 binding del packet alle fonti",
+            "T136 questioni bibliografiche esplicite",
+            "T137 modulo di decisione umana non compilato",
+            "T138 richiesta di approval per asset esatto",
+            "T139 preflight acquisizione fail-closed"
         ],
         "out_of_scope": [
-            "Rete e review reali",
-            "Scritture canoniche"
+            "nuove ricerche live o download",
+            "decisione storica simulata",
+            "acquisizione reale senza approval specifica",
+            "SourceDocument, claim o canonico automatici"
         ],
         "candidate_files": [
-            "memoria-engine/code/caduti_fonti_report/document_analysis/online_capture_review_handoff.py",
-            "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_review_handoff.py",
             "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
-            "memoria-engine/tests/test_online_capture_review_handoff.py"
+            "memoria-engine/tests/test_bibliographic_review_handoff.py",
+            "memoria-bootstrap/docs/current-focus.md",
+            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md"
         ],
-        "stop_condition": "Gate offline passato e guida aggiornata."
+        "stop_condition": "Launcher produce handoff hash-bound e preflight che blocca approvazioni assenti o incoerenti; fixture e gate mirati verdi."
     },
     "verification": {
         "result": "passed",
         "tests": [
-            "7 handoff tests, 21 candidate review tests, 8 document comparison tests passed",
-            "Ruff domain/test files passed; CLI has preexisting I001/UP035",
-            "Planner schema/routing validation passed"
+            "69 bibliographic and source-catalog tests passed",
+            "Real Istoreco review-handoff and review-preflight via installed memoria launcher: 4 questions, blocked pending specific approval",
+            "Ruff targeted, planner schema/routing validator and git diff --check passed"
         ],
         "documentation_touchpoints": [
-            "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
+            "memoria-bootstrap/docs/current-focus.md",
+            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md"
         ],
-        "notes": "Modello attivo gpt-6.1-sol dichiarato dal client, route configurata 6.2 distinta. Nessuna delega."
+        "notes": "T135-T139 delivered hash-bound handoff, four explicit review questions, exact asset request and fail-closed preflight. Real approval missing; no acquisition or historical decision."
+    },
+    "next_action": {
+        "mode": "recalculate",
+        "description": "T135-T139 completed; next candidate is independent extent/credits evidence and human title reconciliation, then specific asset approval."
     },
     "session_notes": [
+        "2026-11-29: T135-T139 completed/passed. Real Istoreco handoff digest 458f772592fbdace6ecca8f3b496042d19a466b7b820f89e97f64c727cad2cf8, packet a49b5391cfa028952c7a069ff3da6e400ac9e6af6010c0a052ab5796895b1642; four review questions, exact asset request, real preflight blocked for missing specific approval/reviewer/acknowledgement. 69 tests, Ruff, schema validator, diff check passed. No network, download, SourceDocument, claim, review decision or canonical write.",
+        "2026-11-29: selezionati T135-T139 per handoff Istoreco hash-bound, questioni di review, richiesta asset specifica e preflight fail-closed; nessuna nuova rete o approval implicita.",
+        "2026-11-29: T130-T134 completed/passed. Utente autorizza un solo accesso alla pagina Istoreco, osservato tramite cache web (crawl ~3 settimane): pagina dichiara PDF scaricabile ma non estensione/crediti, titolo Emilia occidentale vs PDF nord-occidentale. Snapshot/ledger/packet esterni t130-t134-istoreco-source-evidence-20261129, launcher binding a draft/dossier. Title variant unresolved, completeness undetermined, 0 monografie integrali qualificate. 73 test, Ruff/validator/diff passati; output UTF-8 verificato. Nessun secondo accesso, download, SourceDocument/claim/review/canonico o approval specifica.",
+        "2026-11-29: selezionati T130-T134. Utente autorizza un solo accesso alla pagina Istoreco per titolo/crediti/estensione; risultato web cached (crawl ~3 settimane) consultato una volta: pagina indica PDF scaricabile, nessuna estensione, titolo senza nord. Snapshot/ledger e confronto launcher pending; nessun download/approval/claim.",
+        "2026-11-29: T125-T129 completed/passed. Launcher publication-pages/dossier su PDF Istoreco hash-bound: 82/82 pagine testo, 128 riferimenti indice max 76, ultima pagina stampata 76, offset preliminare candidato 6, 13 autori candidati nel PDF contro quattro in scheda. Concordanza interna candidata, estensione esterna missing e completezza undetermined; 0 monografie integrali qualificate, nessun T100 link. Artefatti esterni t125-t129-istoreco-dossier-20261129/pages.json e dossier.json. 69 test, Ruff/validator/diff pass. Nessun SourceDocument/claim/review/canonico o approval specifica.",
+        "2026-11-29: selezionati T125-T129 dal gap T124 su un solo PDF Istoreco locale: lettura pagine, indice, crediti, paginazione interna e dossier hash-bound. Nessuna rete, acquisizione, SourceDocument, claim o canonico. Pending.",
+        "2026-11-29: T124 completed/passed after architect review. Launcher publication-audit verified Istoreco snapshot/draft/hash, 82/82 PDF text pages and title in opening pages; four recorded authors present, more contributors in editorial page. Completeness undetermined without independent extent; 0 qualified complete monographs, no T100 link. External audit t124-istoreco-publication-audit-20261129/audit.json. 64 tests, Ruff/validator/diff pass. No SourceDocument/claim/review/canonical write; specific acquisition approval absent.",
+        "2026-11-29: review architetturale dopo T120-T123 conferma source-first ma segnala deriva verso nuovi provider. Selezionato T124 su una scheda territoriale Istoreco e PDF locale: audit bibliografico offline, nessun apply/claim o collegamento ai cinque T100. Pending.",
+        "2026-11-29: T120-T123 completed/passed come capacita tecnica. Registry Internet Archive a quattro livelli; launcher archive-campaign-run su quattro titoli T100, max 4 search + 2 metadata, ledger/cache/report; file originali solo lead unverified. Run reale 4/4 search completed, numFound=0 ciascuna, 4/6 richieste, 0 item/file/full text; metadata parser su fixture. 60 test, Ruff/validator/diff passati. Nessun download, SourceDocument, claim, review o canonico.",
+        "2026-11-29: selezionati T120-T123 su Internet Archive per quattro titoli distinti delle cinque edizioni T100, max quattro search e due metadata GET, ledger/cache/report esterni. Pending; nessuna richiesta ancora avviata, nessun download/claim.",
+        "2026-11-29: T116-T119 completed/passed come capacita tecnica. Registry Google Books a quattro livelli; launcher cross-catalog-run su 5 edizioni T100, max 5 richieste, ledger/cache/report; ISBN match forte, titolo manuale, accessInfo conservativo e deduplica. Run reale 5/5 HTTP 429, 0 candidati/asset/full text; resume senza nuove richieste. 55 test bibliografici/registry e 18 finali, Ruff/validator/diff passati. Nessun download, SourceDocument, claim, review o canonico.",
+        "2026-11-29: selezionati T116-T119 per seconda fonte Google Books su cinque edizioni T100 identificate; ISBN dove presente, altrimenti titolo, max cinque richieste, ledger/cache/report esterni. Pending; nessuna richiesta ancora avviata, nessun download o claim.",
+        "2026-11-29: T112-T115 completed/passed. Launcher edition-campaign-run su 5 work ID T100: primo run 5 errori filtro locale; v2 5 richieste, 4 work risolti, 1 timeout, 5 edizioni candidate metadata_only, 0 lead asset/full text. Ledger/resume e fixture gate; 37/37 full suite dopo fix cleanup SQLite, Ruff/validator/diff passati. Nessun download, SourceDocument, claim, review o canonico; report esterni t112-t115-edition-followup-20261129[-v2].",
+        "2026-11-29: selezionati T112-T115 su gap T100 confermato da review architetturale. Campione di cinque work ID Open Library gia nel report, max cinque richieste, ledger/report esterni; nessun download, claim o canonico. Pending.",
+        "2026-11-29: T108-T111 completed/passed. Launcher legge pagine PDF verificate, acquisisce EPUB XHTML spine su fixture con locator sezione, cerca per parola intera e produce citation packet hash-bound di passaggi esatti, unreviewed e non claim. 45 test bibliografici/registry/catalogo, 13 acquisition finali, Ruff, planner validator e diff passano. Nessun EPUB reale, ricerca live, registrazione PDF Istoreco, claim o canonico.",
+        "2026-11-29: su richiesta utente selezionati T108-T111: lettura pagine PDF, EPUB spine, ricerca per parola intera e packet di passaggi. Stato selected/pending; nessuna nuova ricerca live, registrazione reale, claim o canonico.",
+        "2026-11-29: T104-T107 completed/passed. Launcher acquisition-draft produce approved=false e rifiuta flip del flag; pdf-coverage distingue complete/partial/none e conserva copertura in receipt; retrieve-matches e search-corpus verificano originale/indice/catalogo/provenance e restituiscono locator per 1-20 receipt esplicite. 40 test bibliografici/registry/catalogo, 8 acquisition rerun, Ruff e diff passano. PDF Istoreco reale solo draft e copertura 82/82, nessuna registrazione, claim, review o canonico.",
+        "2026-11-29: su richiesta utente selezionati T104-T107 dal gap T103: draft non approvato, copertura PDF, multi-hit e ricerca corpus su receipt esplicite. Stato selected/pending; nessuna registrazione del PDF reale, claim o canonico.",
+        "2026-11-29: T103 completed/passed. PDF Istoreco identificato scaricato fuori Git: 82 pagine, 2254264 byte, SHA-256 19556be03a417219480169aa4ab66e1565e19dac8952c15acba1e86694665e24; livello testuale in tutte le pagine. Launcher acquire-pdf/retrieve-text su fixture con locator pagina, 24 test bibliografici e 13 registry/catalogo, Ruff, diff. Nessuna approval specifica del volume reale: non registrato nel DB probatorio; nessun claim, review o canonico.",
+        "2026-11-29: T99-T102 completed/passed. Router quattro modalita con autorizzazione live esplicita; pilota Open Library 5 query/5 richieste/31 opere, 4 completed e 1 reset esterno, 0 edizioni e 0 full text verificati (target 50 non bloccante). T101 work-editions e T102 triage asset via fixture launcher, nessuna falsa full text verification. 67 test mirati/regressione. Nessun download, claim o canonico. Prossimo task non selezionato.",
+        "2026-11-29: T98 completed/passed su fixture TXT e DB temporaneo via launcher. Approval/rights/expiry e snapshot hash-bound, originale SHA-256, SourceDocument atomico, indice separato e recupero con offset dopo verifica di byte/catalogo/provenance. 64 test mirati/regressione, Ruff e diff check passano. Nessun asset reale, claim, review o canonico. T99 non avviato.",
+        "2026-11-29: T94-T97 technical v1 completed/passed. Utente rimuove vincolo offline per discovery bibliografica a budget. Runner da launcher su Open Library, 42 record/2 richieste/7196 byte, resume senza richieste aggiuntive; quattro richieste complessive nei due run. Registry a quattro livelli, ledger/cache/report e probe conservativo. 61 regressioni e 24 gate mirati passati. Asset integrali unverified, zero acquisizioni/claim; T98 non avviato.",
+        "2026-11-29: proseguite T94-T97 in_progress/partial. Retry 429/timeout e budget adapter, plan e request ledger atomico idempotente, status richieste; probe fixture non promuove VERIFIED. 46 test mirati/regressione passati. Nessuna rete o asset reale verificato. Gate del transport federato e report completo ancora aperti.",
+        "2026-11-29: T94-T97 in_progress/partial. Launcher offline adapter-preview, federate, availability, rank, campaign; 44 test mirati/regressione, Ruff e validator passano. Nessuna rete, asset reale, DB probatorio o claim. Gate completi restano aperti in roadmap.",
+        "2026-11-29: T93a completed/passed. memoria bibliography preview da JSON offline: due schede ISBN comune -> una edizione, due holdings, conflitto titolo e assertion per fonte. 38 test CLI/registry, Ruff, planner validator e diff check. Nessuna rete, DB probatorio, SourceDocument, claim o review. T93 resta aperto.",
         "2026-11-29: T92 completed/passed. claims-wizard --handoff verifica riferimenti e queue prima dei prompt, ricontrolla alla conferma e conserva riferimento nella receipt. 36 test offline passati. Modello attivo gpt-6.1-sol, route configurata distinta. Nessuna review reale o rete.",
         "2026-11-28: Utente conferma salvataggio review DUBBIA con Marco Fabbri e chiusura demo Rossi Aldo. Launcher triage review-wizard salva nota confermata; feedback outcome con review-summary produce closed_with_auditable_outcome, offline_simulation, no_results. Provenance action-set matched, nessun documento o fatto nuovo. Outcome precedente conservato; piano execution_allowed=false. Artifact utility-review-* e closed-simulated-outcome.* nella demo .runtime.",
         "2026-11-28: Aldo Rossi sintetico, simulazione offline completed/passed. Launcher feedback outcome salva feedback-loop-outcome:ebf2ce8fd2464569 con no_results/offline_simulation, solo cognome-nome-contains Rossi/Aldo; piano feedback-search-plan:a8a0a79404fb519c. Zero documenti, pending_historian_approval, nessuna rete o autorizzazione online. JSON/MD in planning/.runtime/demo-offline-20261128/simulated-feedback-outcome.*.",
@@ -279,10 +316,6 @@
         "2026-11-24 transcription-wizard-cli completed: installed memoria now binds explicit acquired image IDs/parents/report/sidecars/hashes to manual transcription and separate declared-human review. Versioned draft/text/manifest/receipt; source flags unchanged, no claims or canonical writes. 12 synthetic wizard tests (including launcher subprocess) and 14 compatibility tests PASS; lint has no new findings, main CLI keeps two baseline findings. Technical blocker removed only; no real Bendini access/review, OCR/VLM or network, and the old out-of-procedure sheet remains NOT VALIDATED. Roadmap/focus/playbook updated; next real review not started.",
         "2026-11-24 bendini-transcription-human-review completed via installed memoria: user-provided recto Formazione text, declared transcriber/reviewer, explicit accept reading, no note and final save yes. Saved draft/text/manifest/receipt in external run bendini-transcription-review-20261124-recto; CLI review_complete=true, decision_count=1, claim/promotion/canonical/identity/machine-pass flags false. Verso excluded by user; initial two-image session cancelled without writes. No invented answers, OCR/VLM, research or new claims. Old out-of-procedure sheet still NOT VALIDATED. Focus/roadmap/playbook updated; next comparison not started."
     ],
-    "next_action": {
-        "mode": "recalculate",
-        "description": "Slice conclusa; nessun task successivo selezionato."
-    },
     "routing": {
         "model": "gpt-6.2-sol",
         "agent": "parent",

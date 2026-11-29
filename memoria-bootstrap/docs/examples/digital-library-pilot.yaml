@@ -1,0 +1,109 @@
+# Specifica progettuale: nessun consumer launcher implementato.
+schema_version: proposed-1
+campaign_id: resistance-emilia-romagna-1943-1945-pilot
+title: Resistenza italiana – Emilia-Romagna 1943-1945
+status: draft_not_executable
+objective: Individuare monografie pertinenti consultabili integralmente in digitale
+execution_allowed: false
+authorization:
+  required_scope: [source_id, query_id, attempt_id]
+  approved_attempts: []
+acquisition:
+  automatic: false
+  approved_assets: []
+  max_assets: 0
+  max_download_bytes: 0
+  require_rights_check: true
+  require_original_sha256: true
+  ocr_enabled: false
+sources:
+  # ID proposti; mapping nel registry canonico da definire in T93/T94.
+  candidates: [open_library, internet_archive]
+  enabled: []
+  regional_assessment_first: [openparri, isrec_ravenna, istoreco_forli_cesena, scoprirete]
+historical_period: {from: 1943, to: 1945}
+publication_year_filter: null # Include memorie/testimonianze successive.
+geographic_scope:
+  - Emilia-Romagna
+  - Romagna
+  - Faenza
+  - Imola
+  - Ravenna
+  - Forlì
+  - Bologna
+  - Appennino tosco-romagnolo
+topics:
+  - 36ª Brigata Garibaldi
+  - 28ª Brigata Garibaldi
+  - Battaglione Ravenna
+  - Battaglia di Purocielo
+  - Monte Cece
+  - Linea Gotica
+  - Occupazione militare tedesca
+  - Repressione nazifascista
+  - Popolazione civile e formazioni partigiane
+  - Partigiani e Alleati
+  - Memorie partigiane e testimonianze del dopoguerra
+queries:
+  - {id: q01, text: 'Resistenza Emilia Romagna', variants: ['Resistenza romagnola']}
+  - {id: q02, text: 'Resistenza Faenza Imola Ravenna Forlì Bologna', variants: []}
+  - {id: q03, text: '36 Brigata Garibaldi', variants: ['36ª Brigata Garibaldi']}
+  - {id: q04, text: '28 Brigata Garibaldi', variants: ['28ª Brigata Garibaldi']}
+  - {id: q05, text: 'Battaglione Ravenna', variants: []}
+  - {id: q06, text: 'Purocielo', variants: []}
+  - {id: q07, text: 'Appennino tosco romagnolo Linea Gotica', variants: []}
+  - {id: q08, text: 'occupazione tedesca repressione nazifascista Romagna', variants: []}
+  - {id: q09, text: 'popolazione civile partigiani Alleati Romagna', variants: []}
+  - {id: q10, text: 'memorie testimonianze Resistenza Romagna', variants: []}
+  - {id: q11, text: 'Monte Cece', variants: []}
+query_expansion:
+  automatic: false
+  max_variants_per_query: 2
+  require_provenance: true
+  canonical_entity_resolution: false
+budgets:
+  max_unique_queries_including_variants: 20
+  max_attempts: 40
+  max_http_requests_including_retry_probe_redirect: 200
+  max_pages_per_attempt: 3
+  max_results_per_page: 25
+  max_metadata_candidates: 500
+  max_asset_checks: 80
+  max_retries_per_request: 1
+  max_concurrent_sources: 2
+  max_requests_per_second_per_source: 1 # Ulteriormente ridotto se la fonte lo richiede.
+  request_timeout_seconds: 20
+  max_wall_clock_minutes: 60
+  max_metadata_bytes: 52428800
+  max_llm_tokens: 0
+  max_external_paid_cost_eur: 0
+ranking:
+  method: deterministic_v1_proposed
+  weights: {geography: 3, historical_period: 2, entities: 3, theme: 2, full_text: 2, searchable_text: 1, novelty: 1}
+  llm_enabled: false
+  historical_reliability_inferred: false
+targets:
+  full_text_distinct_monograph_editions: 50
+  target_is_blocking: false
+  separate_types: [periodical, scientific_article, archival_document]
+checkpoint:
+  after_each_attempt: true
+  reserve_budget_before_request: true
+  skip_completed_attempts: true
+  preserve_query_and_config_hash: true
+  runtime_location: external_data_root_required
+stop_conditions:
+  - budget_or_deadline_exhausted
+  - all_authorized_queries_exhausted
+  - no_new_unique_candidates_for_5_completed_attempts
+  - unrecoverable_global_policy_error
+  - user_cancelled
+source_or_attempt_stop_conditions:
+  - repeated_cursor
+  - unrecoverable_source_policy_error
+  - source_access_denied
+continue_other_sources_after_local_failure: true
+completion:
+  report_partial_coverage: true
+  require_source_outcomes_and_metrics: true
+  record_unavailable_costs_as_unknown: true

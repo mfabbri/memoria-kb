@@ -1,0 +1,10 @@
+result_logic:
+  source_id: istoreco_cne
+  engine: manual_digital_monograph
+  candidate_limit: 1
+  too_broad_threshold: 1
+  signals:
+    metadata_only: true
+  rules: []
+  review_notes:
+  - Publication page metadata is not evidence of historical facts.

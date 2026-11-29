@@ -1,0 +1,10 @@
+result_logic:
+  source_id: internet_archive
+  engine: bibliographic_api
+  candidate_limit: 5
+  too_broad_threshold: 5
+  signals:
+    metadata_only: true
+  rules: []
+  review_notes:
+  - Matching titles are leads for manual edition reconciliation only.

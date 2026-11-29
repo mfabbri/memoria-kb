@@ -2,6 +2,12 @@
 
 Data: 2026-07-12
 
+Aggiornamento corrente 2026-11-29: T92 completato, estensione Digital Library &
+Historical Source Discovery progettata come T93-T100 nella
+[roadmap tecnica](roadmap/02-technical-roadmap.md). T93a preview offline
+completata; resto di T93 aperto. Focus in [current-focus](current-focus.md); le priorità OCR
+nelle sezioni storiche sotto non sono l'avvio corrente. T41 e T27/T28 sospesi.
+
 ## Phase 0 — Refactor sicuro
 
 Separare codice, workspace, fonti, conoscenza e regole mantenendo compatibilita'

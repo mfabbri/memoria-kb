@@ -1,5 +1,195 @@
 # Ricerca online e review candidate da CLI
 
+## Autorizzazione bibliografica aggiornata — 2026-11-29
+
+T130–T134: l'utente ha autorizzato un solo accesso in lettura alla pagina
+Istoreco gia' presente nel draft T104 per titolo, crediti ed estensione.
+L'osservazione web disponibile era cache (crawl indicato circa tre settimane
+prima), non una nuova cattura HTML integrale. `page-evidence.json` e
+`access-ledger.json` registrano URL, data, due excerpt brevi e linee;
+`manifest.json` li collega a draft e dossier. Usare `memoria bibliography
+institutional-evidence --input <manifest.json>` e `publication-source-packet
+--input <manifest.json>` per la verifica offline. Il packet segnala titolo
+diverso non riconciliato e nessuna estensione/crediti dichiarati dalla pagina;
+la frase sul PDF scaricabile non prova che il file locale sia l'intera
+pubblicazione. Nessun ulteriore accesso o download e' autorizzato da questo
+run. Prima di `acquire-pdf --apply` servono prova editoriale aggiuntiva,
+riconciliazione umana e approval specifica dell'asset.
+
+T125–T129: `publication-pages --input <draft.json> --pages 2 3 4 5 82`
+legge al massimo cinque pagine dal PDF locale gia' vincolato; non registra
+documenti. `publication-dossier --input <draft.json> --index-pages 3 4 5 6
+--credits-page 2` produce la mappa interna dell'indice, dei crediti e della
+paginazione con digest. Sul PDF Istoreco il dossier trova massimo riferimento
+76 e ultima pagina numerata 76, con offset candidato di sei pagine; i crediti
+del PDF elencano 13 autori candidati contro quattro nella scheda. Questi
+elementi non provano da soli la completezza della pubblicazione. Conservare
+`pages.json` e `dossier.json` nel data root esterno; confrontare poi con
+attestazione editoriale indipendente. Il dossier non concede l'approval di
+acquisizione, non crea SourceDocument o claim e non aumenta i contatori T100.
+
+T124: per un PDF Istoreco gia' scaricato, `memoria bibliography
+publication-audit --input <approval-draft.json>` verifica solo offline la
+bozza T104, lo snapshot e l'hash, e stampa excerpt delle pagine iniziali e
+finali con digest. L'output non e' una review umana, non crea
+`SourceDocument` e non completa l'approval di acquisizione. Il run reale
+conferma titolo e 82/82 pagine con testo, ma la completezza della
+pubblicazione resta `undetermined` finche' non si confronta con l'estensione
+editoriale attestata. Conservare l'audit nel data root esterno e non sommarlo
+alle cinque edizioni T100 senza un identificativo di collegamento.
+
+T120–T123: `memoria bibliography archive-campaign-run --input <config.json>
+--run-dir <run-esterno>` richiede `authorized: true`,
+`source_id: "internet_archive"`, `edition_report_path`, le cinque
+`edition_ids` del campione T112, `max_search_requests: 4` e
+`max_metadata_requests: 2`. Quattro query per titolo esatto e al massimo
+due letture di metadata item; ledger/cache/report esterni e nessun retry.
+L'item con titolo uguale resta candidato da riconciliare manualmente;
+un file originale elencato non e' un asset scaricato o un diritto accertato.
+Il run del 2026-11-29 ha `numFound=0` in tutte le quattro query, quindi
+nessun dettaglio item e' stato aperto. Non interpretarlo come assenza delle
+opere in altri cataloghi o con altre grafie.
+
+T116–T119: `memoria bibliography cross-catalog-run --input <config.json>
+--run-dir <run-esterno>` legge un report T112 e accetta da una a cinque
+`edition_ids` esistenti, `source_id: "google_books"`, `authorized: true`,
+`max_requests` 1–5. Il runner deriva una query ISBN o titolo per edizione,
+scrive `cross-catalog.sqlite` e `cross-catalog-report.json` fuori Git e non
+ritenta un 429 al resume. Un `identifier_match` ISBN e' solo un collegamento
+catalografico; `manual_title_review` richiede riconciliazione umana.
+`ALL_PAGES`, `publicDomain` o `pdf.isAvailable` sono metadati locali al paese
+indicato da Google Books, non prova di file completo, licenza scaricabile o
+SourceDocument. Il primo run ha ricevuto 5/5 HTTP 429; non dedurre che i
+volumi non esistano e non ripetere il run senza nuova ragione e piano.
+
+T112–T115: `edition-campaign-run` esegue un follow-up circoscritto del report
+T100. Preparare config JSON nel data root esterno con `authorized: true`,
+`source_id: "open_library"`, `pilot_report_path`, 1–5 `work_ids` presenti nel
+report, `max_requests` da 1 a 5 ed `edition_limit` da 1 a 25. Il run-dir
+esterno conserva `editions.sqlite` e `edition-report.json`; il resume non
+ritenta esiti falliti e una config diversa richiede un nuovo run esplicito.
+Nel run del 2026-11-29 il primo ledger registra cinque blocchi del filtro rete;
+il secondo registra quattro opere risolte e un timeout, cinque edizioni
+candidate e nessun asset identificato. `metadata_only` e un eventuale
+`asset_lead_unverified` non sono full text, permesso di download o
+SourceDocument. Non usare `acquire-* --apply` da questi soli esiti.
+
+T99: `memoria bibliography route --input <request.json>` distingue `internal`,
+`external_catalog`, `external_live`, `hybrid`. Una request live richiede
+`execute_live`, `live_authorized`, config campagna con query identica e run-dir.
+I risultati catalografici/live sono etichettati metadati non acquisiti;
+il retrieval interno usa receipt e DB del SourceDocument TXT/PDF verificato.
+
+T100: il pilota è salvato in `t100-resistance-er-pilot-20261129/` sotto il data
+root, con `config.json`, `report.json`, `evaluation.json`. Cinque query, quattro
+completate, una fallita per reset connessione, 31 opere uniche. Nessuna edizione
+o accesso integrale verificato; target 50 non bloccante. Il report mantiene
+la query fallita e non dichiara risolta la lacuna storica.
+
+T101/T102: `edition-resolve` consuma un work ID Open Library e una risposta
+editions da fixture; `edition-availability` valuta probe e diritti per una
+singola edizione, restando `UNVERIFIED` finché manca prova integrale. Questi
+comandi non sono una campagna di download e non attivano OCR.
+
+T98 aggiunge un bridge TXT verificato solo su fixture: `memoria bibliography
+acquire-text --input <approval.json> --database <catalog.sqlite> --run-dir
+<run> --apply`, seguito da `memoria bibliography retrieve-text --input
+<run>/acquisition-receipt.json --database <catalog.sqlite> --query <testo>`.
+L'approval nomina fonte, record, edizione, holding, asset, hash originale,
+snapshot discovery e scadenza. Per asset reali serve un'approvazione di
+acquisizione circoscritta; la precedente autorizzazione alla discovery non
+approva automaticamente il download. L'indice e il locator non rendono
+il testo un claim revisionato. ALTO non è supportato dal bridge.
+
+T103–T107: `acquire-pdf` usa lo stesso gate T98 su PDF locale con livello
+testuale, senza OCR. `acquisition-draft --input <selection.json>` prepara una
+bozza `approved=false` da snapshot, holding, asset, file locale e URL della
+pagina istituzionale che esplicita i diritti; `pdf-coverage --input
+<asset.json>` misura pagine con/senza testo e segnala `complete`, `partial` o
+`none`. `retrieve-matches --input <receipt.json> --database <catalog.sqlite>
+--query <testo> [--limit N]` trova più passaggi verificati; `search-corpus
+--input <manifest.json> --database <catalog.sqlite> --query <testo>
+[--limit N]` accetta 1–20 receipt esplicite. Il manifest ha la forma
+`{"receipt_paths": ["<path-assoluto-receipt.json>"]}`. Entrambi restituiscono
+locator, provenance, `text_coverage_status` e `truncated`; se una receipt del
+corpus è alterata l'intera ricerca fallisce. Il PDF Istoreco reale è stato
+scaricato e la copertura 82/82 verificata dal launcher, ma non registrato nel
+catalogo probatorio: la bozza non costituisce approvazione.
+
+Input minimi: `selection.json` contiene `catalog_snapshot_path`, `holding_id`,
+`asset_id`, `local_path`, `rights_basis_url`; `asset.json` contiene `local_path`
+ed `expected_sha256`. La bozza restituita richiede ancora approval ID reale,
+scadenza e decisione esplicita prima di `acquire-pdf --apply`.
+
+T108–T111: `read-pdf-pages --input <receipt.json> --database
+<catalog.sqlite> --start-page N --end-page M` legge 1–5 pagine verificate;
+`acquire-epub --input <approval.json> --database <catalog.sqlite> --run-dir
+<run> [--apply]` usa lo stesso gate di approval e restituisce locator di
+sezione/href, non numeri di pagina inventati. Il contenuto EPUB proviene solo
+dallo spine XHTML locale. `retrieve-matches` e `search-corpus` accettano
+`--whole-word` per evitare corrispondenze dentro parole più lunghe; nessuna
+disambiguazione storica. `citation-packet --input <selection.json> --database
+<catalog.sqlite>` riceve `{"items": [{"receipt_path": "...", "start": 0,
+"end": 7, "expected_quote": "..."}]}` e stampa un packet di quote esatte con
+provenance e digest. Il packet resta `unreviewed` e non genera claim.
+
+L'utente ha rimosso il vincolo offline per completare T94-T97 e proseguire
+la discovery bibliografica con API pubbliche entro piani fonte/query/budget
+espliciti. `memoria bibliography campaign-run --input <config.json>
+--run-dir <run-esterno>` esegue Open Library, con max 3 pagine/query, max 200
+richieste/campagna, timeout 20s, deadline persistente 60s, una richiesta/s,
+retry 429/timeout limitati, ledger e cache 24h. `authorized: true` registra
+questa autorizzazione nella config immutabile; non e' una decisione storica.
+Il runner finale è verificato live su `Resistenza Romagna`: 2 richieste, 42
+record, 7196 byte; ripresa senza nuove richieste. Run finale nel data root
+`t94-t97-openlibrary-20261129-v2/`; il run iniziale resta separato.
+La ricerca usa metadati di opere: non conta questi record come edizioni
+digitali integrali né come SourceDocument. Nessuna acquisizione o claim.
+Le sezioni offline sottostanti documentano anche le precedenti slice.
+
+## Snapshot della progettazione iniziale (2026-11-29)
+
+Le istruzioni di questa sezione descrivono la prima selezione T93a; per i
+comandi consegnati dopo T93a seguire l'aggiornamento operativo sopra. Vedere
+[contratti discovery](../digital-library-discovery-design.md) e
+[inventario delle fonti](../digital-library-source-inventory.md).
+Il pilota YAML è un esempio non eseguibile: nessun comando nuovo va dedotto
+dal suo contenuto. La consultazione di documentazione tecnica per assessment
+non autorizza query storiche, probe degli asset o download.
+
+Eccezione già consegnata: T93a espone `memoria bibliography preview --input
+<records.json>`. Lo schema di input ha `schema_version: "1"` e `records`;
+ogni record richiede `source_id`, `source_record_id`, `title`, `institution`,
+`record_url` e può dichiarare `identifiers` (ISBN/SBN), autori, anno, lingua,
+editore e tipo. Il comando stampa JSON su stdout, non contatta fonti o DB,
+non crea SourceDocument/claim e non modifica il registry. Le capacità live
+e di acquisizione T94-T100 restano progettate.
+
+Slice offline successive: `memoria bibliography adapter-preview|federate|
+availability|catalog-query|rank|campaign|campaign-status --input <fixture.json>`.
+`availability --catalog`
+scrive uno snapshot JSON discovery; `campaign --database --attempt-id` riserva
+un attempt nel ledger SQLite separato. Questi comandi consumano fixture locali:
+non effettuano richieste HTTP e non autorizzano ricerca o acquisizione reali.
+Un probe receipt inserito nella fixture è dato di test, non verifica operativa
+di un asset reale. I gate completi T94-T97 restano aperti nella roadmap.
+`campaign-plan` genera ID di attempt e stato `needs_authorization`;
+`campaign-request --database` addebita una richiesta prima di un futuro
+dispatch. Il runner live non è collegato a questi comandi: il solo ledger non
+autorizza esecuzione. Una ricerca reale richiede ancora il gate fonte/query/
+attempt descritto qui sotto.
+
+Per una futura campagna: piano preview -> autorizzazione fonte/query/attempt
+-> discovery -> verifica tecnica di accesso/diritti -> selezione umana e
+approval di acquisizione -> originale e SourceDocument -> testo/recupero
+verificati -> claim candidati -> review storica distinta. Insufficienza delle
+fonti interne propone il live, non lo esegue. Prestito, preview e scheda
+catalografica non provano accesso integrale; VERIFIED tecnico non è claim
+verificato. Rispettare budget persistenti anche dopo crash e non ripetere
+attempt conclusi o esclusi. Nessun OCR, bypass o dipendenza commerciale obbligatoria.
+Lo storage bibliografico/cache resta separato dal DB probatorio; i run reali
+mantengono la destinazione esterna descritta sotto.
+
 Questa procedura guida una ricerca reale usando una fonte già dichiarata nel
 registry fino alla review umana delle candidate Place o HistoricalEvent. I
 risultati restano candidati: non diventano fatti canonici e non vengono

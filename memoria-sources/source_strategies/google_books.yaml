@@ -1,0 +1,8 @@
+search_strategy:
+  source_id: google_books
+  engine: bibliographic_api
+  profile_path: source_profiles/google_books.yaml
+  max_attempts: 1
+  attempts: []
+  strategy_notes:
+  - One query per selected edition; no automatic retry or broadening.

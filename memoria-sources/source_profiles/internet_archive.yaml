@@ -1,0 +1,15 @@
+search_profile:
+  source_id: internet_archive
+  engine: bibliographic_api
+  discovery:
+    method: official_advanced_search_and_metadata_documentation
+    url: https://archive.org/advancedsearch.php
+    profiled_at: '2026-11-29'
+  fields:
+  - id: title
+    type: text
+    role: bibliographic_query
+    required: true
+  strategy_notes:
+  - Exact title phrases from identified editions, restricted to mediatype texts.
+  - Item lists and metadata file manifests are not acquired documents or proof of rights.

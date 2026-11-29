@@ -1,0 +1,15 @@
+search_profile:
+  source_id: google_books
+  engine: bibliographic_api
+  discovery:
+    method: official_public_api_documentation
+    url: https://developers.google.com/books/docs/v1/reference/volumes/list
+    profiled_at: '2026-11-29'
+  fields:
+  - id: q
+    type: text
+    role: bibliographic_query
+    required: true
+  strategy_notes:
+  - ISBN or title queries are selected from identified editions in a bounded plan.
+  - Volume metadata and accessInfo do not prove a complete downloadable text.

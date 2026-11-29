@@ -1,0 +1,10 @@
+search_profile:
+  source_id: istoreco_cne
+  engine: manual_digital_monograph
+  discovery:
+    method: institutional_publication_page
+    url: https://istoreco.re.it/ecco-il-dizionario-della-resistenza-nellemilia-occidentale/
+    profiled_at: '2026-11-29T14:00:00+00:00'
+  fields: []
+  strategy_notes:
+  - One explicitly identified PDF, no automated search.

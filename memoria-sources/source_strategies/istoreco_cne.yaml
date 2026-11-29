@@ -1,0 +1,8 @@
+search_strategy:
+  source_id: istoreco_cne
+  engine: manual_digital_monograph
+  profile_path: source_profiles/istoreco_cne.yaml
+  max_attempts: 0
+  attempts: []
+  strategy_notes:
+  - Manual selection of the institutional publication and its PDF asset only.

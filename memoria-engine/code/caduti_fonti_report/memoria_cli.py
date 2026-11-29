@@ -12,6 +12,29 @@ from pathlib import Path
 from typing import Sequence
 
 import yaml
+from caduti_fonti_report.document_analysis.bibliographic_preview import preview_file
+from caduti_fonti_report.document_analysis.bibliographic_acquisition import (
+    acquire_epub, acquire_pdf, acquire_text, acquisition_draft, citation_packet, pdf_coverage, read_pdf_pages,
+    retrieve_matches, retrieve_text, search_corpus,
+)
+from caduti_fonti_report.document_analysis.bibliographic_router import route_research
+from caduti_fonti_report.document_analysis.bibliographic_pilot import evaluate_pilot
+from caduti_fonti_report.document_analysis.bibliographic_edition_campaign import run_edition_campaign
+from caduti_fonti_report.document_analysis.bibliographic_cross_catalog import run_cross_catalog
+from caduti_fonti_report.document_analysis.bibliographic_archive_campaign import run_archive_campaign
+from caduti_fonti_report.document_analysis.bibliographic_publication_audit import (
+    audit_publication, publication_dossier, read_publication_pages,
+)
+from caduti_fonti_report.document_analysis.bibliographic_institutional_evidence import (
+    institutional_evidence, publication_source_packet,
+)
+from caduti_fonti_report.document_analysis.bibliographic_review_handoff import review_handoff, review_preflight
+from caduti_fonti_report.document_analysis.bibliographic_edition_resolution import assess_edition_asset, resolve_editions
+from caduti_fonti_report.document_analysis.bibliographic_campaign import check_asset_url, run_campaign
+from caduti_fonti_report.document_analysis.bibliographic_discovery import (
+    assess_asset, campaign_checkpoint, campaign_plan, campaign_status, catalog_query, catalog_snapshot, federate, open_library_capabilities,
+    open_library_search, rank_editions, reserve_campaign_request,
+)
 
 from caduti_fonti_report.memoria_cli_diagnostic_formatters import (
     print_count_block as _print_count_block,
@@ -3762,9 +3785,184 @@ def _sorted_counts(counter: Counter[str]) -> tuple[tuple[str, int], ...]:
     return tuple(sorted(counter.items(), key=lambda item: item[0]))
 
 
+def _command_bibliography_preview(args: argparse.Namespace) -> int:
+    try:
+        result = preview_file(args.input)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Bibliographic preview: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _command_bibliography_offline(args: argparse.Namespace) -> int:
+    try:
+        payload = json.loads(args.input.read_text(encoding="utf-8"))
+        if args.bibliography_command == "acquire-text":
+            result = acquire_text(payload, args.database, args.run_dir, apply=args.apply)
+        elif args.bibliography_command == "acquire-pdf":
+            result = acquire_pdf(payload, args.database, args.run_dir, apply=args.apply)
+        elif args.bibliography_command == "acquire-epub":
+            result = acquire_epub(payload, args.database, args.run_dir, apply=args.apply)
+        elif args.bibliography_command == "acquisition-draft":
+            result = acquisition_draft(payload)
+        elif args.bibliography_command == "publication-audit":
+            result = audit_publication(payload)
+        elif args.bibliography_command == "publication-pages":
+            result = read_publication_pages(payload, args.pages)
+        elif args.bibliography_command == "publication-dossier":
+            result = publication_dossier(payload, index_pages=args.index_pages, credits_page=args.credits_page)
+        elif args.bibliography_command == "institutional-evidence":
+            result = institutional_evidence(payload)
+        elif args.bibliography_command == "publication-source-packet":
+            result = publication_source_packet(payload)
+        elif args.bibliography_command == "review-handoff":
+            result = review_handoff(payload)
+        elif args.bibliography_command == "review-preflight":
+            result = review_preflight(payload)
+        elif args.bibliography_command == "pdf-coverage":
+            result = pdf_coverage(payload)
+        elif args.bibliography_command == "route":
+            result = route_research(payload)
+        elif args.bibliography_command == "pilot-evaluate":
+            result = evaluate_pilot(payload)
+        elif args.bibliography_command == "edition-campaign-run":
+            report = run_edition_campaign(payload, args.run_dir)
+            result = {"report": str(args.run_dir / "edition-report.json"),
+                      "metrics": report["metrics"], "evaluation": report["evaluation"]}
+        elif args.bibliography_command == "cross-catalog-run":
+            report = run_cross_catalog(payload, args.run_dir)
+            result = {"report": str(args.run_dir / "cross-catalog-report.json"),
+                      "metrics": report["metrics"], "evaluation": report["evaluation"]}
+        elif args.bibliography_command == "archive-campaign-run":
+            report = run_archive_campaign(payload, args.run_dir)
+            result = {"report": str(args.run_dir / "archive-report.json"),
+                      "metrics": report["metrics"], "evaluation": report["evaluation"]}
+        elif args.bibliography_command == "edition-resolve":
+            result = resolve_editions(payload["work"], lambda _url: payload["response"], limit=payload.get("limit", 10))
+        elif args.bibliography_command == "edition-availability":
+            result = assess_edition_asset(payload["edition"], probe=payload.get("probe"), rights=payload.get("rights"))
+        elif args.bibliography_command == "retrieve-text":
+            result = retrieve_text(args.input, args.database, args.query)
+        elif args.bibliography_command == "retrieve-matches":
+            result = retrieve_matches(args.input, args.database, args.query, limit=args.limit,
+                                      whole_word=args.whole_word)
+        elif args.bibliography_command == "search-corpus":
+            result = search_corpus(payload, args.database, args.query, limit=args.limit,
+                                   whole_word=args.whole_word)
+        elif args.bibliography_command == "read-pdf-pages":
+            result = read_pdf_pages(args.input, args.database, args.start_page, args.end_page)
+        elif args.bibliography_command == "citation-packet":
+            result = citation_packet(payload, args.database)
+        elif args.bibliography_command == "campaign-run":
+            report = run_campaign(payload, args.run_dir)
+            result = {"report": str(args.run_dir / "report.json"), "metrics": report["metrics"],
+                      "outcomes": [{"query": o["query"], "status": o["status"]} for o in report["outcomes"]]}
+        elif args.bibliography_command == "asset-probe":
+            if not payload.get("authorized"):
+                raise ValueError("Asset probe requires explicit authorization")
+            result = check_asset_url(payload["url"])
+        elif args.bibliography_command == "adapter-preview":
+            pages = payload["pages"]
+            result = {"capabilities": open_library_capabilities(),
+                      "search": open_library_search(payload["query"], lambda _q, page: pages[page - 1],
+                                                    max_pages=min(len(pages), 3), page_size=payload.get("page_size", 25))}
+        elif args.bibliography_command == "federate":
+            providers = {source: (lambda _query, result=data: result) for source, data in payload["providers"].items()}
+            result = federate(payload["queries"], providers, max_requests=payload["max_requests"])
+        elif args.bibliography_command == "availability":
+            preview = preview_file(args.input) if "records" in payload else payload["preview"]
+            if args.catalog is None:
+                result = {"preview": preview, "assets": [assess_asset(x) for x in payload.get("assets", [])]}
+            else:
+                result = catalog_snapshot(args.catalog, preview, payload.get("assets", []))
+        elif args.bibliography_command == "rank":
+            result = {"ranking": rank_editions(payload["preview"], payload["terms"]), "llm_tokens": 0}
+        elif args.bibliography_command == "campaign":
+            result = campaign_checkpoint(args.database, payload["campaign_id"], payload["config"],
+                                         args.attempt_id, max_attempts=payload["max_attempts"], outcome=args.outcome)
+        elif args.bibliography_command == "campaign-status":
+            result = campaign_status(args.database, payload["campaign_id"])
+        elif args.bibliography_command == "campaign-plan":
+            result = campaign_plan(payload)
+        elif args.bibliography_command == "campaign-request":
+            result = reserve_campaign_request(args.database, payload["campaign_id"],
+                                              payload["attempt_id"], payload["request_id"],
+                                              max_requests=payload["max_requests"])
+        else:
+            result = catalog_query(args.catalog, payload["term"])
+    except (OSError, ValueError, KeyError, IndexError, TypeError, sqlite3.Error) as exc:
+        print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="memoria", description="Me.Mo.Ri.A diagnostic CLI.")
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    bibliography = subparsers.add_parser("bibliography", help="Preview bibliografica da metadati offline.")
+    bibliography_subparsers = bibliography.add_subparsers(dest="bibliography_command", required=True)
+    bibliography_preview = bibliography_subparsers.add_parser("preview", help="Normalizza record bibliografici JSON senza rete o DB.")
+    bibliography_preview.add_argument("--input", required=True, type=Path, help="Fixture JSON di record bibliografici.")
+    bibliography_preview.set_defaults(handler=_command_bibliography_preview)
+    for name in ("adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
+        help_text = {
+            "acquire-text": "Acquisisce un TXT locale approvato nel catalogo probatorio.",
+            "acquire-pdf": "Acquisisce un PDF locale approvato con livello testuale.",
+            "acquire-epub": "Acquisisce un EPUB locale approvato con testo XHTML nello spine.",
+            "acquisition-draft": "Prepara una bozza non approvata da asset e snapshot selezionati.",
+            "publication-audit": "Verifica bibliografica offline di un PDF Istoreco senza registrarlo.",
+            "publication-pages": "Legge fino a cinque pagine del PDF Istoreco non registrato.",
+            "publication-dossier": "Confronta indice, crediti e paginazione interna del PDF Istoreco.",
+            "institutional-evidence": "Verifica una osservazione datata della pagina istituzionale e il suo ledger.",
+            "publication-source-packet": "Confronta pagina Istoreco, PDF e dossier senza promozione probatoria.",
+            "review-handoff": "Prepara questioni e richiesta di approval per un asset bibliografico preciso.",
+            "review-preflight": "Verifica offline un'approval compilata senza acquisire l'asset.",
+            "pdf-coverage": "Misura la copertura testuale di un PDF locale senza OCR.",
+            "retrieve-text": "Recupera la prima occorrenza da un documento acquisito.",
+            "retrieve-matches": "Recupera occorrenze multiple da un documento acquisito.",
+            "search-corpus": "Cerca in receipt esplicite di documenti acquisiti.",
+            "read-pdf-pages": "Legge fino a cinque pagine di un PDF acquisito e verificato.",
+            "citation-packet": "Prepara passaggi selezionati verificati, senza claim automatici.",
+            "edition-campaign-run": "Risolve un campione T100 con budget e ledger, senza acquisire asset.",
+            "cross-catalog-run": "Consulta Google Books per edizioni T100 selezionate con ledger e budget.",
+            "archive-campaign-run": "Cerca item Internet Archive e file lead senza scaricare opere.",
+        }.get(name, "Operazione bibliografica offline su fixture JSON.")
+        command = bibliography_subparsers.add_parser(name, help=help_text)
+        command.add_argument("--input", required=True, type=Path)
+        if name in ("acquire-text", "acquire-pdf", "acquire-epub"):
+            command.add_argument("--database", required=True, type=Path)
+            command.add_argument("--run-dir", required=True, type=Path)
+            command.add_argument("--apply", action="store_true")
+        if name in ("retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages"):
+            command.add_argument("--database", required=True, type=Path)
+        if name == "citation-packet":
+            command.add_argument("--database", required=True, type=Path)
+        if name in ("retrieve-text", "retrieve-matches", "search-corpus"):
+            command.add_argument("--query", required=True)
+        if name in ("retrieve-matches", "search-corpus"):
+            command.add_argument("--limit", type=int, default=20)
+            command.add_argument("--whole-word", action="store_true")
+        if name == "read-pdf-pages":
+            command.add_argument("--start-page", required=True, type=int)
+            command.add_argument("--end-page", required=True, type=int)
+        if name == "publication-pages":
+            command.add_argument("--pages", required=True, nargs="+", type=int)
+        if name == "publication-dossier":
+            command.add_argument("--index-pages", nargs="+", type=int, default=[3, 4, 5, 6])
+            command.add_argument("--credits-page", type=int, default=2)
+        if name in ("campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run"):
+            command.add_argument("--run-dir", required=True, type=Path)
+        if name in ("availability", "catalog-query"):
+            command.add_argument("--catalog", type=Path, help="Nuovo snapshot JSON separato dal DB probatorio.")
+        if name in ("campaign", "campaign-status", "campaign-request"):
+            command.add_argument("--database", required=True, type=Path, help="Ledger SQLite discovery separato.")
+        if name == "campaign":
+            command.add_argument("--attempt-id", required=True)
+            command.add_argument("--outcome", choices=("completed", "failed", "cancelled"))
+        command.set_defaults(handler=_command_bibliography_offline)
 
     for command_name, command_help, handler in (
         ("data-root", "Stampa il data root risolto.", _command_data_root),

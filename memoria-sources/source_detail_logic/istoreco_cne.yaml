@@ -1,0 +1,7 @@
+detail_logic:
+  source_id: istoreco_cne
+  engine: manual_digital_monograph
+  detail_level: detail_document_only
+  rules: []
+  review_notes:
+  - Only the identified PDF may be an unreviewed SourceDocument; no automatic claims.

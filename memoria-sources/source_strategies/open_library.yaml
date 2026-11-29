@@ -1,0 +1,8 @@
+search_strategy:
+  source_id: open_library
+  engine: bibliographic_api
+  profile_path: source_profiles/open_library.yaml
+  max_attempts: 2
+  attempts: []
+  strategy_notes:
+  - Bibliographic queries are explicit in the immutable campaign plan, not PersonQuery attempts.

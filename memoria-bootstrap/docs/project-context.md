@@ -10,6 +10,13 @@ provenance, decision trail e feedback loop per nuove ricerche.
 
 ## Valore principale
 
+Estensione progettata il 2026-11-29: Digital Library & Historical Source
+Discovery, T93-T100 nella roadmap tecnica. Discovery bibliografica, disponibilità
+digitale, campagne e acquisizione restano separati da evidenza/review storica.
+Registry unico; storage discovery separato dal catalogo probatorio. Primo
+incremento T93a offline completato; T93 nel complesso resta aperto; rete solo con
+fonte/query/attempt autorizzati. Contratti in `digital-library-discovery-design.md`.
+
 - Ricerca su fonti disomogenee offline e online.
 - Aggregazione tracciabile per persona, evento, luogo, unita' e documento.
 - Riconciliazione multi-fonte senza cancellare divergenze e incertezze.

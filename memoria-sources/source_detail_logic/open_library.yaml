@@ -1,0 +1,7 @@
+detail_logic:
+  source_id: open_library
+  engine: bibliographic_api
+  detail_level: detail_document_only
+  rules: []
+  review_notes:
+  - No document fetch is implemented by bibliographic search; metadata is claim-ineligible.

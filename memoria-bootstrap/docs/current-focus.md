@@ -1,5 +1,174 @@
 # Focus operativo Me.Mo.Ri.A — 2026-11-28
 
+## Estensione bibliografica progettata — 2026-11-29
+
+T135–T139: `memoria bibliography review-handoff` ricalcola il packet Istoreco
+da pagina, ledger, draft, dossier e PDF, verifica il packet salvato e produce
+quattro questioni di review e una richiesta di acquisizione riferita ad asset,
+snapshot e hash esatti. `review-preflight` verifica una richiesta compilata
+senza applicarla: manca l'approval specifica sul caso reale, quindi il gate
+resta `blocked`. Anche un preflight positivo su fixture e' solo una preview.
+La richiesta riconosce titolo, crediti, estensione e link corrente irrisolti;
+non qualifica la monografia come completa. Nessuna nuova rete, download,
+SourceDocument, claim o decisione dello storico. Prossimo candidato non
+selezionato: attestazione editoriale indipendente e decisione umana esplicita;
+solo dopo un'approval specifica considerare `acquire-pdf --apply`.
+
+T130–T134: dopo autorizzazione esplicita per un accesso in lettura alla pagina
+Istoreco gia' indicata nel draft, e' stata osservata una copia cache del
+risultato web (indicata come acquisita circa tre settimane prima). La pagina
+istituzionale dice che il Dizionario e' consultabile e scaricabile in PDF,
+ma non dichiara pagine o crediti completi; usa "Emilia occidentale" mentre
+il PDF/dossier riporta "Emilia nord-occidentale". Snapshot breve e ledger
+di un tentativo fuori Git in `t130-t134-istoreco-source-evidence-20261129/`.
+Il launcher `institutional-evidence` verifica snapshot/ledger e
+`publication-source-packet` confronta pagina, draft e dossier hash-bound:
+variante titolo `different_titles_unresolved`, accesso PDF dichiarato da
+copia cache, link PDF corrente non riverificato, estensione `not_stated_on_page`,
+completezza `undetermined`, 0 monografie integrali qualificate. Il packet
+prepara handoff senza simulare review o concedere approval; nessun nuovo
+download, SourceDocument, claim, canonico o modifica T100. Prossimo candidato
+non selezionato: prova editoriale indipendente dell'estensione e decisione
+umana sulla variante di titolo prima di qualsiasi approval specifica.
+
+T125–T129: dal launcher si leggono 1–5 pagine del PDF Istoreco non acquisito
+(`publication-pages`) e si genera `publication-dossier` vincolato a draft,
+snapshot e hash. Il dossier reale in `t125-t129-istoreco-dossier-20261129/`
+registra 128 riferimenti di pagina nell'indice (massimo 76), ultima pagina
+PDF numerata 76 e offset preliminare candidato di 6 pagine su 82. La pagina
+crediti elenca 13 autori candidati, nove piu' dei quattro nella scheda
+sintetica; l'ultima pagina contiene abbreviazioni. Struttura interna
+`consistent_candidate`, estensione editoriale indipendente `missing`:
+completezza della pubblicazione ancora `undetermined`, zero monografie
+integrali qualificate e nessuna modifica alla coorte T100. Handoff richiede
+confronto istituzionale dei crediti/pagine e approval specifica prima di
+registrare il PDF. Nessuna rete, SourceDocument, claim, review o canonico.
+Prossimo candidato non selezionato: reperire un'attestazione editoriale
+indipendente e confrontarla col dossier, senza simulare decisioni umane.
+
+T124: review architetturale conferma la rotta source-first ma segnala deriva
+verso provider senza copia verificata. `memoria bibliography publication-audit`
+verifica offline il draft Istoreco, snapshot, edition/holding/asset e hash del
+PDF, poi produce un packet attribuito di pagine iniziali/finali e lacune.
+Sul file reale: SHA-256 `19556be03a417219480169aa4ab66e1565e19dac8952c15acba1e86694665e24`,
+82/82 pagine con testo, titolo della scheda presente nelle pagine iniziali;
+i quattro autori della scheda compaiono, ma la pagina editoriale elenca anche
+altri contributori. L'ultima pagina contiene abbreviazioni; senza confronto
+indipendente con l'estensione della pubblicazione, la completezza resta
+`undetermined`. Audit esterno in `t124-istoreco-publication-audit-20261129/`.
+Zero edizioni integrali qualificate; nessun legame attestato ai cinque T100,
+SourceDocument, claim, review o canonico. L'approval specifica per registrare
+il PDF non e' stata concessa. Prossimo candidato non selezionato: confronto
+editoriale/istituzionale mirato sulla completezza, poi eventuale approval.
+
+T120–T123: Internet Archive registrato nei quattro livelli del registry;
+`archive-campaign-run` cerca quattro titoli distinti delle cinque edizioni
+T100, conserva ledger/cache/report e puo' leggere al massimo due metadata
+item per identificare file lead senza download. Il run reale
+`t120-t123-internet-archive-20261129/` ha completato 4/4 ricerche esatte,
+con `numFound=0` ciascuna; nessun item da ispezionare, 4 richieste su 6,
+zero asset e full text verificati. La capacita' di metadata item e' verificata
+su fixture, non su un item reale del campione. Nessun SourceDocument, claim,
+review o canonico. Prossimo candidato non selezionato: riformulare query o
+consultare cataloghi territoriali solo con un nuovo piano; il risultato
+zero vale per le quattro query esatte, non per l'esistenza delle opere.
+
+T116–T119: seconda fonte catalografica Google Books registrata nei quattro
+livelli del registry e consultabile dal launcher su cinque edizioni T100
+identificate. Il runner `cross-catalog-run` usa ISBN o titolo, massimo cinque
+richieste, ledger/cache/report esterni, match ISBN forte e titolo soggetto a
+riconciliazione manuale. `accessInfo` resta una dichiarazione del provider,
+non prova un asset completo. Nel run `t116-t119-google-books-20261129/`
+Google Books ha risposto 429 a tutte le cinque richieste: zero volumi candidati
+reali e zero full text verificati. Il resume non ha emesso nuove richieste.
+Capacita' tecnica verificata su fixture; lacuna di accesso al provider ancora
+aperta. Nessun download, SourceDocument, claim, review o canonico. Prossimo
+candidato non selezionato: fonte catalografica alternativa o accesso API
+regolare, con nuovo piano, senza retry automatico dei 429.
+
+T112–T115: follow-up bounded del pilota T100 su cinque work ID Open Library,
+dal launcher con ledger immutabile e massimo cinque richieste per run.
+Il primo run e' stato bloccato dal filtro di rete locale (5 tentativi
+registrati); il secondo ha risolto quattro opere, una e' fallita per timeout.
+Sono emerse cinque edizioni candidate distinte, tutte `metadata_only`:
+zero identificativi di asset, zero edizioni monografiche qualificate e zero
+full text verificati. Target 50 ancora non raggiunto e non bloccante. Report
+e configurazioni fuori Git in `t112-t115-edition-followup-20261129[-v2]/`.
+Nessun download, SourceDocument, claim, review o canonico. Prossimo candidato
+non selezionato: verificare un'altra fonte/holding per queste edizioni con
+nuovo piano esplicito, evitando di rieseguire il timeout senza nuova evidenza.
+
+T108–T111 aggiungono dal launcher lettura di 1–5 pagine di PDF acquisiti,
+acquisizione EPUB con testo XHTML nello spine e locator di sezione, ricerca
+opzionale per parola intera e packet di passaggi selezionati verificati.
+Sono capacità su fixture offline: nessun EPUB reale acquisito, nessuna nuova
+ricerca live, claim, review o canonico. Il PDF Istoreco scaricato resta fuori
+dal catalogo probatorio finché manca l'approval specifica. Prossimo candidato
+non selezionato.
+
+T104–T107 consegnati come capacità offline dal launcher: draft hash-bound
+`approved=false` da asset selezionato; copertura testuale PDF per pagina;
+occorrenze multiple in un SourceDocument; ricerca su un manifest esplicito
+di receipt con provenance e locator. Il PDF Istoreco reale ha copertura 82/82
+ma resta non registrato senza approval specifica. I test su fixture verificano
+il percorso di acquisizione/recupero e il fail-closed su tampering. Nessun
+claim, review, canonico o nuova ricerca live. Prossimo candidato non selezionato.
+
+T103 aggiunge l'acquisizione PDF dal launcher con estrazione del solo livello
+testuale e locator di pagina, su fixture e con gate T98 invariati. Scaricato
+il PDF Istoreco *Dizionario della Resistenza nell'Emilia nord-occidentale*
+(82 pagine, 2.254.264 byte, SHA-256
+`19556be03a417219480169aa4ab66e1565e19dac8952c15acba1e86694665e24`)
+in `memoria-engine/.tmp-tests/` ignorata da Git. Tutte le pagine hanno testo
+estraibile; nessuna registrazione probatoria, review, claim o canonico senza
+approval specifica dell'asset. Prossimo candidato non selezionato.
+
+T99–T102 consegnati nel perimetro documentato in roadmap: routing esplicito
+interno/catalogo/live/ibrido; pilota Open Library con 31 opere uniche da
+5 richieste (4 query completate, 1 errore esterno); risoluzione di edizioni
+identificabili su fixture e triage conservativo degli asset. Il pilota conta
+0 edizioni e 0 full text verificati, senza raggiungere il target non bloccante
+di 50. Artifact reali esterni in `t100-resistance-er-pilot-20261129/`, report
+ed evaluation separati. T101/T102 sono capacità tecniche su fixture; nessun
+download, claim, review o canonico. Prossimo candidato da selezionare su gap
+verificato dopo T102, non aperto automaticamente.
+
+T98 consegnato su fixture TXT: approval/diritti/hash/snapshot verificati,
+originale registrato come SourceDocument, indice separato e recupero di un
+passaggio con locator dal launcher. Nessun asset reale, claim o fatto canonico.
+PDF/EPUB/ALTO richiedono parser dedicati; prossimo candidato T99 non avviato.
+
+Aggiornamento corrente: T94-T97 consegnati come capacità tecniche v1, con
+runner live Open Library, ledger/cache/report e probe conservativo di asset.
+L'utente ha autorizzato discovery live con piani e budget espliciti (vedi AGENTS).
+Smoke finale: `Resistenza Romagna`, 2 richieste, 42 record, 7196 byte; resume
+senza nuove richieste. Nessun documento integrale acquisito o claim generato.
+Run esterno `t94-t97-openlibrary-20261129-v2`. Prossimo candidato T98, non avviato.
+
+Le note qui sotto descrivono le precedenti slice offline e restano storiche.
+
+Su richiesta utente avviate T94-T97: slice offline per adapter Open Library con
+transport iniettato, federazione su fixture, snapshot disponibilità, ranking
+deterministico e checkpoint campagna. Sono capacità del launcher con test
+offline; T94-T97 restano aperti per i gate completi della roadmap. Nessuna
+fonte interrogata, nessun asset verificato online o acquisito.
+
+T93a avviato su richiesta utente e consegnato: preview offline via launcher da
+fixture JSON, con edizione/copie/provenance, senza rete o DB. T93 nel suo
+complesso resta aperto per schema completo, catalogo persistente e assessment
+operativo. Il planner contiene lo stato della slice T93a. Non avviare T93b
+automaticamente.
+
+Proposta Digital Library & Historical Source Discovery valutata con l'architetto
+e integrata come T93-T100 nella roadmap tecnica. È progettazione documentale,
+non implementazione. Primo candidato T93: preview bibliografica offline con
+opera/edizione/copie e provenance, registry unico, DB probatorio invariato.
+T93a è la prima slice selezionata dopo T92.
+Contratti, inventario capability e pilota non eseguibile in
+`digital-library-discovery-design.md`. Nessuna campagna live autorizzata;
+T41 e T27/T28 restano sospesi. Se si avvia sviluppo, selezionare prima la slice
+effettiva con file, test e stop, senza assumere implementati T93-T100.
+
 ## T92 consegnato (2026-11-29)
 
 `claims-wizard --handoff` apre `review-handoff.json` dopo controllo dei

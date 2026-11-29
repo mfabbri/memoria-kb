@@ -4,6 +4,39 @@ Data di impianto: 2026-07-18; priorita' aggiornata al 2026-11-28
 
 Scope: architettura multi-repo Me.Mo.Ri.A in `D:\CaDiMalanca\me.mo.ri.a-kb`.
 
+## Estensione Digital Library & Historical Source Discovery — progettata 2026-11-29
+
+**Stato corrente 2026-11-29:** T93a e T94–T134 sono stati consegnati nelle
+slice documentate dalla roadmap tecnica. Il follow-up T112–T115 ha identificato
+cinque edizioni candidate da quattro opere T100; nessun asset integrale e'
+verificato e il target di 50 resta non raggiunto. Il percorso di acquisizione
+TXT/PDF/EPUB e' verificato su fixture; nessun volume reale e' registrato nel
+catalogo probatorio. Il follow-up Google Books T116–T119 ha incontrato cinque
+HTTP 429: la capacita' e' verificata su fixture, senza candidati reali da quel
+provider. T120–T123 hanno completato quattro query esatte su Internet Archive
+senza item trovati e senza leggere metadata item reali. T124 ha verificato
+offline il PDF Istoreco; T125–T129 ne hanno prodotto il dossier interno di
+indice, crediti e paginazione. La completezza resta indeterminata senza
+attestazione editoriale indipendente e nessun documento probatorio e'
+registrato. T130–T134 attestano che la pagina Istoreco dichiara il PDF
+scaricabile, ma non la sua estensione; la variante del titolo resta da
+riconciliare. I paragrafi seguenti conservano lo
+stato di progettazione iniziale e gli snapshot intermedi.
+
+Aggiornamento: T98 TXT e T99-T100 consegnati; T101-T102 aggiunti e verificati
+su fixture come risoluzione edizioni e triage conservativo asset. Pilota T100:
+31 opere, 0 edizioni e 0 full text verificati. Dettagli nella roadmap tecnica.
+
+La proposta utente, valutata con l'architetto, estende la roadmap unica con
+T93-T100: catalogo bibliografico/capability, adapter API, federazione/deduplica,
+disponibilità, ranking/campagne, acquisizione/recupero testo, routing e pilota.
+Dettagli e gate nella [roadmap tecnica](02-technical-roadmap.md); contratti e
+diagramma nel [progetto](../digital-library-discovery-design.md).
+T92 e la prima slice T93a sono completati; il resto di T93 non è selezionato.
+La preview T93a è l'unico componente nuovo implementato. Registry unico, storage discovery separato
+dal DB probatorio; autorizzazione live per fonte/query/attempt. OCR/pCloud
+restano sospesi. Il target pilota di 50 monografie digitali non è bloccante.
+
 ## Milestone funzionale T91 — completata il 2026-11-28
 
 Il launcher `memoria review claims-prepare` prepara una review queue da un

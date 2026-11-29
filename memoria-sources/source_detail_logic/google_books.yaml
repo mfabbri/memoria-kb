@@ -1,0 +1,7 @@
+detail_logic:
+  source_id: google_books
+  engine: bibliographic_api
+  detail_level: detail_document_only
+  rules: []
+  review_notes:
+  - Public volume metadata is not an acquired document or proof of rights.

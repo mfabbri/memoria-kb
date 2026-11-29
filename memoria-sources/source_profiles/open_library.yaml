@@ -1,0 +1,15 @@
+search_profile:
+  source_id: open_library
+  engine: bibliographic_api
+  discovery:
+    method: official_api_documentation_and_authorized_probe
+    url: https://openlibrary.org/dev/docs/api/search
+    profiled_at: '2026-11-29T12:28:23+00:00'
+  fields:
+  - id: q
+    type: text
+    role: bibliographic_query
+    required: true
+  strategy_notes:
+  - Search results describe works; ISBN candidates do not identify a selected edition.
+  - Metadata cannot prove historical document contents or digital availability.

@@ -12,6 +12,8 @@
 ## Contratti verticali, solo quando servono
 
 - `online-source-research-review.md` — source registry, source document, review.
+- `../digital-library-discovery-design.md` — contratti bibliografici progettati T93-T100;
+  inventario e pilota collegati, nessun consumer nuovo implementato.
 - `codex-person-profile-feedback-loop-core.md` — feedback reale e profili.
 - `codex-session-contract.md` — preview/apply, audit e consenso.
 - `codex-document-analysis-core.md` — OCR differito, non pre-caricare.

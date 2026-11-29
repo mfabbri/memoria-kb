@@ -1,0 +1,8 @@
+search_strategy:
+  source_id: internet_archive
+  engine: bibliographic_api
+  profile_path: source_profiles/internet_archive.yaml
+  max_attempts: 1
+  attempts: []
+  strategy_notes:
+  - Four distinct titles and at most two item metadata reads in an immutable campaign.

@@ -1,6 +1,508 @@
 # Technical Roadmap
 
-Data di impianto: 2026-07-12; T91a-T91c consegnati il 2026-11-28
+Data di impianto: 2026-07-12; estensione bibliografica progettata il 2026-11-29
+
+## Digital Library & Historical Source Discovery — T93-T100 (progettati)
+
+**Stato corrente 2026-11-29:** T93a e T94–T139 consegnati nei perimetri
+descritti sotto. Il follow-up T112–T115 ha cinque edizioni candidate da
+quattro opere T100; T116–T119 hanno aggiunto Google Books ma il primo run
+ha ricevuto cinque HTTP 429. T120–T123 hanno interrogato Internet Archive:
+quattro query esatte completate, zero item trovati. Nessun asset o full text
+verificato. T124 verifica offline il PDF Istoreco ma lascia la completezza
+indeterminata e non lo collega alla coorte T100. T125–T129 aggiungono il
+dossier editoriale interno (indice, crediti, paginazione, handoff); la prova
+indipendente di completezza manca ancora. T130–T134 confrontano una pagina
+istituzionale autorizzata con il dossier: PDF dichiarato scaricabile, variante
+di titolo non risolta, nessuna estensione editoriale. T135–T139 aggiungono
+handoff di review hash-bound e preflight dell'approval riferita all'asset:
+il caso reale resta bloccato in assenza di decisione specifica, senza
+acquisizione o promozione della completezza. Il resto di T93
+non e' chiuso. I paragrafi cronologici successivi restano snapshot storici.
+
+Estensione richiesta dall'utente, revisionata con l'architetto il 2026-11-29.
+
+**Stato aggiornato:** T94-T97 consegnati come capacità tecniche v1, con
+gate offline e smoke live autorizzato. Primo provider live Open Library;
+disponibilità integrale e affidabilità storica restano non verificate.
+T98 è consegnato per TXT; T99 è il prossimo candidato, non avviato. Il catalogo conserva i risultati
+di ricerca a livello opera senza dichiararli edizioni digitali consultabili.
+
+**Stato successivo, 2026-11-29:** T99 e T100 consegnati; T101 e T102 aggiunti
+dal gap osservato nel pilota e consegnati su fixture offline. T100 ha 31 opere
+candidate e 0 edizioni digitali integrali verificate. Nessun task ulteriore
+selezionato. Le frasi sopra che indicano T99 come candidato sono snapshot.
+
+**Snapshot precedenti (storico, superati dalla consegna sopra):**
+T93a è completato nel planner; T93 nel complesso resta aperto. T94-T97 sono
+selezionati/in corso con sole slice offline; questa nota è uno snapshot storico.
+T92 resta completato. Non avviare il successivo incremento
+automaticamente. Non riaprire T41, T27/T28, T53-T89 o golden run.
+
+**Aggiornamento T94-T97, 2026-11-29:** consegnate slice offline via launcher:
+`bibliography adapter-preview`, `federate`, `availability`, `catalog-query`,
+`rank`, `campaign` e `campaign-status`.
+Adapter Open Library su risposte iniettate, federazione limitata a fixture,
+snapshot JSON discovery, ranking e ledger SQLite atomico di attempt. Nessun
+connettore live o probe esterno eseguito. I gate completi sotto restano aperti:
+retry HTTP/429, cursori e budget per pagina/retry, verifica reale di asset e
+diritti, piano/report completo di campagna e budget globale delle richieste.
+Non qualificare
+T94-T97 come milestone completate sulla sola base di queste slice.
+
+Seconda slice offline: l'adapter conta pagine e retry 429/timeout entro un
+budget iniettato; `campaign-plan` produce attempt da autorizzare e
+`campaign-request` riserva atomicamente ogni richiesta nel ledger, con ID
+idempotente. `campaign-status` riporta attempt e richieste consumate. Una
+fixture di probe può superare i controlli di URL/MIME, ma l'asset resta
+`UNVERIFIED` perché nessuna verifica operativa live è stata eseguita. Il
+budget dell'orchestratore federato conta ancora chiamate provider, non le
+richieste HTTP interne: collegare il ledger al transport prima di abilitarlo.
+
+Contratti, AS-IS, Mermaid e modello in
+[digital-library-discovery-design](../digital-library-discovery-design.md);
+[inventario capability](../digital-library-source-inventory.md) e
+[campagna pilota non eseguibile](../examples/digital-library-pilot.yaml).
+Questa sezione è la sequenza canonica, non un filone di refactor generale.
+
+### T93 — Catalogo bibliografico offline e capability assessment (P1; proposto)
+
+**T93a consegnato 2026-11-29:** `memoria bibliography preview --input`
+normalizza JSON locale in edizioni, holdings e assertion per campo. Due schede
+con ISBN comune restano una edizione e due copie; titoli discordanti conservati.
+Output deterministico su stdout, claim non eleggibili, nessuna rete/DB.
+Capability assessment documentale resta nell'inventario; schema completo,
+persistenza e assessment operativo restano per slice successive di T93.
+
+- **Obiettivo/scope:** il launcher produce una preview bibliografica da fixture,
+  distinguendo opera, edizione, holding e asset; inventario capability datato.
+  Prima slice T93a: normalizzare due record sintetici della stessa edizione
+  conservando due copie e provenienze, senza query di rete.
+- **Dipendenze/componenti:** nessun task aperto obbligatorio; registry canonico,
+  loader selettivo, nuovo modello bibliografico opzionale e entry point CLI.
+  Set minimo previsto: modello/normalizzatore, comando launcher, fixture/test,
+  eventuali campi opzionali nei livelli registry; nessun refactor connettori.
+- **Deliverable:** schema versionato, assessment per capacità con evidenza e data,
+  export preview deterministico e ID persistibili; catalogo discovery separato
+  dal DB probatorio. Nessuna fonte nuova attivata solo perché nel seed.
+- **Test/DoD/accettazione:** fixture offline con due record/una edizione/due
+  holdings; stessi input stessi ID/output; valori mancanti non inventati;
+  provenienza per campo; metadati `claim_eligible=false`; catalogo probatorio
+  hash immutato; test loader persona preesistente e subprocess del launcher.
+- **Rischi/limiti/stop:** identità bibliografica incompleta rimane candidata;
+  stop se servono profili fittizi, API non documentate o cambi distruttivi al
+  registry. Endpoint esterni mancanti -> DEFERRED, senza bloccare il gate offline.
+
+### T94 — Contratto bibliografico e primi adapter API (P1; proposto)
+
+Consegna tecnica v1 del 29 novembre: adapter Open Library, risoluzione metadata
+con identità vincolata, registry a quattro livelli, timeout/cache/retry/budget.
+Internet Archive resta DEFERRED come connettore di ricerca indipendente.
+
+- **Obiettivo/scope:** search/getMetadata/capabilities bibliografici senza
+  modificare `SourceConnector.search_person`; Open Library primo candidato,
+  Internet Archive dopo assessment di search/paginazione. Il secondo adapter
+  non blocca il primo se resta DEFERRED con motivazione.
+- **Dipendenze/componenti:** T93, factory/transport e livelli registry esistenti;
+  policy per fonte, timeout, cache, budget, errori tipizzati e retry limitati.
+- **Deliverable:** interfaccia opzionale, un adapter verificato offline e
+  mapping capability; operazioni non supportate esplicite. Nessun fetch implicito.
+- **Test/DoD/accettazione:** almeno due pagine simulate, cursor finale, campo
+  mancante, 429/Retry-After, timeout e payload invalido; limite retry rispettato,
+  zero richieste senza autorizzazione, regressione della ricerca persona.
+- **Rischi/limiti/stop:** API drift/auth/quote; stop su termini ignoti o richiesta
+  di aggiramento. Probe live separato autorizzato; fixture sufficienti al gate.
+
+### T95 — Ricerca federata, normalizzazione e deduplica (P1; proposto)
+
+Consegna tecnica v1: federazione di provider iniettati con isolamento degli
+errori e attribution guard, normalizzazione e deduplica conservativa. Un solo
+provider live (Open Library); gli altri provider sono testati con fixture.
+Nel runner live ogni pagina/retry passa dal ledger, non dal contatore delle
+chiamate provider del comando fixture `federate`.
+
+- **Obiettivo/scope:** piano multisorgente, fan-out limitato e risultati
+  normalizzati, query expansion controllata e deduplica per livello.
+- **Dipendenze/componenti:** T93-T94, normalizzatore, orchestratore e cache;
+  due fonti sintetiche ammesse se secondo provider reale non verificato.
+- **Deliverable:** report per fonte/attempt, cluster conservativi, holdings e
+  assertion discordanti preservati; ordine e config hash riproducibili.
+- **Test/DoD/accettazione:** due provider, uno in timeout e uno con risultati;
+  esito parziale; stesso ISBN con due copie, due edizioni da non fondere,
+  titolo simile senza ID resta candidato; zero merge di identità storiche;
+  cursore ripetuto arrestato e budget globale mai oltrepassato.
+- **Rischi/limiti/stop:** filtri diversi dichiarati; stop su perdita di
+  provenienza o espansioni oltre budget, non su indisponibilità di una fonte.
+
+### T96 — Disponibilità digitale e catalogo persistente (P1; proposto)
+
+Consegna tecnica v1: snapshot discovery separati, lookup hash-bound,
+assessment conservativo e `asset-probe` su domini pubblici ammessi con max
+1024 byte, redirect vietati, controllo MIME/prefix. Reachability non equivale
+a testo integrale: se mancano prova di completezza/diritti, accesso e permesso
+restano ignoti. Nessuna disponibilità reale integrale attestata nel run live.
+
+- **Obiettivo/scope:** distinguere consultabilità, scaricabilità e strato
+  testuale; persistere snapshot/assessment in storage discovery esterno separato.
+- **Dipendenze/componenti:** T93-T95, resolver asset, policy diritti e probe
+  controllato. HathiTrust candidato lookup ID, non keyword search.
+- **Deliverable:** access/text/download status distinti, metodo/data/scadenza,
+  evidenze di formato e scope geografico; stato tecnico VERIFIED non storico.
+- **Test/DoD/accettazione:** metadata-only, preview, prestito, restricted,
+  scan-only, text layer, URL rotto e non verificato; 200 HTML non scambiato per
+  PDF; redirect fuori allowlist bloccato; cache scaduta non prova accessibilità;
+  query catalogo dal launcher e fingerprint del DB probatorio invariato.
+- **Rischi/limiti/stop:** diritti sconosciuti impediscono download, HEAD non
+  dimostra completezza; stop su probe non autorizzato, nessun OCR o download bulk.
+
+### T97 — Ranking deterministico e campagne riprendibili (P1; proposto)
+
+Consegna tecnica v1: piano, ranking v1 su metadati, ledger persistente con
+limiti di richieste e tempo, cache 24h, resume, report JSON con byte/richieste/
+record/token e costi ignoti espliciti. Due worker rispettano il budget condiviso.
+Live autorizzato da launcher: 42 record in 2 richieste, 7196 byte, ripresa senza
+nuove richieste in `t94-t97-openlibrary-20261129-v2` nel data root esterno.
+
+- **Obiettivo/scope:** ordinare rilevanza e novità con motivazioni; campagne
+  persistenti con query/attempt ledger, budget e checkpoint, senza LLM di default.
+- **Dipendenze/componenti:** T95-T96, riferimenti plan/outcome esistenti dove
+  compatibili, nuovo aggregato campagna separato dalle decisioni dello storico.
+- **Deliverable:** plan/resume/status/report via launcher, pesi versionati,
+  metriche richieste/cache/byte/token/costi; ignoti espliciti.
+- **Test/DoD/accettazione:** stesso input stesso ranking; ripresa dopo crash
+  senza ripetere conclusi o azzerare costi; budget prenotato prima della rete,
+  due worker non superano il limite; stop su deadline/plateau/cursor ciclico;
+  token LLM zero nel profilo iniziale. Autorizzazioni per fonte/query/attempt.
+- **Rischi/limiti/stop:** live non perfettamente riproducibile, snapshot sì;
+  score tematico non è affidabilità storica; stop su budget esaurito o scope
+  cambiato, nessuna ricerca aggiuntiva per raggiungere una quota arbitraria.
+
+### T98 — Acquisizione autorizzata e recupero del testo (P1; proposto)
+
+**T98 consegnato (2026-11-29), prima capacità TXT:** `memoria bibliography
+acquire-text --input <approval.json> --database <catalog.sqlite> --run-dir
+<run> [--apply]` verifica approval, diritti, scadenza, SHA-256 originale e
+binding a snapshot discovery hash-bound; registra in transazione SearchRun e
+SourceDocument con ID del documento distinto per asset/holding. Conserva i byte
+originali, crea indice testuale separato e receipt; `retrieve-text --input
+<acquisition-receipt.json> --database <catalog.sqlite> --query <testo>` recupera
+il passaggio con offset dopo ricontrollo di originale, indice, catalogo e
+provenance. INDEXED solo dopo questi output. Tutti i claim restano non eleggibili;
+nessuna review o scrittura canonica. Verificato dal launcher su fixture TXT,
+DB temporaneo e consumer `resolve_source_documents`; PDF/EPUB/ALTO restano
+DEFERRED per parser dedicati, non inclusi nel gate TXT. Nessun asset reale
+acquisito in questa sessione.
+
+- **Obiettivo/scope:** da asset selezionato a originale/SourceDocument e testo
+  recuperabile con locator; prima slice TXT, nessun catalog record come contenuto.
+- **Dipendenze/componenti:** T96-T97, catalogo documentale e registrazione,
+  estrazione testo esistente, adapter compatibile con consumer T90-T92.
+  Nessun blocco su review reale precedente; usare fixture e DB temporaneo.
+- **Deliverable:** approval e acquisition receipt, SHA-256 dei byte originale e
+  derivato separati, record/edizione/holding/asset/document binding. Consumer
+  minimo di ricerca testuale se non riusabile; INDEXED solo dopo verifica.
+- **Test/DoD/accettazione:** fixture TXT dalla selezione al recupero effettivo di
+  un passaggio, source_document_id/hash/locator corretti; rifiuto su manomissione,
+  diritti sconosciuti e approval scaduta; retry senza copie duplicate; handoff
+  consumer compatibile e claim sempre unreviewed. Nessun profilo persona fittizio.
+- **Rischi/limiti/stop:** parser attuale non attesta PDF/EPUB/ALTO; adapter per
+  ciascun formato richiede fixture/gate autonomi, altrimenti ACQUIRED/DEFERRED.
+  Stop su data root non disponibile, formato inatteso o impossibilità di binding.
+
+### T99 — Routing interno, catalogo, live e ibrido (P1; proposto)
+
+**Consegna 2026-11-29:** `memoria bibliography route --input` espone quattro
+modalità con tipi risultato e provenance distinti. Un corpus interno vuoto
+propone il live; `external_live` richiede `execute_live`, autorizzazione,
+config campagna e query coerente. Test launcher e quattro modalità su fixture.
+
+- **Obiettivo/scope:** quattro modalità esplicite dal launcher, con etichetta
+  risultati non acquisiti e proposta live quando il corpus interno è insufficiente.
+- **Dipendenze/componenti:** T95-T98; censire entry point effettivi, poi dispatcher
+  minimo (nessun router generale già attestato). Aggiornare playbook operativi.
+- **Deliverable:** routing osservabile e report per modalità; internal e
+  external_catalog senza rete, live/hybrid entro autorizzazione e budget.
+- **Test/DoD/accettazione:** quattro percorsi offline simulati, rete default off;
+  insufficienza interna -> needs_authorization; metadati non citati come contenuto;
+  esito esterno parziale visibile, compatibilità dei comandi esistenti.
+- **Rischi/limiti/stop:** non inventare confidenza delle risposte o fallback live;
+  stop su perdita di source attribution o attivazione rete implicita.
+
+### T100 — Campagna pilota e valutazione (P2; proposto)
+
+**Consegna 2026-11-29:** cinque query Open Library nel run esterno
+`t100-resistance-er-pilot-20261129`: 5 richieste, 31 opere uniche, quattro
+query completate e una (`Battaglia di Purocielo`) fallita per reset della
+connessione. Report `pilot-evaluate` con 0 edizioni monografiche distinte
+e 0 testi integrali verificati; target 50 non bloccante. Periodici/articoli/
+archivi restano `unclassified`, non classificati artificialmente a zero.
+Il fallimento locale non ha interrotto le altre query. Nessuna acquisizione.
+
+- **Obiettivo/scope:** Resistenza italiana – Emilia-Romagna 1943-1945, target
+  indicativo 50 edizioni monografiche distinte integralmente consultabili;
+  opere/copie separate, periodici/articoli/archivi in corsie proprie.
+- **Dipendenze/componenti:** T97 e gate tecnici; T99 per esercitare anche il
+  routing ibrido, T98 per acquisizioni approvate. Fonti/credenziali e singoli
+  source/query/attempt approvati; discovery-only non obbliga a scaricare i
+  50 risultati e non dipende dal completamento di T98/T99.
+- **Deliverable:** config versionata, piano approvabile, report con snapshot,
+  consultabilità verificata/ignota, copertura geografica/tematica, metriche e limiti.
+- **Test/DoD/accettazione:** dry-run offline prima di rete; report sintetico
+  chiudibile anche sotto 50 per budget/query esauriti; zero retry esclusi;
+  review umana della selezione distinta dalla review dei claim e dell'utilità.
+- **Rischi/limiti/stop:** zero garanzia su numerosità, diritti e disponibilità;
+  stop per budget, plateau, query esaurite, cancellazione o policy error.
+  Senza autorizzazioni reali resta pianificato/non eseguito, non «pilota riuscito».
+
+Gate comune: nessuna promozione da SourceResult o metadato a fatto; provenance,
+confidence e review status espliciti dove applicabili; fonti unavailable non
+bloccano incrementi tecnici su fixture. Una approval di acquisizione non accetta
+claim. Nessuna implementazione o campagna reale avviata da questo documento.
+
+### T101 — Risoluzione opera → edizione identificabile (P1; nuovo gap pilota)
+
+Gap verificato T100: 31 record Open Library sono opere; nessuna edizione
+qualificata può essere contata. `bibliography edition-resolve` consuma un work
+ID e una risposta dell'endpoint editions tramite fixture, con limite 1–25,
+identità `/books/OL…M`, opera parent e provenienza. Due edizioni della stessa
+opera restano distinte; ID mancante respinto; nessun ISBN di una lista work
+attribuito automaticamente alla prima edizione. Gate: launcher e test mirati
+offline, nessuna rete necessaria per la capacità tecnica. L'uso live per le
+31 opere è una campagna distinta e limitata, non eseguita qui.
+
+### T102 — Triage asset per edizione senza falsa disponibilità (P1; nuovo gap pilota)
+
+Gap verificato T100: asset e diritti non sono ancora valutati a livello della
+singola edizione. `bibliography edition-availability` collega candidato
+edizione, probe e base dei diritti; un prefisso raggiungibile con permesso
+concorde resta `UNVERIFIED` per completezza e testo ricercabile. Gate: fixture
+con probe/diritti concordi e discordi, launcher, nessun conteggio improprio
+nel target 50. T102 prepara la verifica successiva dell'intero asset, non
+certifica disponibilità integrale; download e indicizzazione richiedono T98.
+
+### T103 — Acquisizione PDF con livello testuale (P1; completato 2026-11-29)
+
+Gap verificato dopo T98/T102: il bridge accettava soltanto TXT, mentre una
+monografia regionale identificata è disponibile come PDF. `memoria bibliography
+acquire-pdf` riusa approval, diritti, snapshot e hash di T98, conserva il PDF
+originale e registra un SourceDocument non revisionato. `retrieve-text` verifica
+di nuovo originale, indice, catalogo e provenance e restituisce pagina PDF e
+offset di carattere. Sono supportati solo PDF con livello testuale esistente,
+fino a 200 pagine e 30 MB; nessun OCR, claim o scrittura canonica. Gate su
+fixture PDF a due pagine, rifiuto del PDF senza testo, manomissione, retry,
+compatibilità TXT e registry Istoreco a quattro livelli. Il download reale del
+*Dizionario della Resistenza nell'Emilia nord-occidentale* è conservato fuori
+da Git con hash; non è stato registrato nel catalogo probatorio senza approval
+esplicita riferita all'asset.
+
+### T104 — Draft di acquisizione da asset selezionato (P1; completato 2026-11-29)
+
+`memoria bibliography acquisition-draft --input <selection.json>` verifica
+holding, edizione, asset, diritti dichiarati, URL HTTPS, snapshot e file locale;
+calcola lo SHA-256 e restituisce una bozza `approved=false`, senza DB o rete.
+La base dei diritti deve essere la pagina istituzionale della holding. La bozza
+ha approval ID `pending-specific-approval` e non può essere applicata cambiando
+soltanto il flag. Gate: launcher su fixture e PDF Istoreco reale; nessuna
+registrazione probatoria del volume senza approval specifica.
+
+### T105 — Copertura testuale PDF per pagina (P1; completato 2026-11-29)
+
+`memoria bibliography pdf-coverage --input <asset.json>` verifica hash e PDF
+locale, riporta pagine con/senza testo e stato `complete`, `partial` o `none`.
+Receipt, indice e risultati conservano `text_coverage_status`; non esegue OCR
+né inventa il testo delle pagine vuote. Gate su fixture a due pagine, incluso
+PDF senza livello testuale; il volume Istoreco risulta 82/82
+pagine con testo, in sola lettura.
+
+### T106 — Occorrenze multiple in un documento (P1; completato 2026-11-29)
+
+`memoria bibliography retrieve-matches --input <receipt.json> --database
+<catalog.sqlite> --query <testo> [--limit N]` restituisce fino a 50 passaggi
+con locator e pagina PDF dopo la verifica di receipt, originale, indice,
+SourceDocument e provenance. Espone `truncated` se restano altre occorrenze.
+`retrieve-text` conserva il contratto della prima occorrenza. Gate su TXT e
+PDF sintetici con più hit e manomissione.
+
+### T107 — Ricerca su corpus esplicito di documenti acquisiti (P1; completato 2026-11-29)
+
+`memoria bibliography search-corpus --input <manifest.json> --database
+<catalog.sqlite> --query <testo> [--limit N]` accetta 1–20 receipt esplicite,
+verifica ogni documento e restituisce risultati attribuiti a source, titolo,
+URL, `source_document_id`, hash e locator. Rifiuta duplicati e fallisce se
+anche una receipt non supera i controlli; limite globale di 50 hit. Nessuna
+ricerca live, claim o scrittura canonica. Gate launcher su due documenti e
+tampering del secondo.
+
+### T108 — Lettura di pagine PDF acquisite (P1; completato 2026-11-29)
+
+`memoria bibliography read-pdf-pages --input <receipt.json> --database
+<catalog.sqlite> --start-page N --end-page M` legge 1–5 pagine dopo verifica
+di originale, indice, receipt e SourceDocument. Restituisce testo e SHA-256
+per pagina, titolo, URL, source ID e stato della copertura. Un range fuori dal
+documento fallisce; nessun OCR o claim. Gate dal launcher su PDF sintetico a
+due pagine.
+
+### T109 — Acquisizione EPUB con spine XHTML (P1; completato 2026-11-29)
+
+`memoria bibliography acquire-epub --input <approval.json> --database
+<catalog.sqlite> --run-dir <run> [--apply]` riusa il gate di approval T98.
+Verifica ZIP/OCF, `mimetype`, `container.xml`, manifest e ordine dello spine,
+estrae solo XHTML locale e conserva gli href dei capitoli nel locator. Limiti:
+30 MB archivio, 50 MB di contenuto dichiarato, 100 sezioni, 2 MB per XHTML;
+EPUB cifrati o spine non XHTML rifiutati. Nessun numero di pagina fittizio,
+OCR, claim o nuova fonte live. Gate su EPUB a due capitoli, retry,
+manomissione dell'indice e path che esce dal container. L'ordine dello spine
+segue [EPUB 3.3](https://www.w3.org/TR/epub-33/).
+
+### T110 — Ricerca con confini di parola (P1; completato 2026-11-29)
+
+`retrieve-matches` e `search-corpus` accettano `--whole-word`; il risultato
+indica `match_mode=whole_word` o `substring`. Il controllo evita che `Roma`
+trovi `Romagna`, senza stemming, lemmatizzazione o disambiguazione storica.
+Gate launcher su entrambi i comandi; il comportamento esistente resta il
+default.
+
+### T111 — Packet di passaggi selezionati (P1; completato 2026-11-29)
+
+`memoria bibliography citation-packet --input <selection.json> --database
+<catalog.sqlite>` accetta 1–20 passaggi con receipt, offset e quote attesa.
+Ricontrolla originale/indice/catalogo e match testuale esatto, rifiuta span
+tra pagine o sezioni e produce quote, locator, `source_document_id`, source,
+URL, hash e digest del packet. Metodo e confidence restano espliciti;
+`review_status=unreviewed`, `claim_eligible=false`. Non è un EvidenceClaim né
+una decisione dello storico. Gate su quote esatta, quote discordante e indice
+alterato.
+
+### T112–T115 — Follow-up del campione T100 (completati 2026-11-29)
+
+T112 seleziona cinque work ID gia' nel report T100 e usa `memoria bibliography
+edition-campaign-run --input <config.json> --run-dir <run-esterno>`. La config
+nomina `pilot_report_path`, `work_ids`, `source_id=open_library`,
+`authorized=true`, `max_requests` (1–5) e `edition_limit` (1–25). Il runner
+vincola IDs al report T100, registra ogni tentativo in SQLite prima della
+richiesta, non ritenta automaticamente e rifiuta modifiche a config/report
+al resume. T113 conserva per ogni edizione ID, pagina fonte, ISBN candidati,
+data osservazione e, se presenti, identificativi Internet Archive come soli
+lead. T114 assegna `metadata_only` o `asset_lead_unverified` con stop reason;
+nessuno dei due prova diritti, asset completo o testo consultabile. T115
+valuta edizioni distinte una sola volta; monografia richiede evidenza di
+classificazione e full text richiede anche hash dell'asset completo e diritti
+verificati. Il report storico T100 resta immutato.
+
+Run reale: primo tentativo, 5/5 errori del filtro rete locale; secondo run,
+5 richieste, 4 work risolti, 1 timeout, 5 edizioni candidate distinte,
+0 lead asset e 0 full text verificati. Target 50 non raggiunto, non bloccante.
+Nessuna acquisizione o promozione probatoria. Gate: fixture budget/resume,
+deduplica, fail-closed, launcher, lint e planner validator.
+
+### T116–T119 — Seconda fonte catalografica (capacita' completate 2026-11-29)
+
+T116 registra Google Books nei quattro livelli del source registry e usa
+l'API pubblica dei volumi, senza chiavi o scraping. T117 aggiunge `memoria
+bibliography cross-catalog-run --input <config.json> --run-dir <run-esterno>`:
+la config nomina `edition_report_path`, 1–5 `edition_ids` presenti nel report
+T112, `source_id=google_books`, `authorized=true`, `max_requests` 1–5. Una
+query per edizione (ISBN se presente, altrimenti titolo); ledger SQLite e
+cache delle risposte, config/report immutabili al resume, nessun retry
+automatico. T118 collega solo ISBN esatto come `identifier_match`; titolo
+resta `manual_title_review`. `accessInfo` conserva paese, viewability,
+publicDomain e disponibilita' dichiarata di PDF/EPUB, senza promuovere
+`ALL_PAGES` a full text verificato o permesso di download. T119 produce
+valutazione deduplicata dei candidati Google Books e dei motivi di arresto.
+Nessun SourceDocument o claim nasce dalla lista volumi.
+
+Run reale: cinque richieste per cinque edizioni T100, tutte HTTP 429 del
+provider; zero candidati reali, zero full text. Il resume non ha aggiunto
+richieste. Gate su fixture per registry, match, viewability, budget, cache,
+resume e launcher. Il limite reale del provider resta aperto: i 429 non
+autorizzano a inferire assenza di copie digitali.
+
+### T120–T123 — Internet Archive su campione T100 (capacita' completate 2026-11-29)
+
+T120 aggiunge Internet Archive al registry a quattro livelli e usa Advanced
+Search JSON e Metadata API ufficiali. T121 espone `memoria bibliography
+archive-campaign-run --input <config.json> --run-dir <run-esterno>`:
+cinque `edition_ids` dal report T112, quattro titoli distinti, query
+`title:"..." AND mediatype:texts`, cinque risultati massimi per query.
+T122 legge al massimo due metadata item con titolo normalizzato uguale e
+registra solo file originali PDF/EPUB/TXT come lead, senza scaricarli o
+inferire diritti. T123 valuta item e file distinti, conservando gli errori.
+Config/report immutabili, ledger e cache nel data root, un GET al secondo,
+massimo quattro search e due metadata GET, nessun retry automatico.
+
+Run reale: 4/4 search riuscite e `numFound=0` per ciascuna; nessuna metadata
+GET necessaria, 4/6 richieste usate, zero item/file lead e zero full text.
+Il risultato e' circoscritto a queste query esatte. La lettura dei metadata
+item e' stata verificata solo con fixture. Nessuna acquisizione o promozione
+probatoria.
+
+### T124 — Audit bibliografico di una pubblicazione Istoreco (completato 2026-11-29)
+
+Su indicazione della review architetturale, un solo caso territoriale positivo
+prende il posto di nuove ricerche generiche. `memoria bibliography
+publication-audit --input <approval-draft.json>` ricostruisce il draft dal
+catalog snapshot, confronta edizione/holding/asset/hash, riusa `pdf-coverage`
+e restituisce excerpt con locator e digest delle pagine iniziali/finali.
+Conserva autori dichiarati e presenza nelle pagine iniziali, tipo candidato,
+stato identita' e completezza, prova mancante, `source_document_id=null`,
+`review_status=unreviewed`, `claim_eligible=false`. Non fa rete o DB write.
+
+Sul PDF Istoreco reale: 82/82 pagine con testo, titolo e quattro autori della
+scheda nelle pagine iniziali; la pagina editoriale elenca anche altri
+contributori. L'ultima pagina contiene abbreviazioni. Identita' del titolo
+corroborata; completezza `undetermined` per mancanza di confronto
+indipendente con l'estensione pubblicata. Nessuna edizione integrale
+qualificata o modifica ai contatori T100. L'approval di registrazione resta
+separata. Gate su fixture titolo, possibile estratto, hash/binding alterati,
+launcher reale e assenza di DB write.
+
+### T125–T129 — Dossier editoriale offline Istoreco (completati 2026-11-29)
+
+T125 `memoria bibliography publication-pages --input <draft.json> --pages
+N [N...]` legge fino a cinque pagine PDF non registrate dopo verifica di
+snapshot, asset e hash; restituisce testo limitato, locator e digest di pagina.
+T126 estrae i riferimenti `p.` da 1–6 pagine di indice selezionate. T127
+confronta la lista `Autori:` di una pagina crediti con gli autori della
+scheda, lasciando `unresolved` una lista non interpretabile. T128 confronta
+massimo riferimento dell'indice, numero stampato nell'ultima pagina PDF e
+backmatter; `consistent_candidate` e' soltanto concordanza interna. T129
+`publication-dossier --input <draft.json> --index-pages N... --credits-page
+N` restituisce il dossier con digest, provenance e handoff distinto dalla
+coorte T100; `independent_extent_status=missing`, `source_document_id=null`,
+`review_status=unreviewed`, nessun conteggio di monografie integrali.
+
+Run reale: 82 pagine PDF con testo; 128 riferimenti nell'indice, massimo 76;
+ultima pagina numerata 76, offset preliminare candidato 6; 13 autori candidati
+nel PDF, quattro nella scheda sintetica. La completezza esterna e i crediti
+editoriali richiedono confronto umano con una fonte istituzionale indipendente.
+`pages.json` e `dossier.json` sono nel data root esterno. Nessun download,
+registrazione, claim o canonico. Gate su fixture indice coerente/discordante,
+crediti mancanti, estratto, hash alterato e launcher reale.
+
+### T130–T134 — Evidenza istituzionale e packet di decisione (completati 2026-11-29)
+
+T130 conserva fuori Git un'osservazione breve della pagina Istoreco e un
+ledger di un solo accesso autorizzato; il risultato web era una copia cache
+con crawl indicato circa tre settimane prima. `memoria bibliography
+institutional-evidence --input <manifest.json>` verifica URL, data,
+assertion/locator e digest del ledger senza riaprire la pagina. T131 lega
+questa pagina al rights basis del draft, distinguendo l'URL PDF gia' presente
+nello snapshot precedente dal link corrente non riverificato. T132 confronta
+titolo istituzionale e titolo PDF senza risolvere per somiglianza; la pagina
+usa "Emilia occidentale", il PDF "Emilia nord-occidentale". T133 distingue
+l'affermazione istituzionale di PDF consultabile/scaricabile dalla prova
+dell'estensione: la pagina non dichiara numero di pagine o crediti completi.
+T134 `publication-source-packet --input <manifest.json>` lega evidenza,
+draft, dossier e hash in un handoff con `approved=false` concettuale,
+`source_document_id=null`, `review_status=unreviewed`, nessun conteggio
+di monografie complete e nessun collegamento automatico a T100.
+
+Run reale: un solo accesso autorizzato, poi solo confronti offline dal launcher.
+`decision-packet.json` conserva titolo diverso non risolto, disponibilita'
+dichiarata da copia cache, completezza `undetermined`, approval specifica
+ancora assente. Test su variante, estensione dichiarata coerente/discordante,
+tampering di pagina/ledger/dossier/draft e launcher. Nessun download,
+SourceDocument, claim, review simulata o canonico.
 
 ## T92 - apertura del wizard da handoff (completato 2026-11-29)
 
