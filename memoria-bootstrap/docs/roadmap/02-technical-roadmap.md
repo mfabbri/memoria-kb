@@ -4,7 +4,7 @@ Data di impianto: 2026-07-12; estensione bibliografica progettata il 2026-11-29
 
 ## Digital Library & Historical Source Discovery — T93-T100 (progettati)
 
-**Stato corrente 2026-11-29:** T93a e T94–T139 consegnati nei perimetri
+**Stato corrente 2026-11-29:** T93a e T94–T145 consegnati nei perimetri
 descritti sotto. Il follow-up T112–T115 ha cinque edizioni candidate da
 quattro opere T100; T116–T119 hanno aggiunto Google Books ma il primo run
 ha ricevuto cinque HTTP 429. T120–T123 hanno interrogato Internet Archive:
@@ -17,7 +17,13 @@ istituzionale autorizzata con il dossier: PDF dichiarato scaricabile, variante
 di titolo non risolta, nessuna estensione editoriale. T135–T139 aggiungono
 handoff di review hash-bound e preflight dell'approval riferita all'asset:
 il caso reale resta bloccato in assenza di decisione specifica, senza
-acquisizione o promozione della completezza. Il resto di T93
+acquisizione o promozione della completezza. T140–T144 registrano un solo
+tentativo Open Library sul titolo Istoreco, scaduto per timeout; l'audit
+offline distingue il fallimento di trasporto da zero risultati e mantiene
+l'estensione indipendente mancante. T145 ha verificato la direzione con
+l'architetto e ripetuto una volta la stessa query in un run separato: la
+connessione si e' interrotta prima della risposta, ancora nessuna prova
+editoriale. Il resto di T93
 non e' chiuso. I paragrafi cronologici successivi restano snapshot storici.
 
 Estensione richiesta dall'utente, revisionata con l'architetto il 2026-11-29.
@@ -503,6 +509,102 @@ dichiarata da copia cache, completezza `undetermined`, approval specifica
 ancora assente. Test su variante, estensione dichiarata coerente/discordante,
 tampering di pagina/ledger/dossier/draft e launcher. Nessun download,
 SourceDocument, claim, review simulata o canonico.
+
+### T140–T144 — Audit catalografico indipendente (completati 2026-11-29)
+
+T140: `campaign-run` Open Library con titolo esatto del PDF Istoreco,
+`max_requests=1`, `max_pages=1`, ledger/cache/report fuori Git. Il tentativo
+reale e' scaduto per timeout: una richiesta, zero risposte cache, zero record.
+T141–T144: `independent-catalog-audit` lega config, richiesta nel ledger,
+outcome salvato, packet istituzionale e handoff di review; distingue
+`transport_failed`, `no_results_for_query` e lead a livello opera. Anche un
+titolo uguale su fixture resta `work_level_unreconciled` e non attesta
+estensione o crediti dell'edizione. Il packet reale conserva completezza
+`undetermined`, zero monografie integrali qualificate e approval pendente.
+Nessun retry, download, SourceDocument, claim o decisione simulata.
+
+### T145 — Review architetturale e retry Open Library (completato 2026-11-29)
+
+L'architetto conferma il contratto source-first: T124–T134 hanno aggiunto
+elementi editoriali concreti, T135–T144 soprattutto tracciabilita'. La
+completezza indipendente resta ignota; altri audit o handoff dello stesso
+packet non la risolveranno. Il retry esplicito Open Library usa un nuovo
+ledger e budget di una richiesta/una pagina. La connessione si interrompe
+con `WinError 10054`, senza cache o record; `independent-catalog-audit`
+conferma `transport_failed`. Nessun retry ulteriore, download, SourceDocument,
+claim o approval. Prossima slice solo se emerge una scheda di edizione
+indipendente con collazione e crediti attribuiti, altrimenti review umana
+sulla lacuna senza qualificare il PDF come pubblicazione completa.
+
+### T146–T150 — Ricerca di scheda SBN (parziale, nessuna edizione pertinente)
+
+T146 verifica la documentazione ufficiale OPAC SBN: Z39.50 su porta 2100/3950,
+database `nopac`, record UNIMARC/MARC21/SUTRS; la porta 2100 e' raggiungibile.
+T147 usa il primo dei due accessi web inizialmente autorizzati: titolo esatto Istoreco, `Tutti i campi` e
+`Tutte le parole`. La pagina mostra `Nessun risultato trovato`; ledger e
+osservazione sono nel data root esterno. L'accesso condizionato a
+una scheda pertinente non e' stato usato. Dopo nuova autorizzazione utente, la variante istituzionale
+`Emilia occidentale` non ha dato risultati via web. Z39.50 ha restituito
+zero record per quella variante completa e 37 per il titolo corto
+`Dizionario della Resistenza`. Un solo record letto: Einaudi 2006,
+`XXVI, 1060 p.`, curatori Collotti/Sandri/Sessi, diverso dall'edizione
+Istoreco. Gli altri 36 non sono stati letti. In T146–T150 il client di prova
+era fuori Git; l'integrazione nel launcher e' la successiva T151. T148 ha
+escluso solo il record letto; T149–T150 non possono confrontare collazione e
+crediti dell'edizione Istoreco o chiudere review. Completezza `undetermined`,
+zero monografie integrali qualificate, nessun SourceDocument, claim, canonico
+o approval.
+
+### T151 — client Z39.50 nel venv e comando bounded (completato)
+
+Il gap era operativo: la prova T146–T150 dipendeva da un client PyZ3950
+temporaneo con correzioni Python 3.13. L'installer fissa commit PyZ3950 e PLY
+3.11, applica tre correzioni regex CCL e verifica l'import nel venv.
+`memoria bibliography z3950-search` vincola host/database/query, un dispatch e
+un record SUTRS massimo; salva config, ledger e report nel data root e rifiuta
+retry di tentativi interrotti. Fixture e prova live del launcher: la query
+`ti="Dizionario della Resistenza"` ha restituito 37 record, uno letto con
+una richiesta. Il comando non qualifica un record come SourceDocument o claim;
+la scheda dell'edizione Istoreco con collazione e crediti resta da reperire.
+
+### T152 — lettura bounded del result set SBN (completato)
+
+Il launcher legge fino a dieci record di un result set con una richiesta,
+conservando posizione e hash di ogni testo SUTRS. Test offline e run live:
+37 risultati per il titolo corto, 10 letti, nessun titolo Istoreco nei primi
+dieci. I 27 non letti restano ignoti; nessuna promozione probatoria.
+
+### T153 — ispezione offline SUTRS (completato)
+
+Il launcher verifica config, ledger, report, indici e hash delle schede T152,
+poi estrae titolo proprio, edizione, pubblicazione, descrizione fisica, nomi
+e identificativo con riga di provenienza. Dieci schede ispezionate nel run
+T152 senza rete. Il packet non risolve l'identita' Istoreco e non crea claim.
+
+### T154 — confronto SBN/Istoreco circoscritto (completato)
+
+Il launcher ricalcola packet Istoreco e ispezione SUTRS, confronta i titoli
+propri delle schede lette con le due varianti attribuite e conserva campi,
+righe e hash. Sul run reale: 10 schede confrontate, zero candidati per titolo,
+27 non lette. L'esito riguarda solo il sottoinsieme: identita' dell'edizione,
+estensione editoriale e completezza del PDF restano irrisolte; nessun claim,
+SourceDocument, review o approval.
+
+### T155 — offset Z39.50 bounded (bloccato sul Search SBN)
+
+Il launcher supporta `start_index` e indici assoluti, con fixture offline e
+ledger hash-bound. Il limite `max_requests=1` riguarda Search; per leggere
+fino a dieci schede il client puo' emettere fino a dieci Present. Due run
+separati per gli indici 10–19 hanno raggiunto il timeout prima dei record;
+nessun retry automatico. Il CLI segnala il fallimento con exit code 2.
+T156–T157, che richiedono gli intervalli residui e la copertura verificata,
+non sono avviati. Il blocco e' di trasporto, non evidenza di assenza in SBN.
+Nel controllo successivo le porte 2100/3950 risultano raggiungibili via TCP;
+un tentativo sulla 3950 scade e quello diagnostico sulla 2100 supera
+l'inizializzazione ma scade in fase Search. Il problema e' esterno al parser
+di offset; nessun record 10–36 e' stato acquisito. Il client registra la fase
+del fallimento per i run futuri. Resta necessario un nuovo result set SBN o
+una scheda indipendente fornita dallo storico prima di T156–T157.
 
 ## T92 - apertura del wizard da handoff (completato 2026-11-29)
 

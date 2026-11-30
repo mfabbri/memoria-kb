@@ -2,6 +2,109 @@
 
 ## Estensione bibliografica progettata — 2026-11-29
 
+T155 (bloccato sul Search SBN): il launcher accetta `start_index`
+0–100 e legge un intervallo di massimo dieci schede con indici assoluti;
+config, ledger e report vincolano l'offset. Test offline verdi. Due run
+distinti, pianificati per gli indici 10–19 e la query
+`ti="Dizionario della Resistenza"`, sono terminati per timeout a 15 e 30
+secondi, senza record restituiti; nessun retry sullo stesso run. Artefatti
+esterni `t155-z3950-offset-20261130/` e `t155b-z3950-offset-20261130/`.
+T156–T157 non sono stati selezionati: mancano ancora 27 record da leggere
+prima di dichiarare la copertura del result set. `max_requests=1` limita
+l'operazione Search; ogni scheda puo' richiedere un'operazione Present,
+limitata da `max_records` (massimo 10). Il CLI ora segnala status failed con
+exit code 2. Nessun nuovo accesso automatico.
+Una ripresa autorizzata ha verificato che le porte 2100 e 3950 accettano
+connessioni TCP. Un tentativo Z39.50 su 3950 e' scaduto; un ultimo tentativo
+diagnostico su 2100 (una scheda, indice 10) ha superato l'inizializzazione
+ma e' scaduto nella fase `search`. Run esterni
+`t155c-z3950-offset-20261130/` e `t155d-z3950-diagnostic-20261130/`.
+Il blocco riguarda la risposta alla query, non prova assenza di schede.
+Per avanzare subito serve una scheda indipendente dell'edizione Istoreco
+fornita dallo storico; altrimenti attendere il ripristino della risposta SBN
+e pianificare un nuovo attempt. Nessun claim, SourceDocument o review.
+
+T154: `memoria bibliography z3950-istoreco-compare` confronta offline il
+titolo proprio delle schede SBN ispezionate con i titoli PDF e pagina
+istituzionale del packet Istoreco, ricalcolato e vincolato ai sorgenti.
+Sul run T152: 10 schede confrontate, 0 candidati per titolo, 27 schede non
+lette. `no_title_candidate_in_inspected_subset` non significa assenza in SBN.
+Il report esterno conserva titoli, crediti e descrizioni fisiche attribuite;
+identita' dell'edizione e completezza restano irrisolte, zero monografie
+integrali qualificate, nessun claim o review. Prossimo candidato non
+selezionato: ricerca mirata o lettura bounded dei record residui solo con
+fonte, query e budget espliciti, oppure scheda indipendente fornita dallo
+storico.
+
+T153: `memoria bibliography z3950-inspect` verifica offline config, ledger,
+report, indici e hash dei record T152 e produce campi editoriali con numero
+di riga: titolo proprio, edizione, pubblicazione, descrizione fisica, nomi e
+codice identificativo. Dieci schede ispezionate nel run T152, zero rete;
+`z3950-inspection.json` resta nel data root. L'output e' non revisionato.
+
+T152: `z3950-search` puo' leggere 1–10 record indicizzati da un solo result
+set, con hash per scheda e ledger che registra il limite. Un run live SBN con
+`ti="Dizionario della Resistenza"` ha eseguito una query Search, 37 risultati,
+10 schede lette; nessuna delle prime dieci mostra il titolo Istoreco.
+Le altre 27 non sono state lette. Report nel run esterno
+`t152-z3950-bounded-records-20261129/`; nessun claim o review.
+
+T151: client PyZ3950 al commit `dd9267189d53231d772b43bd2e4b8bb6a10e36bc`
+e PLY 3.11 installati nel venv del repo con tre correzioni al lexer CCL
+necessarie per Python 3.13. `memoria bibliography z3950-search` esegue una
+query OPAC SBN autorizzata con ledger scritto prima dell'invio, senza retry,
+e legge al massimo un record SUTRS. La prova live del launcher nel run esterno
+`t151-z3950-venv-launcher-20261129/` ha usato
+`ti="Dizionario della Resistenza"`: 1 richiesta, 37 record nel result set,
+1 letto. L'output e' bibliografico non revisionato (`claim_eligible=false`),
+non attesta l'edizione Istoreco ne' la completezza del PDF. Il blocco storico
+di T146–T150 rimane: serve una scheda d'edizione pertinente con pagine e
+crediti, poi riconciliazione e review umana.
+
+T146–T150 (parziale, bloccato; ripreso dopo nuova autorizzazione): l'utente ha autorizzato una ricerca OPAC SBN
+via web sul titolo esatto Istoreco e l'apertura di una sola scheda pertinente.
+La ricerca effettiva era `Tutti i campi` / `Tutte le parole` e il catalogo
+ha mostrato `Nessun risultato trovato`; nessuna scheda e' stata aperta.
+Osservazione e ledger di un solo search attempt in
+`t146-t150-sbn-edition-evidence-20261129/` fuori Git. Il risultato non prova
+assenza in SBN con altre grafie/campi e non attesta collazione o crediti.
+L'utente ha poi autorizzato nuovi accessi web e la prova Z39.50. Una ricerca
+web sulla variante istituzionale `Emilia occidentale` non ha trovato risultati.
+Il server pubblico Z39.50 (porta 2100, `nopac`) ha risposto: zero record per
+la variante completa; 37 record per `Dizionario della Resistenza`. Del secondo
+result set e' stato letto un solo record: Einaudi 2006, curatori Collotti,
+Sandri e Sessi, `XXVI, 1060 p.`, identificativo `IT\\ICCU\\VEA\\0204403`.
+E' distinto dall'edizione Istoreco; gli altri 36 record non sono stati
+esaminati. Config, ledger, risposta SUTRS e confronto sono fuori Git nello
+stesso run. Il client PyZ3950 di quella prova era temporaneo; T151 lo ha
+integrato nel venv e nel launcher. T148–T150 non hanno una scheda d'edizione pertinente:
+completezza Istoreco `undetermined`, zero monografie integrali qualificate,
+nessuna review umana, acquisition approval o SourceDocument. Prossimo passo
+richiede una scheda di edizione fornita dallo storico o un nuovo piano di
+ricerca specifico; evitare altri handoff sui medesimi dati.
+
+T145: review read-only dell'architetto: rotta source-first e gate probatori
+rispettati, ma T135–T144 hanno migliorato soprattutto la tracciabilita'
+senza nuova attestazione editoriale. Il retry Open Library richiesto dall'utente
+ha usato la stessa query in un nuovo run, una richiesta/una pagina: connessione
+interrotta (`WinError 10054`) prima dei metadati. Audit `transport_failed`,
+zero cache e lead; non equivale a zero risultati del catalogo. Nessun altro
+retry automatico. La pista Istoreco resta `undetermined`, distinta da T100.
+Prossimo candidato non selezionato: una sola scheda indipendente di edizione
+con collazione/crediti attribuiti; se non disponibile, consegnare allo storico
+la domanda di review gia' preparata. Evitare altri handoff sugli stessi dati.
+
+T140–T144: una query Open Library sul titolo del PDF Istoreco, budget una
+richiesta/una pagina, ha esaurito il tempo senza risposta. Il ledger registra
+1 attempt, 0 cache, 0 record; e' `transport_failed`, non prova che il libro
+manchi dal catalogo. `memoria bibliography independent-catalog-audit` verifica
+offline config, ledger, report e packet Istoreco; classifica candidati a
+livello opera su fixture, mantenendo edizione/estensione/crediti non attestati.
+Audit e ledger nel run esterno `t140-t144-istoreco-independent-catalog-20261129/`.
+Nessun retry, nuova pagina Istoreco, download, SourceDocument, claim o approval.
+Prossimo candidato non selezionato: fonte catalografica indipendente accessibile
+con un nuovo piano e budget, poi review umana di titolo/crediti/estensione.
+
 T135–T139: `memoria bibliography review-handoff` ricalcola il packet Istoreco
 da pagina, ledger, draft, dossier e PDF, verifica il packet salvato e produce
 quattro questioni di review e una richiesta di acquisizione riferita ad asset,

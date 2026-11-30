@@ -1,60 +1,78 @@
 {
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
-    "status": "completed",
-    "selected_at": "2026-11-29T20:39:59.390352+00:00",
-    "updated_at": "2026-11-29T20:44:30.183900+00:00",
+    "status": "blocked",
+    "selected_at": "2026-11-30T19:35:07.784515+00:00",
+    "updated_at": "2026-11-30T19:47:14.168492+00:00",
     "roadmap_basis": [
         {
             "path": "memoria-bootstrap/docs/current-focus.md",
-            "section": "T130-T134",
-            "reason": "Decision packet Istoreco has unresolved title, extent and credits; exact asset acquisition needs a specific reviewable handoff."
+            "section": "T154",
+            "reason": "Leggere un intervallo indicizzato 10-19 con un search e al massimo dieci record."
         }
     ],
     "increment": {
-        "id": "t135-t139-istoreco-review-handoff-20261129",
-        "title": "Handoff di review e preflight acquisizione Istoreco",
-        "objective": "Rendere verificabili dal launcher le lacune del packet Istoreco, la richiesta di review e il gate specifico di acquisizione senza decisioni automatiche.",
+        "id": "t155-z3950-offset-20261130",
+        "title": "Offset bounded per schede SBN",
+        "objective": "Leggere un intervallo indicizzato 10-19 con un search e al massimo dieci record.",
         "scope": [
-            "T135 binding del packet alle fonti",
-            "T136 questioni bibliografiche esplicite",
-            "T137 modulo di decisione umana non compilato",
-            "T138 richiesta di approval per asset esatto",
-            "T139 preflight acquisizione fail-closed"
+            "start_index nel config, report e ledger",
+            "fixture di offset e no retry",
+            "run live SBN indice 10-19"
         ],
         "out_of_scope": [
-            "nuove ricerche live o download",
-            "decisione storica simulata",
-            "acquisizione reale senza approval specifica",
-            "SourceDocument, claim o canonico automatici"
+            "claim, SourceDocument, canonico o review umana automatici",
+            "ricerche oltre query e budget dichiarati"
         ],
         "candidate_files": [
-            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_review_handoff.py",
-            "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
-            "memoria-engine/tests/test_bibliographic_review_handoff.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_z3950.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_z3950_inspect.py",
+            "memoria-engine/tests/test_bibliographic_z3950.py",
             "memoria-bootstrap/docs/current-focus.md",
-            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md"
+            "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
         ],
-        "stop_condition": "Launcher produce handoff hash-bound e preflight che blocca approvazioni assenti o incoerenti; fixture e gate mirati verdi."
+        "stop_condition": "Launcher legge 10-19 con hash/ledger, test e prova live passano."
     },
     "verification": {
-        "result": "passed",
+        "result": "partial",
         "tests": [
-            "69 bibliographic and source-catalog tests passed",
-            "Real Istoreco review-handoff and review-preflight via installed memoria launcher: 4 questions, blocked pending specific approval",
-            "Ruff targeted, planner schema/routing validator and git diff --check passed"
+            "20 Z39.50 tests and 5 subtests passed",
+            "targeted Ruff passed",
+            "TCP 2100 and 3950 reachable",
+            "diagnostic Z39.50 initialized but Search timed out"
         ],
         "documentation_touchpoints": [
             "memoria-bootstrap/docs/current-focus.md",
+            "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
             "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md"
         ],
-        "notes": "T135-T139 delivered hash-bound handoff, four explicit review questions, exact asset request and fail-closed preflight. Real approval missing; no acquisition or historical decision."
+        "notes": "Offset capability passes offline. Four separate bounded SBN attempts in external runs returned zero records; diagnostic attempt failed at Search. No same-run retry, claim or review. T156-T157 not started."
     },
     "next_action": {
-        "mode": "recalculate",
-        "description": "T135-T139 completed; next candidate is independent extent/credits evidence and human title reconciliation, then specific asset approval."
+        "mode": "review",
+        "description": "Await SBN Search response or a historian-supplied independent Istoreco edition record; then plan one new bounded attempt or compare that record."
     },
     "session_notes": [
+        "2026-11-30: T155 blocked/partial dopo quattro run distinti senza record. TCP 2100/3950 raggiungibile; Z39.50 inizializzato, Search in timeout nel diagnostico. Offset e phase reporting passano fixture; T156/T157 non selezionati. Serve risposta SBN o scheda indipendente Istoreco.",
+        "2026-11-30: T155 in_progress/partial. Offset e indici assoluti passano 18 test/5 subtest; due run SBN distinti 10-19 in timeout (15/30s), zero record. Search e Present hanno budget distinti; CLI failed exit 2. Nessun altro accesso o T156/T157 avviato.",
+        "2026-11-30: selezionato T155: Leggere un intervallo indicizzato 10-19 con un search e al massimo dieci record. SBN opac.sbn.it:2100/nopac, CCL ti=\"Dizionario della Resistenza\"; T155 indice 10-19, T156 indici 20-29 e 30-36, un attempt per run; T157 offline. Autorizzazione utente Z39.50 confermata.",
+        "2026-11-30: T154 completed/passed. Confronto offline di 10 schede SBN con packet Istoreco: 0 candidati per titolo nel sottoinsieme, 27 record non letti; 34 test/5 subtest, Ruff e diff passano. Identita/completezza irrisolte, nessun claim/SourceDocument/review.",
+        "2026-11-29: selezionato T154 per confronto offline dei dieci titoli propri SBN con le varianti del packet Istoreco; 27 record non letti, nessuna nuova rete.",
+        "2026-11-29: T153 completed/passed. Dieci schede SUTRS T152 ispezionate offline con campi, righe e hash; 9 test/5 subtest e Ruff passano. Nessuna rete o decisione storica.",
+        "2026-11-29: selezionato T153 per estrarre offline i campi SUTRS dalle dieci schede T152, con provenance e hash; nessuna nuova rete.",
+        "2026-11-29: T152 completed/passed. Una query SBN, 37 risultati, dieci schede lette e hash-bound fuori Git; nessun titolo Istoreco osservato nei dieci, 27 non letti. 7 test/5 subtest e Ruff passano; nessun claim/review.",
+        "2026-11-29: selezionato T152 per leggere fino a dieci record del result set SBN con una query autorizzata e ledger esterno; stato selected, nessun nuovo dispatch.",
+        "2026-11-29: T151 completed/passed. PyZ3950 pinned + PLY nel venv, CCL Python 3.13, launcher bounded con ledger fail-closed. 5 test/5 subtest, Ruff, diff e live SBN: 1 richiesta, 37 risultati, 1 record letto. Report esterno t151-z3950-venv-launcher-20261129; nessun claim, SourceDocument o review; edizione Istoreco irrisolta.",
+        "2026-11-29: selezionato T151 dal gap del probe SBN: PyZ3950 GitHub commit dd9267189d53231d772b43bd2e4b8bb6a10e36bc + PLY 3.11 funzionano con tre regex CCL adattate a Python 3.13; integrare venv e launcher bounded, senza nuove scansioni massicce.",
+        "2026-11-29: T146-T150 follow-up partial/blocked after user authorized web and Z39.50. Web title variant Emilia occidentale returned no results. Z39.50 nopac: full variant 0; short title 37 hits, one SUTRS record read (IT\\ICCU\\VEA\\0204403, Einaudi 2006, XXVI+1060 p, Collotti/Sandri/Sessi) does not identify Istoreco edition; 36 unread. Comparison 9a8f4e19b5cc87a4d2158650d385beb917a29b805f2aa21b1bd7c8db010f1c3e outside Git. No independent Istoreco collation, SourceDocument, claim, review or approval.",
+        "2026-11-29: prima query Z39.50 SBN sul titolo variante completata 0 record. Pianificata seconda e ultima query diagnostica titolo corto Dizionario della Resistenza, max 1 search/1 record, ledger separato; nessun altro retry.",
+        "2026-11-29: T146-T150 ripreso dopo autorizzazione utente web e Z39.50. Piano: OPAC SBN query variante istituzionale Dizionario della Resistenza nell Emilia occidentale, max 1 search web + 1 detail; Z39.50 stessa query, max 1 search + 1 record su 2100/nopac. Nessun download o claim.",
+        "2026-11-29: T146-T150 partial/blocked. OPAC SBN official Z39.50 docs verified, TCP 2100 reachable; no Z39.50 catalog query. One user-authorized SBN web exact-title search (all fields/all words) returned Nessun risultato trovato; observation SHA d733b182628e9b6c4ad7a9201ac6126afc310f43756dc533643bc7643834cb0c, ledger outside Git, detail attempts 0. T148-T150 cannot compare edition collation/credits; Istoreco undetermined, no SourceDocument, claim, review or approval.",
+        "2026-11-29: selezionati T146-T150 secondo review architetturale. Utente autorizza una ricerca OPAC SBN web del titolo esatto Istoreco e apertura di una sola scheda pertinente; nessun download, SourceDocument, claim o approval.",
+        "2026-11-29: T145 completed/passed. Architect confirms source-first gates but warns T135-T144 mostly traceability; advises one edition-specific independent record or stop at undetermined. User-requested Open Library retry in separate t145 run: 1 request, WinError 10054, 0 cache/records; audit a2842949726a83d28770b21100f9c87925512fc1f076c947f8aa6e93261bca4e = transport_failed. No further retry, download, SourceDocument, claim, approval or canonico.",
+        "2026-11-29: selezionato T145 su richiesta esplicita: review dell architetto e un retry Open Library identico ma in run separato, budget 1 request/1 page, nessun download o approval.",
+        "2026-11-29: T140-T144 completed/passed as bounded public API attempt and offline audit. Open Library exact Istoreco title: 1 request, timeout, 0 cache/records; real audit c3fbd690d250ff2c095a38fb401387cf0398c50c3ba5c3028a59d7e59f22b34b = transport_failed, not no_results. Fixture work-level title lead remains unreviewed with no edition extent/credits. 76 tests, Ruff, validator, diff check passed. No retry, download, SourceDocument, claim or approval.",
+        "2026-11-29: selezionati T140-T144. Open Library public search API, query Dizionario della Resistenza nell Emilia nord-occidentale, massimo 1 request/1 page e budget senza retry ulteriore; ledger/report esterni, nessuna pagina Istoreco o download. Match ed estensione restano da verificare.",
         "2026-11-29: T135-T139 completed/passed. Real Istoreco handoff digest 458f772592fbdace6ecca8f3b496042d19a466b7b820f89e97f64c727cad2cf8, packet a49b5391cfa028952c7a069ff3da6e400ac9e6af6010c0a052ab5796895b1642; four review questions, exact asset request, real preflight blocked for missing specific approval/reviewer/acknowledgement. 69 tests, Ruff, schema validator, diff check passed. No network, download, SourceDocument, claim, review decision or canonical write.",
         "2026-11-29: selezionati T135-T139 per handoff Istoreco hash-bound, questioni di review, richiesta asset specifica e preflight fail-closed; nessuna nuova rete o approval implicita.",
         "2026-11-29: T130-T134 completed/passed. Utente autorizza un solo accesso alla pagina Istoreco, osservato tramite cache web (crawl ~3 settimane): pagina dichiara PDF scaricabile ma non estensione/crediti, titolo Emilia occidentale vs PDF nord-occidentale. Snapshot/ledger/packet esterni t130-t134-istoreco-source-evidence-20261129, launcher binding a draft/dossier. Title variant unresolved, completeness undetermined, 0 monografie integrali qualificate. 73 test, Ruff/validator/diff passati; output UTF-8 verificato. Nessun secondo accesso, download, SourceDocument/claim/review/canonico o approval specifica.",

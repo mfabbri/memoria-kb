@@ -38,7 +38,7 @@ Tutte le integrazioni sono progettate, nessuna nuova fonte attivata nel registry
 | Europeana | VERIFIED/doc ricerca paginata [EU-S] | Record aggregati, asset degli istituti | API key, distinzione personale/progetto [EU]; download e diritti per istituto/asset, quote da verificare | Opzionale dopo gestione credenziali |
 | WorldCat | VERIFIED/doc Search API | Identificativi e localizzazioni [WC] | Due abbonamenti istituzionali richiesti; accesso locale non verificato | DEFERRED, escluso dalle dipendenze obbligatorie |
 | Internet Culturale — <https://www.internetculturale.it/> | DEFERRED | API/OAI/SRU/IIIF non attestati qui | Raggiungibilità, paginazione, formati, testo, licenze, auth e limiti da verificare | Assessment nazionale prima del connettore |
-| OPAC SBN — <https://opac.sbn.it/> | DEFERRED | Non confondere SBN cooperazione con API pubblica OPAC | Tutte le capacità operative da verificare | Identificativi bibliografici utili, connettore non promesso |
+| OPAC SBN — <https://opac.sbn.it/> | VERIFIED/doc e runtime Z39.50 su porta 2100 | `nopac`, UNIMARC/MARC21/SUTRS [SBN-Z]; due query Z39.50: 0 record titolo variante completo, 37 titolo corto | Due ricerche web autorizzate dei due titoli Istoreco: nessun risultato per quelle query; letto un solo record Z39.50 Einaudi 2006 non pertinente, 36 non esaminati | Possibile fonte per descrizione d'edizione; connettore non promesso, nessuna collazione Istoreco attestata |
 | Istituto nazionale Ferruccio Parri | VERIFIED/doc portali e raccolte [PAR]; API/paginazione DEFERRED | Aggregatore di progetti distinti | Diritti e protocolli per singolo portale | Non duplicare holdings come fonti indipendenti |
 | Stampa clandestina 1943-1945 | VERIFIED/doc ricerca alfabetica/avanzata [SC]; API DEFERRED | Schede bibliografiche e storiche | Formati, testo scaricabile, licenze e limiti non verificati | Corsia periodici, esclusa dal target monografie |
 | ANPI e raccolte territoriali | DEFERRED, seed senza singolo endpoint | Inventariare per istituto/raccolta | Tutte le capacità da verificare | Nessun connettore generico «ANPI» |
@@ -72,6 +72,7 @@ Servizi esterni indisponibili non bloccano il gate offline dell'incremento.
 - [EU — Accessing the APIs](https://europeana.atlassian.net/wiki/spaces/EF/pages/2462351393/Accessing+the+APIs).
 - [EU-S — Search API documentation](https://europeana.atlassian.net/wiki/spaces/EF/pages/2385739812).
 - [WC — WorldCat Search API, eligibility e fine supporto v1](https://www.oclc.org/developer/api/oclc-apis/worldcat-search-api.en.html).
+- [SBN-Z — Accesso Z39.50 a OPAC SBN](https://opac.sbn.it/accesso-z39.50-a-opac-sbn).
 - [PAR — Fonti e strumenti](https://www.reteparri.it/patrimonio/fonti-e-strumenti/).
 - [SC — Banca dati](https://www.stampaclandestina.it/?page_id=626).
 - [SR — Guida ScopriRete](https://scoprirete.bibliotecheromagna.it/opac/article/guida-online/guida_online).

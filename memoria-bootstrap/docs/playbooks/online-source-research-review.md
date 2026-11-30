@@ -1,6 +1,102 @@
 # Ricerca online e review candidate da CLI
 
+## OPAC SBN Z39.50 dal launcher — T151
+
+T155: `start_index` opzionale (default 0, massimo 100) seleziona l'indice
+assoluto iniziale; `max_records` limita a 1–10 schede. Config, ledger e
+report registrano l'offset; gli indici nei record sono assoluti. Il budget
+`max_requests: 1` conta la sola operazione Search. Con `presentChunk=1` il
+client puo' emettere fino a `max_records` operazioni Present per leggere le
+schede: pianificare anche questo costo. Se il report e' `failed`, il launcher
+restituisce exit code 2; il ledger impedisce retry sullo stesso run. Due
+tentativi distinti sugli indici 10–19 sono terminati per timeout, senza
+record. Non inferire assenza dal timeout e non proseguire automaticamente
+con gli intervalli restanti.
+Le porte 2100 e 3950 sono entrambe raggiungibili via TCP. Il tentativo
+diagnostico `t155d` su 2100 e' arrivato a Z39.50 Search ma ha ricevuto un
+timeout prima del result set (`error_phase: search`); il client registra ora
+fase e tipo della causa. Non ripetere i run falliti. Un nuovo attempt richiede
+un piano separato con fonte, query, indice, limite e timeout.
+
+T154: `memoria bibliography z3950-istoreco-compare --input <manifest.json>`
+riceve `run_dir` del report SBN e `publication_manifest` del packet Istoreco
+(page evidence, ledger, dossier, draft e, se presente, packet salvato).
+Ricalcola i due lati offline, confronta solo i titoli propri dei record letti
+con entrambe le varianti e scrive `z3950-istoreco-comparison.json` nel run.
+Il risultato distingue `records_compared` e `records_unread`; un valore zero
+dei candidati nel sottoinsieme non prova assenza nell'intero catalogo.
+Descrizione fisica e nomi sono riportati come campi attribuiti, senza
+riconciliazione automatica dell'edizione o qualificazione del PDF.
+
+T153: per ispezione senza rete, passare a `memoria bibliography z3950-inspect
+--input <manifest.json>` un JSON `{"run_dir":"<run-esterno>"}`. Il comando
+verifica config, ledger, report e SHA-256 di ogni record, poi salva
+`z3950-inspection.json` nello stesso run. I campi conservano testo e riga
+SUTRS di provenienza. L'output non determina l'identita' dell'edizione e
+non promuove record catalografici a SourceDocument o claim.
+
+T152 estende `max_records` da 1 a 10: ogni scheda letta ha `index`, testo
+SUTRS e SHA-256 in `records`, mentre `record` conserva la prima scheda per
+compatibilita'. Una seconda esecuzione sullo stesso run restituisce il report
+senza rete; un ledger senza report impedisce retry automatici. Pianificare
+prima query, limite e nuovo run esterno. Il run T152 ha letto 10/37 record,
+senza un titolo Istoreco nei primi dieci; i 27 restanti non sono stati letti.
+
+Installazione opzionale nel venv del repo:
+`python memoria-engine/tools/install_z3950_client.py`; verifica offline:
+`python memoria-engine/tools/install_z3950_client.py --check`.
+L'installer fissa PyZ3950 a `dd9267189d53231d772b43bd2e4b8bb6a10e36bc`,
+installa `ply==3.11` e applica tre correzioni regex al lexer CCL per Python
+3.13. Servono Git, pip e accesso al repository GitHub durante l'installazione.
+
+Per un accesso autorizzato, creare un JSON con `authorized: true`,
+`source_id: "opac_sbn"`, `host: "opac.sbn.it"`, `port: 2100`,
+`database: "nopac"`, `record_syntax: "SUTRS"`, `query_type: "CCL"`,
+`query: "ti=\"Dizionario della Resistenza\""`, `max_requests: 1`,
+`max_records: 1`, `timeout_seconds: 15`. Usare
+`memoria bibliography z3950-search --input <config.json> --run-dir <run-esterno>`.
+Il comando scrive config e ledger prima della richiesta, non ripete un tentativo
+interrotto, salva al massimo un record SUTRS e non crea SourceDocument o claim.
+Un result set non equivale a una scheda pertinente; per passare alla review
+servono confronto dei campi dell'edizione e decisione umana.
+
 ## Autorizzazione bibliografica aggiornata — 2026-11-29
+
+T146–T150: utente autorizza una ricerca OPAC SBN web per titolo esatto
+Istoreco e, solo se pertinente, l'apertura di una scheda d'edizione. Il primo
+accesso ha cercato in `Tutti i campi` con `Tutte le parole` e restituito
+`Nessun risultato trovato`; nessuna scheda aperta, secondo accesso non usato.
+`search-observation.json` e `access-ledger.json` fuori Git conservano URL,
+query, data e digest. Non dedurre assenza dell'opera in SBN con altre grafie.
+L'utente ha poi autorizzato accessi web e la prova Z39.50. La variante
+istituzionale del titolo non ha dato risultati web. Z39.50 su
+`opac.sbn.it:2100/nopac` ha risposto a due query pianificate: variante
+completa 0 record; titolo corto 37 record. Ne e' stato letto uno, edizione
+Einaudi 2006 distinta dal target Istoreco. Config, ledger, osservazioni e
+confronto restano nel data root. Gli altri 36 record non sono stati letti;
+nessuna collazione/crediti indipendenti per Istoreco. T148–T150 restano
+bloccati rispetto alla scheda pertinente. Nessun ulteriore retry automatico,
+download, SourceDocument, claim o approval.
+
+T145: su richiesta dell'utente, una sola ripetizione della query Open Library
+T140 in `t145-open-library-retry-20261129/`, con config, ledger, report e
+audit separati; `max_requests=1`, `max_pages=1`. Il transport ha restituito
+`WinError 10054` prima dei metadati. Ledger: una chiamata, zero cache;
+audit: `transport_failed`, non assenza dell'opera. Non ripetere il run.
+La review architetturale raccomanda una sola scheda di edizione indipendente
+con collazione/crediti attribuiti, poi decisione umana; il resolver di
+edizione attuale non fornisce da solo quei campi.
+
+T140–T144: campagna Open Library autorizzata dall'eccezione API pubbliche in
+`AGENTS.md`, una sola query sul titolo Istoreco, una pagina e una richiesta.
+`campaign-run` ha registrato timeout senza cache o record; non ritentare il
+medesimo run per inferire assenza. `independent-catalog-audit --input
+<independent-catalog-manifest.json>` ricalcola il packet Istoreco e verifica
+config, URL nel ledger, report e outcome. L'output reale e'
+`transport_failed`, `independent_extent_status=missing`. Anche un match di
+titolo a livello opera su fixture non attesta edizione, pagine o crediti.
+Il run esterno conserva config, ledger, report, manifest e audit; nessuna
+decisione di review o approval e' implicita.
 
 T130–T134: l'utente ha autorizzato un solo accesso in lettura alla pagina
 Istoreco gia' presente nel draft T104 per titolo, crediti ed estensione.

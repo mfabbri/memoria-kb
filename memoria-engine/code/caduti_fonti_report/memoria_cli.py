@@ -29,6 +29,10 @@ from caduti_fonti_report.document_analysis.bibliographic_institutional_evidence 
     institutional_evidence, publication_source_packet,
 )
 from caduti_fonti_report.document_analysis.bibliographic_review_handoff import review_handoff, review_preflight
+from caduti_fonti_report.document_analysis.bibliographic_independent_catalog import independent_catalog_audit
+from caduti_fonti_report.document_analysis.bibliographic_z3950 import run_z3950_search
+from caduti_fonti_report.document_analysis.bibliographic_z3950_inspect import inspect_z3950_records
+from caduti_fonti_report.document_analysis.bibliographic_z3950_compare import compare_z3950_istoreco
 from caduti_fonti_report.document_analysis.bibliographic_edition_resolution import assess_edition_asset, resolve_editions
 from caduti_fonti_report.document_analysis.bibliographic_campaign import check_asset_url, run_campaign
 from caduti_fonti_report.document_analysis.bibliographic_discovery import (
@@ -3820,6 +3824,28 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
             result = review_handoff(payload)
         elif args.bibliography_command == "review-preflight":
             result = review_preflight(payload)
+        elif args.bibliography_command == "independent-catalog-audit":
+            result = independent_catalog_audit(payload)
+        elif args.bibliography_command == "z3950-search":
+            report = run_z3950_search(payload, args.run_dir)
+            result = {"report": str(args.run_dir / "z3950-report.json"), "status": report["status"],
+                      "requests": report["requests"], "record_count": report["record_count"],
+                      "records_read": report["records_read"], "claim_eligible": report["claim_eligible"]}
+        elif args.bibliography_command == "z3950-inspect":
+            packet = inspect_z3950_records(payload)
+            result = {"inspection": str(Path(payload["run_dir"]) / "z3950-inspection.json"),
+                      "record_count": packet["record_count"],
+                      "records_inspected": packet["records_inspected"],
+                      "claim_eligible": packet["claim_eligible"]}
+        elif args.bibliography_command == "z3950-istoreco-compare":
+            packet = compare_z3950_istoreco(payload)
+            result = {"comparison": str(Path(payload["run_dir"]) / "z3950-istoreco-comparison.json"),
+                      "record_count": packet["record_count"],
+                      "records_compared": packet["records_compared"],
+                      "records_unread": packet["records_unread"],
+                      "title_candidate_count": packet["title_candidate_count"],
+                      "comparison_status": packet["comparison_status"],
+                      "claim_eligible": packet["claim_eligible"]}
         elif args.bibliography_command == "pdf-coverage":
             result = pdf_coverage(payload)
         elif args.bibliography_command == "route":
@@ -3895,6 +3921,8 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
         print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.bibliography_command == "z3950-search" and result["status"] == "failed":
+        return 2
     return 0
 
 
@@ -3907,7 +3935,7 @@ def build_parser() -> argparse.ArgumentParser:
     bibliography_preview = bibliography_subparsers.add_parser("preview", help="Normalizza record bibliografici JSON senza rete o DB.")
     bibliography_preview.add_argument("--input", required=True, type=Path, help="Fixture JSON di record bibliografici.")
     bibliography_preview.set_defaults(handler=_command_bibliography_preview)
-    for name in ("adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
+    for name in ("adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search", "z3950-inspect", "z3950-istoreco-compare", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "independent-catalog-audit", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
         help_text = {
             "acquire-text": "Acquisisce un TXT locale approvato nel catalogo probatorio.",
             "acquire-pdf": "Acquisisce un PDF locale approvato con livello testuale.",
@@ -3920,6 +3948,8 @@ def build_parser() -> argparse.ArgumentParser:
             "publication-source-packet": "Confronta pagina Istoreco, PDF e dossier senza promozione probatoria.",
             "review-handoff": "Prepara questioni e richiesta di approval per un asset bibliografico preciso.",
             "review-preflight": "Verifica offline un'approval compilata senza acquisire l'asset.",
+            "independent-catalog-audit": "Verifica ledger e candidati di una ricerca catalografica pubblica per il packet Istoreco.",
+            "z3950-search": "Esegue una query OPAC SBN Z39.50 e legge al massimo dieci record indicizzati.",
             "pdf-coverage": "Misura la copertura testuale di un PDF locale senza OCR.",
             "retrieve-text": "Recupera la prima occorrenza da un documento acquisito.",
             "retrieve-matches": "Recupera occorrenze multiple da un documento acquisito.",
@@ -3929,6 +3959,8 @@ def build_parser() -> argparse.ArgumentParser:
             "edition-campaign-run": "Risolve un campione T100 con budget e ledger, senza acquisire asset.",
             "cross-catalog-run": "Consulta Google Books per edizioni T100 selezionate con ledger e budget.",
             "archive-campaign-run": "Cerca item Internet Archive e file lead senza scaricare opere.",
+            "z3950-inspect": "Estrae offline campi editoriali dai record SUTRS Z39.50.",
+            "z3950-istoreco-compare": "Confronta offline i titoli SBN ispezionati con il packet Istoreco.",
         }.get(name, "Operazione bibliografica offline su fixture JSON.")
         command = bibliography_subparsers.add_parser(name, help=help_text)
         command.add_argument("--input", required=True, type=Path)
@@ -3953,7 +3985,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "publication-dossier":
             command.add_argument("--index-pages", nargs="+", type=int, default=[3, 4, 5, 6])
             command.add_argument("--credits-page", type=int, default=2)
-        if name in ("campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run"):
+        if name in ("campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search"):
             command.add_argument("--run-dir", required=True, type=Path)
         if name in ("availability", "catalog-query"):
             command.add_argument("--catalog", type=Path, help="Nuovo snapshot JSON separato dal DB probatorio.")
