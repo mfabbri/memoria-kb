@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import unittest
@@ -65,6 +66,26 @@ class ReviewHandoffTests(unittest.TestCase):
         packet_path.write_text(json.dumps(packet), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "differs"):
             review_handoff(self.manifest)
+
+    def test_supplied_independent_record_is_attributed_in_handoff(self):
+        record = self.fixture.root / "edition-record.txt"
+        record.write_text("Titolo:\n\tDizionario della Resistenza\nDescrizione fisica:\n\t82 p.\n",
+                          encoding="utf-8")
+        supplied = {"source_id": "catalog:fixture", "source_record_id": "record:fixture",
+                    "source_url": "https://example.invalid/record", "record_path": str(record),
+                    "expected_sha256": hashlib.sha256(record.read_bytes()).hexdigest()}
+        manifest_path = self.fixture.root / "supplied-record-manifest.json"
+        manifest_path.write_text(json.dumps({**self.manifest, "independent_record_manifest": supplied}),
+                                 encoding="utf-8")
+        result = subprocess.run([str(LAUNCHER), "bibliography", "review-handoff", "--input", str(manifest_path)],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        handoff = json.loads(result.stdout)
+        self.assertEqual(handoff["supplied_independent_record"]["fields"]["physical_description"][0]["value"], "82 p.")
+        self.assertEqual(handoff["publication_scope_status"], "undetermined")
+        record.write_text("changed", encoding="utf-8")
+        self.assertEqual(subprocess.run([str(LAUNCHER), "bibliography", "review-handoff", "--input",
+                                         str(manifest_path)], capture_output=True, text=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":

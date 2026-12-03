@@ -108,6 +108,30 @@ class Z3950Tests(unittest.TestCase):
         self.assertEqual(len({row["sha256"] for row in report["records"]}), 3)
         self.assertEqual(json.loads((self.root / "z3950-ledger.json").read_text())["max_records"], 3)
 
+    def test_coverage_across_distinct_runs_keeps_index_conflicts_visible(self):
+        first = self.root / "first"
+        second = self.root / "second"
+        request = {**config(), "max_records": 2}
+        records = ["Titolo:\n\tFirst\nCodice identificativo:\n\tA",
+                   "Titolo:\n\tSecond\nCodice identificativo:\n\tB"]
+        run_z3950_search(request, first, fetch=lambda _: {"record_count": 4, "records": records})
+        run_z3950_search({**request, "start_index": 2}, second,
+                         fetch=lambda _: {"record_count": 4, "records": ["Titolo:\n\tThird", "Titolo:\n\tFourth"]})
+        manifest_path = self.root / "coverage.json"
+        manifest_path.write_text(json.dumps({"run_dirs": [str(first), str(second)]}), encoding="utf-8")
+        completed = subprocess.run([str(LAUNCHER), "bibliography", "z3950-coverage", "--input",
+                                    str(manifest_path)], capture_output=True, text=True, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        audit = json.loads(completed.stdout)
+        self.assertEqual(audit["coverage_status"], "all_indices_observed_across_runs")
+        self.assertEqual(audit["indices_unread"], [])
+        report_path = second / "z3950-report.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["records"][0]["text"] = "tampered"
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+        self.assertEqual(subprocess.run([str(LAUNCHER), "bibliography", "z3950-coverage", "--input",
+                                         str(manifest_path)], capture_output=True, text=True, check=False).returncode, 2)
+
     def test_rejects_oversized_batch_before_dispatch(self):
         with self.assertRaisesRegex(ValueError, "Invalid bounded"):
             run_z3950_search({**config(), "max_records": 11}, self.root)
@@ -230,6 +254,18 @@ class Z3950ComparisonTests(unittest.TestCase):
                                  str(input_path)], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["records_unread"], 2)
+        handoff_input = {**self.fixture.manifest, "z3950_comparison_manifest": self.manifest}
+        handoff_path = self.fixture.root / "handoff-input.json"
+        handoff_path.write_text(json.dumps(handoff_input), encoding="utf-8")
+        handoff_result = subprocess.run([str(LAUNCHER), "bibliography", "review-handoff", "--input",
+                                         str(handoff_path)], capture_output=True, text=True, check=False)
+        self.assertEqual(handoff_result.returncode, 0, handoff_result.stderr)
+        handoff = json.loads(handoff_result.stdout)
+        evidence = handoff["independent_edition_records"]
+        self.assertEqual(evidence["records_unread"], 2)
+        self.assertEqual(evidence["records"][0]["physical_description"]["value"], "82 p.")
+        self.assertEqual(evidence["records"][0]["source_record_id"], comparison["records"][0]["source_record_id"])
+        self.assertEqual(handoff["publication_scope_status"], "undetermined")
 
     def test_no_candidate_is_limited_to_inspected_subset(self):
         run_z3950_search(config(), self.run_dir,
@@ -238,6 +274,24 @@ class Z3950ComparisonTests(unittest.TestCase):
         self.assertEqual(comparison["comparison_status"], "no_title_candidate_in_inspected_subset")
         self.assertEqual(comparison["records_unread"], 36)
         self.assertEqual(comparison["publication_scope_status"], "undetermined")
+
+    def test_compare_two_verified_runs_via_launcher(self):
+        first = self.fixture.root / "sbn-first"
+        second = self.fixture.root / "sbn-second"
+        run_z3950_search(config(), first, fetch=lambda _: {"record_count": 2, "records": ["Titolo:\n\tOther book"]})
+        run_z3950_search({**config(), "start_index": 1}, second, fetch=lambda _: {
+            "record_count": 2, "records": ["Titolo:\n\tDizionario della Resistenza nell Emilia nord occidentale"]})
+        manifest = {"run_dirs": [str(first), str(second)], "publication_manifest": self.fixture.manifest}
+        path = self.fixture.root / "runs-compare.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        result = subprocess.run([str(LAUNCHER), "bibliography", "z3950-runs-compare", "--input", str(path)],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        packet = json.loads(result.stdout)
+        self.assertEqual(packet["records_compared"], 2)
+        self.assertEqual(packet["title_candidate_count"], 1)
+        self.assertEqual(packet["coverage_status"], "all_indices_observed_across_runs")
+        self.assertEqual(packet["edition_identity_status"], "unresolved")
 
     def test_tampered_publication_packet_fails_closed(self):
         run_z3950_search(config(), self.run_dir,

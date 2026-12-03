@@ -1,58 +1,74 @@
 {
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
-    "status": "blocked",
-    "selected_at": "2026-11-30T19:35:07.784515+00:00",
-    "updated_at": "2026-11-30T19:47:14.168492+00:00",
+    "status": "in_progress",
+    "selected_at": "2026-12-03T20:24:52.962018+00:00",
+    "updated_at": "2026-12-03T20:30:38.527343+00:00",
     "roadmap_basis": [
         {
-            "path": "memoria-bootstrap/docs/current-focus.md",
-            "section": "T154",
-            "reason": "Leggere un intervallo indicizzato 10-19 con un search e al massimo dieci record."
+            "path": "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
+            "section": "T145",
+            "reason": "Milestone richiesta dall utente dopo review architetto: dossier bibliografico fino a decisione umana riutilizzabile."
         }
     ],
     "increment": {
-        "id": "t155-z3950-offset-20261130",
-        "title": "Offset bounded per schede SBN",
-        "objective": "Leggere un intervallo indicizzato 10-19 con un search e al massimo dieci record.",
+        "id": "istoreco-content-review-20261203",
+        "title": "Retrieval e review contenuti Istoreco",
+        "objective": "Recuperare passaggi identificabili dal PDF registrato e raccogliere conferma umana prima di ogni decisione.",
         "scope": [
-            "start_index nel config, report e ledger",
-            "fixture di offset e no retry",
-            "run live SBN indice 10-19"
+            "Retrieval CLI limitato ai termini Andreoli e Purocielo, massimo dieci occorrenze ciascuno, sul solo documento registrato",
+            "Lettura bounded delle pagine pertinenti e citation-packet verificato ove esistano passaggi pertinenti",
+            "Review con utente, senza decisioni storiche automatiche"
         ],
         "out_of_scope": [
-            "claim, SourceDocument, canonico o review umana automatici",
-            "ricerche oltre query e budget dichiarati"
+            "nuove ricerche live e acquisizioni",
+            "accettare claim o modificare profili prima della conferma umana",
+            "comporre manualmente claim come sostituto del percorso CLI"
         ],
         "candidate_files": [
-            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_z3950.py",
-            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_z3950_inspect.py",
-            "memoria-engine/tests/test_bibliographic_z3950.py",
-            "memoria-bootstrap/docs/current-focus.md",
-            "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
+            "memoria-bootstrap/planning/current-work.json",
+            "memoria-bootstrap/docs/current-focus.md"
         ],
-        "stop_condition": "Launcher legge 10-19 con hash/ledger, test e prova live passano."
+        "stop_condition": "Passaggi e provenance presentati all utente, con decisione in attesa di conferma; se mancano passi pertinenti, riportare esito e chiedere bersaglio storico."
     },
     "verification": {
         "result": "partial",
         "tests": [
-            "20 Z39.50 tests and 5 subtests passed",
-            "targeted Ruff passed",
-            "TCP 2100 and 3950 reachable",
-            "diagnostic Z39.50 initialized but Search timed out"
+            "retrieve-matches CLI Andreoli: one whole-word hit, not truncated, Gerolamo named in passage",
+            "retrieve-matches CLI Purocielo: zero whole-word hits, not truncated",
+            "read-pdf-pages CLI page 13 and citation-packet CLI passed with source/index/catalog validation",
+            "Citation packet digest verified, exact offsets 44719-44937, page 13"
         ],
         "documentation_touchpoints": [
-            "memoria-bootstrap/docs/current-focus.md",
             "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
-            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md"
+            "memoria-bootstrap/docs/current-focus.md"
         ],
-        "notes": "Offset capability passes offline. Four separate bounded SBN attempts in external runs returned zero records; diagnostic attempt failed at Search. No same-run retry, claim or review. T156-T157 not started."
+        "notes": "Initial target selected from existing Andreoli/Purocielo lacuna. Passage names Gerolamo Andreoli in medical assistance context, attribution Daniela Morsia. It does not provide a verified link to Dino Andreoli. Packet remains unreviewed and claim_eligible=false. No claim or decision generated. Await user selection of historical target or topic before a pertinent claim review. Artifacts in external risultati/runs/istoreco-content-review-20261203."
     },
     "next_action": {
         "mode": "review",
-        "description": "Await SBN Search response or a historian-supplied independent Istoreco edition record; then plan one new bounded attempt or compare that record."
+        "description": "Mostrare citazione a pagina PDF 13 (stampata 7) e chiedere bersaglio della review: proseguire lacuna Dino Andreoli oppure altra persona/voce. Prima di ogni decisione servono pertinenza documentale, claim esplicito e conferma umana."
     },
     "session_notes": [
+        "2026-12-03: Rilettura sessione richiesta dall utente. Salvati in focus/playbook percorso CLI reale fino ad apply e retrieval, separazione fra autorizzazione asset e review contenuti, esito Andreoli/Purocielo con citazione verificata e bersaglio ancora da scegliere. Segnalata dipendenza pregressa del dossier da input .tmp-tests, corretta descrizione storica del PDF non ancora registrato. Stato review in_progress/partial conservato, nessuna nuova decisione o selezione.",
+        "2026-12-03: Registrazione reale Istoreco completata su richiesta esplicita con acquire-pdf --decision-receipt --apply. SourceDocument bibliography:istoreco_cne:089fef101b4c282b1290, unreviewed e claim_eligible=false. Originale, indice e receipt esterni, 82 pagine con testo; retrieval CLI e sei hash verificati. Catalogo da 13 a 14 documenti, zero claim. Consumer receipt ora supporta apply esplicito, 16 test mirati verdi. Artifact nel run esterno istoreco-bibliographic-human-review-20261203. Qualificazione editoriale e review contenuti aperte.",
+        "2026-12-03: Review bibliografica reale Istoreco completata dal launcher dopo conferma esplicita utente. Decision receipt authorize con scadenza 2026-12-13T23:59:00+01:00, lacune riconosciute e revisore dichiarato. Preflight ready_for_preview e acquire-pdf preview applicato=false, 82 pagine con testo, binding e digest verificati. Artifact nel run esterno risultati/runs/istoreco-bibliographic-human-review-20261203. Qualificazione editoriale irrisolta, nessun claim accettato.",
+        "2026-12-03: T166 completed/passed. Ricevuta T165 riusata da review-preflight e acquire-pdf --decision-receipt senza JSON manuale. Rinvio consultabile con nota; scadenza, digest, dossier e asset ricontrollati. Preview riusa acquire_pdf esistente, DB temporaneo byte-identico, directory acquisizione assente; --apply con receipt bloccato. 36 test mirati verdi e Ruff sul codice mirato; CLI I001/UP035 preesistenti. Guida/focus aggiornati. Due incrementi funzionali conclusi su fixture, nessuna decisione reale simulata.",
+        "2026-12-03: T165 completed/passed. Wizard bibliografico dal launcher su fixture: rinvio motivato, autorizzazione esatta con scadenza, annullamento senza receipt, dossier cambiato bloccato; ricevuta atomica con hash e revisore dichiarato. Nessuna review reale.",
+        "2026-12-03: T164 completed/passed. T162/T163 BnF SRU: una HTTP ciascuno, max 10 schede, timeout 20s, zero retry, entrambe le query con zero risultati. Nuovi comandi launcher bnf-search/bnf-audit, registry modulare e fixture offline; 28 test mirati verdi. Ruff nuovo codice verde, CLI I001/UP035 preesistenti in HEAD. Audit ricalcola XML e packet Istoreco, 20 hash verificati nel run esterno risultati/runs/t164-bnf-istoreco-20261203. Identita/crediti/estensione irrisolti. Tre incrementi conclusi, nessuna review/claim.",
+        "2026-12-03: T163 BnF executed with one request, status=completed, record_count=0. Query bib.title all \"Dizionario Resistenza\" and bib.anywhere all \"Istoreco\". Zero retry; ledger/XML/report esterni in risultati/runs/t163-bnf-istoreco-20261203. Verifica completa prevista in T164.",
+        "2026-12-03: T162 BnF executed with one request, status=completed, record_count=0. Query bib.title all \"Dizionario Resistenza Emilia\". Zero retry; ledger/XML/report esterni in risultati/runs/t162-bnf-istoreco-20261203. Verifica completa prevista in T164.",
+        "2026-12-03: T161 completed/passed. T159/T160 Open Library: una richiesta ciascuno, entrambe le varianti Istoreco restituiscono /works/OL16795802W, titolo diverso (il cielo è sempre più blu saggistica). Audit T159 e handoff con SBN T158 dal launcher exit 0. Ledger/cache/report e digest verificati; 19 hash e verifica persistiti nel run esterno risultati/runs/t161-istoreco-independent-review-20261203. Identita/crediti/estensione irrisolti. Tre incrementi conclusi, nessuna review/claim.",
+        "2026-12-03: t160-istoreco-openlibrary-page-20261203 executed. Query Dizionario della Resistenza nell’Emilia occidentale; status=completed; requests=1; records=1. Ledger/cache/report nel data root esterno. Esiti unreviewed.",
+        "2026-12-03: t159-istoreco-openlibrary-pdf-20261203 executed. Query Dizionario della Resistenza nell'Emilia nord-occidentale; status=completed; requests=1; records=1. Ledger/cache/report nel data root esterno. Esiti unreviewed.",
+        "2026-12-03: T158 completed/passed. Ricerca SBN mirata ti=\"Dizionario Resistenza Emilia\": una Search, zero risultati, zero retry, nessuna Present. Budget max 10 schede e timeout 30s. Ispezione e confronto Istoreco offline exit 0, binding e sette hash verificati. Ledger/report/piano nel run esterno risultati/runs/t158-istoreco-targeted-sbn-20261203. Esito limitato alla query, identita/crediti/estensione irrisolti. Nessuna review/claim.",
+        "2026-12-03: T157 completed/passed. Inventario e confronto offline di T152/T155e/T156a/T156b: 37 righe, indici 0-36 osservati, zero candidati per titolo Istoreco. Duplicato IT\\ICCU\\BVE\\0470062 agli indici 9/10; same_result_set_verified=false, completezza irrisolta. Report nel run esterno risultati/runs/t157-sbn-istoreco-compare-20261203. Errore output cp1252 recuperato offline con UTF-8. Nessuna review/claim. Tre incrementi richiesti conclusi.",
+        "2026-12-03: T156b completed/passed. Una Search, 37 risultati, sette schede indici 30-36; z3950-inspect exit 0, hash/ledger/indici verificati. Zero retry. Run esterno risultati/runs/t156b-z3950-30-36-20261203.",
+        "2026-12-03: T156a completed/passed. Una Search, 37 risultati, dieci schede indici 20-29; z3950-inspect exit 0, hash/ledger/indici verificati. Zero retry. Run esterno risultati/runs/t156a-z3950-20-29-20261203.",
+        "2026-12-03: T155e eseguito una sola volta con autorizzazione esplicita senza conferma esterna. Search completed, 37 risultati, 10 record indici 10-19, zero retry. z3950-inspect exit 0 verifica config/ledger/indici/hash. Run esterno risultati/runs/t155e-z3950-offset-20261130. T155 completed/passed; nessuna review o claim.",
+        "2026-11-30: quattro incrementi bibliografici offline dal launcher: z3950-coverage su run distinti, z3950-runs-compare con packet Istoreco, independent-edition-record nel review-handoff e route con corpus_manifest_path hash-bound. 32 test mirati verdi; nessuna rete o review. T155e resta condizionato al ripristino Search e non inviato.",
+        "2026-11-30: Tre integrazioni bibliografiche offline consegnate dal launcher: route usa corpus esplicito con passaggi multipli e limite; claims-preview/wizard mostrano citation-packet selezionato e riverificato; review-handoff include record SBN attribuiti dal confronto ricalcolato. 34 test mirati verdi. T155e non inviato: nessuna conferma di ripristino Z39.50 Search. Nessuna review/claim/canonico.",
+        "2026-11-30: T155e pianificato su richiesta utente, con esecuzione condizionata al ripristino di Z39.50 Search. Avviso ICCU di disservizio del 4 novembre (https://www.iccu.sbn.it/it/?v=pc), nessuna conferma di ripristino per Search. Tentativo non inviato, budget intatto, T155 blocked/partial.",
         "2026-11-30: T155 blocked/partial dopo quattro run distinti senza record. TCP 2100/3950 raggiungibile; Z39.50 inizializzato, Search in timeout nel diagnostico. Offset e phase reporting passano fixture; T156/T157 non selezionati. Serve risposta SBN o scheda indipendente Istoreco.",
         "2026-11-30: T155 in_progress/partial. Offset e indici assoluti passano 18 test/5 subtest; due run SBN distinti 10-19 in timeout (15/30s), zero record. Search e Present hanno budget distinti; CLI failed exit 2. Nessun altro accesso o T156/T157 avviato.",
         "2026-11-30: selezionato T155: Leggere un intervallo indicizzato 10-19 con un search e al massimo dieci record. SBN opac.sbn.it:2100/nopac, CCL ti=\"Dizionario della Resistenza\"; T155 indice 10-19, T156 indici 20-29 e 30-36, un attempt per run; T157 offline. Autorizzazione utente Z39.50 confermata.",

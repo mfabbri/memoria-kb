@@ -20,6 +20,17 @@
 - noi_partigiani
 - local_docx
 sources:
+- id: bnf_catalogue
+  name: Bibliotheque nationale de France Catalogue general SRU
+  kind: bibliographic_api
+  query_mode: manual_only
+  search_profile_path: source_profiles/bnf_catalogue.yaml
+  bibliographic_capabilities:
+    search: true
+    endpoint: https://catalogue.bnf.fr/api/SRU
+    max_requests_per_second: 1
+    claim_eligible: false
+    metadata_only: true
 - id: istoreco_cne
   name: Istoreco - Dizionario della Resistenza nell'Emilia nord-occidentale
   kind: digital_monograph

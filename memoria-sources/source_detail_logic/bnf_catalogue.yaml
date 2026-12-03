@@ -1,0 +1,8 @@
+detail_logic:
+  source_id: bnf_catalogue
+  engine: bibliographic_api
+  detail_level: detail_document_only
+  rules: []
+  review_notes:
+  - SRU metadata retains record identifiers and attributed UNIMARC fields.
+  - No work acquisition or SourceDocument registration is performed.

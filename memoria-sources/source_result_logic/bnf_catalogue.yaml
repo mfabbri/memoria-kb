@@ -1,0 +1,10 @@
+result_logic:
+  source_id: bnf_catalogue
+  engine: bibliographic_api
+  candidate_limit: 10
+  too_broad_threshold: 10
+  signals:
+    metadata_only: true
+  rules: []
+  review_notes:
+  - Catalog metadata remains unreviewed and claim-ineligible.

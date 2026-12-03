@@ -1,4 +1,217 @@
-# Focus operativo Me.Mo.Ri.A — 2026-11-28
+# Focus operativo Me.Mo.Ri.A — 2026-12-03
+
+## Retrieval Istoreco e review ancora aperta — 2026-12-03
+
+Dopo la registrazione, il launcher ha eseguito retrieve-matches sui termini
+Andreoli e Purocielo, con limite dieci e whole-word, nel solo PDF registrato.
+Andreoli produce una occorrenza che nomina Gerolamo Andreoli; Purocielo zero.
+La lettura della pagina PDF 13 (stampata 7) e citation-packet verificano
+il passaggio agli offset 44719–44937, con attribuzione testuale a Daniela Morsia.
+La scelta iniziale del bersaglio Dino Andreoli deriva dall'agente e dalla
+lacuna pregressa. Il collegamento resta privo di riscontro. La review è
+in_progress/partial, in attesa della scelta del bersaglio da parte dell'utente.
+Nessuna decisione sui contenuti accettata. Artifact nel run esterno
+`risultati/runs/istoreco-content-review-20261203/`.
+
+La review architetturale ha indirizzato lo sviluppo verso il percorso
+funzionale dossier → decisione umana → preflight → acquisizione, ora verificato
+anche sul caso reale. Ulteriori ricerche catalografiche vanno motivate dalla
+lacuna storica; nuovi sviluppi richiedono un gap osservabile del launcher.
+La qualificazione editoriale resta aperta. Il dossier di autorizzazione
+conserva inoltre riferimenti pregressi a input in `.tmp-tests/`, da consolidare
+in storage persistente; originale registrato, indice e ricevuta sono esterni.
+Procedura e limiti nel playbook online-source-research-review.
+
+## PDF Istoreco registrato come documento non revisionato — 2026-12-03
+
+Su richiesta esplicita, acquire-pdf --decision-receipt --apply ha riusato
+l autorizzazione salvata e registrato il documento
+`bibliography:istoreco_cne:089fef101b4c282b1290` nel catalogo reale.
+Stato unreviewed, claim_eligible=false, 82 pagine con testo, indexed=true.
+Il consumer receipt supporta ora apply esplicito dopo gli stessi controlli
+di preflight; il backend di acquisizione e quello esistente. Preview resta
+default. 16 test mirati passati, incluso retry su fixture already_registered.
+
+Originale, text-index.json e acquisition-receipt.json sono nel data root
+esterno `risultati/runs/istoreco-bibliographic-human-review-20261203/acquisition/`.
+Il run padre conserva report apply, retrieval-check e manifest di sei hash.
+Verificati riga SQLite, approval_id legato al digest della decisione e SHA-256
+del PDF. Il retrieval del launcher passa la verifica originale/indice/receipt/
+catalogo. Documenti da 13 a 14, zero claim nel catalogo.
+Identita editoriale, crediti, estensione e link corrente restano irrisolti.
+Prossimo candidato non selezionato: retrieval mirato e review umana dei
+contenuti identificabili, con i gate del dominio.
+
+## Review bibliografica reale Istoreco — 2026-12-03
+
+Il launcher review-wizard ha salvato una decisione umana authorize dopo
+CONFERMO esplicito, con revisore dichiarato, presa d atto delle lacune
+su titolo/crediti/estensione/link corrente e scadenza 13 dicembre 2026
+alle 23:59 Europe/Rome. Ricevuta nel data root esterno
+`risultati/runs/istoreco-bibliographic-human-review-20261203/decision.json`.
+Lo stesso run conserva preflight.json e acquisition-preview.json prodotti
+con review-preflight e acquire-pdf --decision-receipt. Entrambi exit 0,
+preflight ready_for_preview, preview applied=false, 82 pagine con testo.
+Verificati digest della ricevuta e binding al PDF. La directory di
+acquisizione e assente; l ID documento della preview e prospettico.
+La registrazione resta allo stadio preview. Qualificazione editoriale,
+identita/crediti/estensione e review dei contenuti restano aperte.
+
+## T165–T166 decisione bibliografica guidata — 2026-12-03
+
+Su richiesta utente dopo review architetto, il launcher completa il percorso
+dal dossier alla decisione umana riutilizzabile. `bibliography review-wizard`
+mostra asset, fonte, diritti, hash e lacune. Il revisore puo rinviare con una
+motivazione oppure autorizzare il preciso asset con presa d atto delle lacune
+e scadenza. La conferma esplicita ricalcola il dossier e pubblica una nuova
+ricevuta atomica con manifest, handoff digest, nota e revisore dichiarato.
+Annullamento ed EOF terminano senza receipt. Output preesistenti e collisioni
+in concorrenza sono rifiutati.
+
+`review-preflight --decision-receipt <file>` espone rinvio e nota oppure
+verifica l autorizzazione. `acquire-pdf --decision-receipt <file> --database
+<catalogo> --run-dir <dir>` usa la ricevuta direttamente per la preview.
+Il consumer ricontrolla digest, dossier e scadenza e riusa acquire_pdf
+esistente. I percorsi approval JSON pregressi restano supportati.
+Il percorso receipt consente preview; apply conserva il proprio workflow.
+Qualificazione editoriale e contenuti restano soggetti ai rispettivi gate.
+
+36 test mirati passati, incluse sessioni stdin del launcher per entrambe
+le decisioni e preview su database temporaneo byte-identico dopo il comando,
+con directory di acquisizione assente. Coperti annullamento, EOF, scadenza,
+manomissioni, dossier cambiato e collisioni di pubblicazione. Ruff verde sul
+codice mirato, I001/UP035 della CLI presenti nella baseline HEAD.
+Fixture sintetiche, nessuna nuova ricerca live o decisione storica reale.
+Il revisore e dichiarato e non autenticato; gli hash verificano integrita e
+binding, senza firma digitale. Guida nel playbook online-source-research-review.
+Prossimo candidato storico non avviato: percorso reale con lo storico sul
+dossier Istoreco. Identita, crediti ed estensione restano irrisolti.
+
+## T162–T164 Catalogue general BnF — 2026-12-03
+
+Su richiesta dei prossimi tre incrementi, selezionato il catalogo nazionale
+BnF come ulteriore fonte bibliotecaria. T162 usa la query SRU
+`bib.title all "Dizionario Resistenza Emilia"`, T163 usa
+`bib.title all "Dizionario Resistenza" and bib.anywhere all "Istoreco"`.
+Una richiesta per run, massimo dieci schede, timeout 20s, zero retry.
+Entrambe completate con zero risultati. Gli esiti riguardano le query.
+
+Il launcher dispone ora di `bibliography bnf-search` e `bnf-audit`, fonte
+`bnf_catalogue` nel registry con profilo/strategia/result/detail distinti.
+Ledger esclusivo prima dell invio, XML bounded e hash-bound, errori SRU
+separati da zero risultati, recupero report offline e stop sui run interrotti.
+T164 verifica config, ledger, URL, XML, report e packet Istoreco ricalcolato.
+28 test mirati BnF/SBN passati, inclusi percorsi positivi sintetici dal
+launcher. Ruff verde sul nuovo codice; I001/UP035 della CLI presenti anche
+nella baseline HEAD. Verificati 20 hash e digest degli audit.
+Run nel data root esterno `risultati/runs/t162-bnf-istoreco-20261203/`,
+`t163-bnf-istoreco-20261203/` e `t164-bnf-istoreco-20261203/`.
+Identita dell edizione, estensione e crediti restano irrisolti.
+Nessuna review, claim o acquisizione di opere. Prossimo candidato non
+selezionato: catalogo territoriale emiliano con interfaccia documentata,
+oppure scheda editoriale indipendente fornita dallo storico.
+
+## T159–T161 ricerca indipendente e audit — 2026-12-03
+
+T159 ricerca Open Library col titolo PDF esatto
+`Dizionario della Resistenza nell'Emilia nord-occidentale`, nuovo attempt
+dopo il timeout storico T140. T160 usa la variante istituzionale
+`Dizionario della Resistenza nell’Emilia occidentale`. Una richiesta per
+run, una pagina, massimo 25 record, timeout 20s. Entrambi completati con
+un solo record, `/works/OL16795802W`, dal titolo
+`il cielo è sempre più blu saggistica`, diverso dai titoli target.
+
+T161 esegue independent-catalog-audit su T159 e review-handoff col
+confronto SBN T158. I due comandi terminano con exit 0. L audit conserva
+`different_title` e `work_level_unreconciled`. Verificati config, query,
+limite, ledger SQLite, cache, report e digest. Handoff e audit sono artifact
+distinti. Conservati 19 SHA-256 e ledger-verification.json. Run esterni
+`risultati/runs/t159-istoreco-openlibrary-pdf-20261203/`,
+`risultati/runs/t160-istoreco-openlibrary-page-20261203/` e
+`risultati/runs/t161-istoreco-independent-review-20261203/`.
+Identita dell edizione irrisolta, crediti ed estensione indipendenti mancanti.
+Nessuna review storica o claim. Prossimo candidato non selezionato:
+ricerca in un ulteriore catalogo bibliotecario con piano specifico o scheda
+editoriale indipendente fornita dallo storico.
+
+## Ricerca catalografica mirata T158 — 2026-12-03
+
+Su autorizzazione utente, query SBN CCL `ti="Dizionario Resistenza Emilia"`
+sui termini comuni delle varianti Istoreco, opac.sbn.it:2100/nopac.
+Budget una Search, massimo dieci Present dagli indici 0–9, timeout 30s,
+zero retry. Esito completato con zero risultati e nessuna Present.
+Search, ispezione e confronto offline dal launcher terminano con exit 0.
+Ledger con un attempt, binding config/report e sette SHA-256 verificati.
+Piano, ledger, report e manifest di integrita nel data root esterno
+`risultati/runs/t158-istoreco-targeted-sbn-20261203/`.
+L esito riguarda la query eseguita; identita dell edizione, crediti ed
+estensione restano irrisolti. Nessuna review o claim. Prossimo candidato
+non selezionato: ricerca in catalogo indipendente con piano specifico
+oppure scheda editoriale fornita dallo storico.
+
+## T156a, T156b e T157 completati — 2026-12-03
+
+Su richiesta dei prossimi tre incrementi, due nuovi run SBN hanno letto
+rispettivamente gli indici 20–29 (dieci schede) e 30–36 (sette schede).
+Ciascuno usa una Search, query `ti="Dizionario della Resistenza"`, timeout
+30 secondi e zero retry. Il launcher e le ispezioni offline passano con
+exit code 0, indici e SHA-256 verificati. Run esterni
+`risultati/runs/t156a-z3950-20-29-20261203/` e
+`risultati/runs/t156b-z3950-30-36-20261203/`.
+
+T157 verifica quattro run incluso T152 e T155e e confronta 37 righe col
+packet Istoreco ricalcolato. Zero candidati per titolo, tutti gli indici
+0–36 osservati, zero conflitti allo stesso indice. Lo stesso identificativo
+`IT\ICCU\BVE\0470062` compare agli indici 9 (T152) e 10 (T155e).
+`same_result_set_verified=false`: la completezza di un unico result set
+resta irrisolta. Identita dell edizione e qualificazione del PDF restano
+irrisolte, zero monografie integrali qualificate. Report nel run esterno
+`risultati/runs/t157-sbn-istoreco-compare-20261203/`.
+Il primo output offline ha incontrato un errore cp1252, risolto impostando
+stdout UTF-8 e ripetendo il solo comando offline. Nessuna review o claim.
+Prossimo candidato non selezionato: ricerca catalografica mirata da definire
+per l edizione Istoreco oppure scheda indipendente con crediti ed estensione.
+
+## T155e eseguito e verificato — 2026-12-03
+
+Autorizzato dall utente anche senza conferma esterna del ripristino. Una sola
+Search su opac.sbn.it:2100/nopac, query `ti="Dizionario della Resistenza"`,
+37 risultati, dieci schede lette agli indici 10–19, zero retry. Search e
+`z3950-inspect` dal launcher terminano con exit code 0. Config, ledger,
+indici e hash verificati offline. Artifact nel data root esterno
+`risultati/runs/t155e-z3950-offset-20261130/`. T155 completato.
+Le schede restano unreviewed e claim_eligible=false. Prossimo candidato
+non selezionato: confronto offline col packet Istoreco. I run distinti
+non attestano la stabilita del result set o la copertura cumulativa.
+
+## Quattro capacita' bibliografiche offline — 2026-11-30
+
+Il launcher verifica un inventario di piu' run SBN (`z3950-coverage`) e
+confronta offline le schede verificate col packet Istoreco
+(`z3950-runs-compare`). Riporta indici non letti e conflitti, mantenendo
+`same_result_set_verified=false` per ricerche distinte. Una scheda testuale
+fornita dallo storico puo' essere ispezionata con digest e provenance
+(`independent-edition-record`) e inclusa in `review-handoff`. `route` accetta
+un manifest di corpus su file con SHA-256 nell'output. Fixture del launcher
+verificano i quattro percorsi. Nessuna scheda Istoreco pertinente e' stata
+fornita, nessuna nuova ricerca SBN e' stata inviata, nessuna review o claim
+e' stata accettata. T155e resta condizionato al ripristino di Search.
+
+## Integrazioni del launcher — 2026-11-30
+
+`bibliography route` puo' usare un corpus esplicito di receipt per restituire
+piu' passaggi verificati, con locator e segnalazione del limite. `review
+claims-preview` associa un packet di citazioni bibliografiche verificate a un
+claim selezionato e il wizard lo mostra al reviewer. `bibliography
+review-handoff` puo' includere le schede SBN ricalcolate dal confronto, con
+identificativi, campi attribuiti e conteggio delle schede non lette. Le tre
+capacita' passano fixture offline dal launcher. Nessun claim accettato,
+SourceDocument creato o profilo canonico modificato.
+
+T155e resta pianificato con una Search, al massimo dieci Present, indici
+10–19 e query `ti="Dizionario della Resistenza"`. Una verifica delle pagine
+ufficiali ICCU non ha confermato il ripristino di Z39.50 Search dopo i
+timeout documentati. Nessun nuovo attempt e' stato inviato.
 
 ## Estensione bibliografica progettata — 2026-11-29
 

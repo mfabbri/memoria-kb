@@ -20,7 +20,9 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
                         claim_ids: list[str] | None = None,
                         comparison_claim_id: str | None = None,
                         transcription_receipt: Path | None = None,
-                        transcription_document_id: str | None = None) -> dict[str, Any]:
+                        transcription_document_id: str | None = None,
+                        citation_claim_id: str | None = None,
+                        citation_selection: Path | None = None) -> dict[str, Any]:
     raw = claims_json.read_bytes()
     payload = json.loads(raw)
     if not isinstance(payload, dict) or payload.get("@type") != "CandidateEvidenceClaimSet":
@@ -111,6 +113,21 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
             "claim_id": comparison_claim_id, "transcription_document_id": transcription_document_id,
             "transcription_receipt": target["document_comparison"]["receipt"],
         }
+    if citation_claim_id is not None or citation_selection is not None:
+        if not citation_claim_id or citation_selection is None:
+            raise ValueError("Citation comparison requires claim ID and selection together.")
+        target = next((item for item in items if item["claim_id"] == citation_claim_id), None)
+        if target is None:
+            raise ValueError("Citation comparison requires a selected claim.")
+        from .bibliographic_acquisition import citation_packet
+
+        citation_bytes = citation_selection.read_bytes()
+        target["bibliographic_citation"] = citation_packet(json.loads(citation_bytes), source_documents_db)
+        selection["bibliographic_citation"] = {
+            "claim_id": citation_claim_id,
+            "selection": {"path": str(citation_selection.resolve()), "sha256": _digest(citation_bytes)},
+            "packet_sha256": target["bibliographic_citation"]["packet_sha256"],
+        }
     return {
         "@type": "CandidateEvidenceClaimReviewQueue",
         "claims_input": input_ref,
@@ -129,11 +146,13 @@ def build_candidate_evidence_claim_review(
     quote_verification_path: Path | None = None,
     claim_ids: list[str] | None = None, comparison_claim_id: str | None = None,
     transcription_receipt: Path | None = None, transcription_document_id: str | None = None,
+    citation_claim_id: str | None = None, citation_selection: Path | None = None,
 ) -> dict[str, Any]:
     queue = _build_review_queue(claims_json=claims_json, source_documents_db=source_documents_db,
                                 quote_verification_path=quote_verification_path, claim_ids=claim_ids,
                                 comparison_claim_id=comparison_claim_id, transcription_receipt=transcription_receipt,
-                                transcription_document_id=transcription_document_id)
+                                transcription_document_id=transcription_document_id,
+                                citation_claim_id=citation_claim_id, citation_selection=citation_selection)
     input_ref, items = queue["claims_input"], queue["items"]
     queue_bytes = _json_bytes(queue)
     markdown = _render_markdown(queue).encode("utf-8")
@@ -142,7 +161,7 @@ def build_candidate_evidence_claim_review(
     markdown_path = output_dir / "candidate_claim_review_queue.md"
     manifest = {
         "@type": "CandidateEvidenceClaimReviewManifest",
-        "schema_version": "1.4" if claim_ids is not None or comparison_claim_id else (
+        "schema_version": "1.4" if claim_ids is not None or comparison_claim_id or citation_claim_id else (
             "1.3" if quote_verification_path is not None else "1.2"),
         "claims_input": input_ref,
         "artifacts": {
@@ -161,7 +180,7 @@ def build_candidate_evidence_claim_review(
     if quote_verification_path is not None:
         manifest["quote_verification"] = queue["quote_verification"]
         manifest["quote_status_counts"] = dict(sorted(Counter(item["evidence_quote_status"] for item in items).items()))
-    for key in ("selected_claim_ids", "document_comparison"):
+    for key in ("selected_claim_ids", "document_comparison", "bibliographic_citation"):
         if key in queue:
             manifest[key] = queue[key]
     files = {queue_path.name: queue_bytes, markdown_path.name: markdown,
@@ -235,6 +254,9 @@ def run_candidate_evidence_claim_review_wizard(
             output_fn("Contesto: " + item["context"])
         for line in _comparison_lines(item):
             output_fn(line)
+        if "bibliographic_citation" in item:
+            for passage in item["bibliographic_citation"]["passages"]:
+                output_fn(f"Citazione bibliografica {passage['source_document_id']} {passage['locator']}: {passage['quote']}")
         while True:
             output_fn("Effetto: [a] associa questo valore al profilo solo come candidato; [r] lo esclude dal profilo; [e] lo lascia in sospeso per altra evidenza. Nessuna scelta crea un fatto canonico.")
             answer = ask("Dato questo contesto, quale decisione vuoi registrare? [a] candidato / [r] respingi / [e] altra evidenza / [q] annulla: ").strip().lower()
@@ -311,14 +333,20 @@ def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict
     elif manifest.get("quote_verification") is not None:
         raise ValueError("Legacy review manifests cannot add quote-verification references.")
     comparison = manifest.get("document_comparison")
+    citation = manifest.get("bibliographic_citation")
     selection = manifest.get("selected_claim_ids")
     comparison_path = None
-    if manifest["schema_version"] != "1.4" and (comparison is not None or selection is not None):
+    if manifest["schema_version"] != "1.4" and (comparison is not None or selection is not None or citation is not None):
         raise ValueError("Document comparison and claim selection require manifest v1.4.")
     if comparison is not None:
         if not isinstance(comparison, dict):
             raise ValueError("Expected an explicit document comparison binding.")
         comparison_path, _ = _checked_reference(comparison.get("transcription_receipt"), "transcription receipt")
+    citation_path = None
+    if citation is not None:
+        if not isinstance(citation, dict):
+            raise ValueError("Expected an explicit bibliographic citation binding.")
+        citation_path, _ = _checked_reference(citation.get("selection"), "citation selection")
     if selection is not None and (not isinstance(selection, list) or any(not isinstance(x, str) for x in selection)):
         raise ValueError("Expected explicit selected claim IDs.")
     expected_queue = _build_review_queue(
@@ -327,8 +355,10 @@ def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict
         comparison_claim_id=comparison.get("claim_id") if comparison is not None else None,
         transcription_receipt=comparison_path,
         transcription_document_id=comparison.get("transcription_document_id") if comparison is not None else None,
+        citation_claim_id=citation.get("claim_id") if citation is not None else None,
+        citation_selection=citation_path,
     )
-    for key in ("selected_claim_ids", "document_comparison"):
+    for key in ("selected_claim_ids", "document_comparison", "bibliographic_citation"):
         if manifest.get(key) != expected_queue.get(key):
             raise ValueError("Claim selection or comparison differs from the review queue.")
     if manifest["schema_version"] == "1.1":
@@ -519,6 +549,11 @@ def _render_markdown(queue: dict[str, Any]) -> str:
         if item["context"] and item["context"] != item["evidence_span"]:
             lines.extend(["Contesto: " + item["context"], ""])
         lines.extend(_comparison_lines(item))
+        if "bibliographic_citation" in item:
+            packet = item["bibliographic_citation"]
+            lines.extend([f"Citazione bibliografica selezionata: `{packet['packet_sha256']}`", ""])
+            for passage in packet["passages"]:
+                lines.extend([f"- `{passage['source_document_id']}` {passage['locator']}: {passage['quote']}", ""])
     return "\n".join(lines) + "\n"
 
 

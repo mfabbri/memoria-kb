@@ -67,12 +67,42 @@ def review_handoff(manifest: dict) -> dict:
             "review_questions": questions, "acquisition_request": request,
             "source_document_id": None, "review_status": "unreviewed", "confidence": "unknown",
             "claim_eligible": False, "network_used": False}
+    if "z3950_comparison_manifest" in manifest:
+        from .bibliographic_z3950_compare import compare_z3950_istoreco
+
+        comparison_manifest = manifest["z3950_comparison_manifest"]
+        if not isinstance(comparison_manifest, dict) or comparison_manifest.get("publication_manifest") != {
+                key: value for key, value in manifest.items() if key != "z3950_comparison_manifest"}:
+            raise ValueError("SBN comparison must bind to the same publication manifest")
+        comparison = compare_z3950_istoreco(comparison_manifest)
+        if comparison["publication_packet_sha256"] != packet["packet_sha256"]:
+            raise ValueError("SBN comparison publication packet mismatch")
+        core["independent_edition_records"] = {
+            "source_id": comparison["source_id"], "query": comparison["query"],
+            "inspection_sha256": comparison["inspection_sha256"],
+            "records_compared": comparison["records_compared"],
+            "records_unread": comparison["records_unread"],
+            "records": comparison["records"],
+            "edition_identity_status": "unresolved",
+        }
+    if "independent_record_manifest" in manifest:
+        from .bibliographic_independent_edition import inspect_independent_edition_record
+
+        core["supplied_independent_record"] = inspect_independent_edition_record(
+            manifest["independent_record_manifest"]
+        )
     core["handoff_sha256"] = _digest(core)
     return core
 
 
 def review_preflight(input_data: dict) -> dict:
     """Check a human-filled request against the current evidence, without applying it."""
+    if "decision_receipt_path" in input_data:
+        from .bibliographic_review_decision import preflight_bibliographic_decision
+
+        if set(input_data) != {"decision_receipt_path"}:
+            raise ValueError("Receipt preflight requires only decision_receipt_path")
+        return preflight_bibliographic_decision(Path(input_data["decision_receipt_path"]))
     handoff = review_handoff(input_data["manifest"])
     request = input_data["approval"]
     template = handoff["acquisition_request"]

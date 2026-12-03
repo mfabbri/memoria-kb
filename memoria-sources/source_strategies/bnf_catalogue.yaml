@@ -1,0 +1,8 @@
+search_strategy:
+  source_id: bnf_catalogue
+  engine: bibliographic_api
+  profile_path: source_profiles/bnf_catalogue.yaml
+  max_attempts: 1
+  attempts: []
+  strategy_notes:
+  - One explicit immutable query per run, at most ten records and no retry.

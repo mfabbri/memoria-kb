@@ -1,5 +1,175 @@
 # Ricerca online e review candidate da CLI
 
+## Decisione bibliografica guidata — 2026-12-03
+
+`memoria bibliography review-wizard --input <manifest-handoff.json> --output <decision.json>`
+mostra asset, fonte, diritti, hash, ambito e lacune del dossier ricalcolato.
+Il revisore sceglie rinvio motivato oppure autorizzazione del preciso asset.
+Revisore e nota sono obbligatori. Per autorizzare occorrono presa d atto delle
+lacune e scadenza ISO 8601 con fuso orario. La conferma richiede `CONFERMO`.
+Il dossier viene ricalcolato prima della pubblicazione atomica della ricevuta.
+Annullamento ed EOF terminano senza ricevuta. Un output esistente viene
+rifiutato, comprese decisioni apparse in concorrenza. I prompt sono su stderr,
+il riepilogo JSON su stdout. Usare un nuovo output per una nuova decisione.
+La ricevuta conserva manifest, hash handoff, nota, scadenza e hash del contenuto.
+Il revisore e dichiarato e non autenticato. Ricevuta e hash consentono controlli
+di integrita e binding, senza autenticazione crittografica del revisore.
+L autorizzazione riguarda acquisizione di SourceDocument unreviewed.
+Qualificazione della pubblicazione e review dei contenuti conservano i propri gate.
+
+La ricevuta si riutilizza direttamente dal launcher:
+
+```powershell
+memoria bibliography review-preflight --decision-receipt <decision.json>
+memoria bibliography acquire-pdf --decision-receipt <decision.json> --database <catalog.sqlite> --run-dir <preview-dir>
+```
+
+Il preflight legge la nota anche per un rinvio e restituisce `decision_deferred`.
+Una ricevuta autorizzativa valida restituisce `ready_for_preview`. Hash della
+ricevuta, dossier corrente, ambito e scadenza vengono ricontrollati. Il consumer
+prepara in memoria l approval legata all asset e usa la validazione PDF esistente.
+La preview restituisce riferimenti alla decisione e preflight, conservando
+`publication_scope_status=undetermined` e `claim_eligible=false`. Il database
+esistente e la directory di acquisizione restano senza scritture in preview.
+`--decision-receipt` e `--input` sono mutuamente esclusivi. Su richiesta
+esplicita di registrazione, `acquire-pdf --decision-receipt <decision.json>
+--database <catalog.sqlite> --run-dir <run-acquisizione> --apply` riusa
+preflight e autorizzazione salvata per registrare lo stesso asset come
+SourceDocument unreviewed. Il flag apply e esplicito, la modalita predefinita
+resta preview. Vengono ricontrollati scadenza, dossier, diritti e hash prima
+della scrittura. Ricevuta di acquisizione, originale e indice testuale sono
+salvati nel run esterno, approval_id conserva il digest della decisione.
+La qualificazione editoriale resta undetermined e claim_eligible=false.
+I percorsi preesistenti `--input <approval.json>` restano supportati.
+Per chiamate JSON al preflight e disponibile anche
+`{"decision_receipt_path":"<decision.json>"}` come unico campo dell input.
+
+### Percorso reale verificato e conservazione degli input
+
+Il 3 dicembre 2026 il percorso wizard → ricevuta → preflight → preview →
+apply è stato eseguito sul PDF Istoreco. Il run persistente è
+`P:\Comune\Me.Mo.Ri.a\risultati\runs\istoreco-bibliographic-human-review-20261203\`.
+`decision.json` conserva la decisione umana confermata. `acquisition-apply.json`
+conserva l'esito `registered`, con `applied=true`. La sottodirectory
+`acquisition/` contiene originale, `text-index.json` e `acquisition-receipt.json`.
+Il documento è `bibliography:istoreco_cne:089fef101b4c282b1290`, stato
+`unreviewed`, `claim_eligible=false`. Il retrieval successivo ha verificato
+il legame fra originale, indice, ricevuta e riga del catalogo. Copertura
+testuale 82/82 pagine ed estensione editoriale attestata restano valutazioni
+distinte; la qualificazione della pubblicazione resta aperta.
+
+Il manifest della decisione punta ancora a draft, snapshot e PDF
+pre-registrazione sotto `memoria-engine/.tmp-tests/`. È una dipendenza
+pregressa del dossier di autorizzazione, da consolidare in storage persistente.
+La sua ricostruzione tramite preflight richiede quegli input. Il retrieval
+del documento registrato usa invece ricevuta, originale e indice esterni.
+Una pulizia di `.tmp-tests/` potrebbe interrompere la ricostruzione del dossier;
+la collocazione pregressa resta una lacuna di conservazione da risolvere.
+
+### Retrieval mirato e decisioni sui contenuti
+
+Esplicitare persona o tema e lacuna storica prima di chiedere una decisione.
+Usare la ricevuta di acquisizione registrata come input dei comandi seguenti.
+
+```powershell
+memoria bibliography retrieve-matches --input <acquisition-receipt.json> --database <catalog.sqlite> --query <termine> --limit 10 --whole-word
+memoria bibliography read-pdf-pages --input <acquisition-receipt.json> --database <catalog.sqlite> --start-page N --end-page N
+memoria bibliography citation-packet --input <citation-selection.json> --database <catalog.sqlite>
+```
+
+Il primo comando restituisce occorrenze con locator e segnala `truncated`.
+La lettura della pagina permette di valutare il contesto. La selezione per
+`citation-packet` contiene `receipt_path`, offset assoluti `start`/`end` ed
+`expected_quote`; il launcher ricontrolla la citazione esatta. Conservare
+input di selezione e output del launcher nel run esterno. Le pagine PDF
+e quelle stampate vanno indicate separatamente quando differiscono.
+
+Il packet resta `unreviewed` e `claim_eligible=false`. Per collegarlo a una
+review di claim persona già espliciti, usare `review claims-preview` con
+`--citation-claim-id` e `--citation-selection`, quindi `review claims-wizard`.
+Un nuovo claim richiede il proprio percorso di estrazione e provenance.
+La conferma dell'acquisizione riguarda l'asset; le decisioni sui contenuti
+richiedono una successiva conferma umana nel relativo wizard.
+
+Nel primo retrieval reale, scelto dall'agente dalla lacuna Andreoli/Purocielo,
+`Andreoli` ha prodotto una sola occorrenza, che nomina Gerolamo Andreoli,
+e `Purocielo` zero occorrenze. La citazione verificata è a pagina PDF 13,
+stampata 7, offset 44719–44937. Il collegamento con Dino Andreoli resta
+privo di riscontro. Gli esiti valgono per la ricerca testuale eseguita.
+Artifact in `risultati/runs/istoreco-content-review-20261203/`, con
+`matches-Andreoli.json`, `matches-Purocielo.json`, `page-13.json`,
+`citation-selection.json` e `citation-packet.json`. La review attende
+la scelta del bersaglio da parte dell'utente; nessuna decisione sui contenuti
+è stata accettata.
+
+## Catalogue general BnF SRU — 2026-12-03
+
+`memoria bibliography bnf-search --input <config.json> --run-dir <run-esterno>`
+esegue una richiesta al servizio pubblico `https://catalogue.bnf.fr/api/SRU`.
+La config richiede `authorized: true`, `source_id: "bnf_catalogue"`, `query`,
+`max_requests: 1`, `max_records` da 1 a 10 e `timeout_seconds` da 1 a 20.
+La query ammessa e `bib.title all "termini"`, con eventuale aggiunta
+`and bib.anywhere all "termini"`. SRU 1.2, startRecord=1, UNIMARC XML.
+Il ledger viene creato in modo esclusivo prima dell invio. Redirect e retry
+sono disabilitati. Un run interrotto con ledger senza report richiede
+intervento, il resume di un report verificato restituisce dati offline.
+Un report failed restituisce exit code 2. Le risposte XML sono limitate a 2 MB.
+
+`memoria bibliography bnf-audit --input <manifest.json>` riceve
+`{"run_dir":"<run-esterno>"}` con eventuale `publication_manifest` Istoreco.
+Verifica config/ledger/URL/report e SHA-256 della risposta, ricalcola campi
+UNIMARC, posizioni, identificativi e titoli dall XML. Il confronto esatto dei
+titoli normalizzati produce candidati non revisionati. Le risposte SRU con
+diagnostic sono errori, distinti da zero risultati. XML, ledger e report
+restano esterni. Crediti, pubblicazione ed estensione sono campi attribuiti.
+Identita dell edizione e sufficienza storica richiedono review umana.
+Documentazione del servizio https://api.bnf.fr/fr/api-sru-catalogue-general.
+
+## Inventario di run e scheda indipendente — 2026-11-30
+
+`memoria bibliography z3950-coverage --input <manifest.json>` legge
+`{"run_dirs":["<run1>","<run2>"]}`. Riverifica config, ledger, report e hash
+di ogni scheda, poi espone indici osservati, indici non letti, conflitti tra
+indici e identificativi duplicati. Gli indici di run distinti possono riferirsi
+a result set cambiati: `same_result_set_verified=false` anche quando tutti
+gli indici sono osservati. Il comando salva `z3950-inspection.json` in ciascuna
+directory del run; per una prova senza scritture negli originali, usare copie
+temporanee dei tre artifact Z39.50. `z3950-runs-compare` riceve lo stesso elenco e
+`publication_manifest`, confronta i titoli col packet Istoreco ricalcolato e
+conserva gli stati irrisolti. Entrambi i comandi operano offline.
+
+`memoria bibliography independent-edition-record --input <manifest.json>`
+accetta `source_id`, `source_record_id`, `source_url`, `record_path` e
+`expected_sha256` di una scheda testuale fornita dallo storico. Legge i campi
+con riga di provenienza. `review-handoff` accetta il medesimo oggetto in
+`independent_record_manifest` e mostra la scheda accanto al packet editoriale.
+Serve review umana per decidere pertinenza, crediti ed estensione.
+
+`bibliography route` accetta anche `corpus_manifest_path` nelle modalita'
+`internal` e `hybrid`, con digest SHA-256 del manifest nell'output. Il file
+contiene il consueto elenco esplicito di `receipt_paths`.
+
+## Integrazioni bibliografiche offline — 2026-11-30
+
+`memoria bibliography route --input <request.json>` accetta, nelle modalita'
+`internal` e `hybrid`, `corpus_manifest` con `receipt_paths`. `database_path`,
+`limit` (1–50) e `whole_word` opzionali sono campi della richiesta `route`.
+Riusa la verifica di `search-corpus`,
+restituisce piu' passaggi con locator e segnala `internal_results_truncated`.
+`internal` e `corpus_manifest` sono alternative nella stessa richiesta.
+
+`memoria review claims-preview` accetta `--citation-claim-id` e
+`--citation-selection` per associare un packet di passaggi verificati a un
+claim selezionato. La preview e il wizard mostrano le citazioni, con binding
+alla selezione e al catalogo. Il packet e' ricalcolato quando la preview viene
+riaperta. La citazione resta `unreviewed` e non accetta il claim.
+
+`memoria bibliography review-handoff --input <manifest.json>` puo' ricevere
+`z3950_comparison_manifest`, contenente `run_dir` e `publication_manifest`
+identico al manifest editoriale. L'handoff ricalcola il confronto e mostra
+record attribuiti con indici, identificativi, campi e numero di schede non
+lette. La pertinenza dell'edizione e la completezza richiedono review umana.
+
 ## OPAC SBN Z39.50 dal launcher — T151
 
 T155: `start_index` opzionale (default 0, massimo 100) seleziona l'indice
@@ -208,9 +378,11 @@ pagina istituzionale che esplicita i diritti; `pdf-coverage --input
 [--limit N]` accetta 1–20 receipt esplicite. Il manifest ha la forma
 `{"receipt_paths": ["<path-assoluto-receipt.json>"]}`. Entrambi restituiscono
 locator, provenance, `text_coverage_status` e `truncated`; se una receipt del
-corpus è alterata l'intera ricerca fallisce. Il PDF Istoreco reale è stato
-scaricato e la copertura 82/82 verificata dal launcher, ma non registrato nel
-catalogo probatorio: la bozza non costituisce approvazione.
+corpus è alterata l'intera ricerca fallisce. Alla chiusura T103–T107 il PDF
+Istoreco era stato scaricato e la copertura 82/82 verificata dal launcher,
+con registrazione ancora pendente. Il successivo percorso del 3 dicembre
+2026 ha completato la registrazione dopo decisione umana, come documentato
+in «Percorso reale verificato e conservazione degli input».
 
 Input minimi: `selection.json` contiene `catalog_snapshot_path`, `holding_id`,
 `asset_id`, `local_path`, `rights_basis_url`; `asset.json` contiene `local_path`

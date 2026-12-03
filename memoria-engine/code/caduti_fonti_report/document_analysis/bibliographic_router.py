@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable
 from pathlib import Path
 
-from .bibliographic_acquisition import retrieve_text
+from .bibliographic_acquisition import retrieve_text, search_corpus
 from .bibliographic_campaign import run_campaign
 from .bibliographic_discovery import catalog_query
 
@@ -16,7 +18,35 @@ def route_research(request: dict, *, live_runner: Callable = run_campaign) -> di
     if mode not in {"internal", "external_catalog", "external_live", "hybrid"} or not isinstance(query, str) or not query.strip():
         raise ValueError("Explicit mode and nonempty query required")
     results, warnings = [], []
+    corpus_reference = None
     if mode in {"internal", "hybrid"}:
+        if "corpus_manifest" in request or "corpus_manifest_path" in request:
+            if request.get("internal"):
+                raise ValueError("Select either corpus_manifest or internal receipts")
+            if "corpus_manifest" in request and "corpus_manifest_path" in request:
+                raise ValueError("Select one corpus manifest input")
+            if "corpus_manifest_path" in request:
+                manifest_path = Path(request["corpus_manifest_path"]).resolve()
+                raw = manifest_path.read_bytes()
+                corpus = json.loads(raw)
+                corpus_reference = {"path": str(manifest_path), "sha256": hashlib.sha256(raw).hexdigest()}
+            else:
+                corpus = request["corpus_manifest"]
+            database = request.get("database_path")
+            if not isinstance(database, str) or not database.strip():
+                raise ValueError("Corpus routing requires database_path")
+            matches = search_corpus(corpus, Path(database), query,
+                                    limit=request.get("limit", 20),
+                                    whole_word=request.get("whole_word", False))
+            for document in matches["documents"]:
+                for hit in document["hits"]:
+                    results.append({"kind": "indexed_document_passage",
+                                    "source_document_id": document["source_document_id"],
+                                    "passage": hit["passage"], "locator": hit["locator"],
+                                    "original_sha256": document["original_sha256"],
+                                    "review_status": "unreviewed"})
+            if matches["truncated"]:
+                warnings.append("internal_results_truncated")
         for item in request.get("internal", []):
             hit = retrieve_text(Path(item["receipt_path"]), Path(item["database_path"]), query)
             if hit["match"]:
@@ -54,5 +84,6 @@ def route_research(request: dict, *, live_runner: Callable = run_campaign) -> di
     if not results and mode in {"internal", "hybrid"} and not request.get("execute_live"):
         warnings.append("internal_insufficient_live_plan_available")
     return {"mode": mode, "query": query, "results": results, "warnings": sorted(set(warnings)),
+            **({"corpus_manifest": corpus_reference} if corpus_reference else {}),
             "live_executed": mode in {"external_live", "hybrid"} and bool(request.get("execute_live") and request.get("live_authorized")),
             "historical_claims_verified": 0}

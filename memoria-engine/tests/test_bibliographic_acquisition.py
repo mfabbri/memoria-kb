@@ -268,6 +268,26 @@ class BibliographicAcquisitionTests(unittest.TestCase):
         self.assertEqual(result["hit_count"], 3)
         self.assertEqual(result["documents"][1]["hits"][0]["locator"]["page"], 2)
         self.assertFalse(result["claim_eligible"])
+        route_path = self.root / "route.json"
+        route_path.write_text(json.dumps({"mode": "internal", "query": "Romagna",
+                                          "corpus_manifest": manifest, "database_path": str(self.db),
+                                          "limit": 2}), encoding="utf-8")
+        routed = subprocess.run([str(LAUNCHER), "bibliography", "route", "--input", str(route_path)],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(routed.returncode, 0, routed.stderr)
+        routed_result = json.loads(routed.stdout)
+        self.assertEqual(len(routed_result["results"]), 2)
+        self.assertEqual([row["locator"]["start"] for row in routed_result["results"]], [0, 15])
+        self.assertIn("internal_results_truncated", routed_result["warnings"])
+        self.assertFalse(routed_result["live_executed"])
+        route_path.write_text(json.dumps({"mode": "internal", "query": "Romagna",
+                                          "corpus_manifest_path": str(manifest_path),
+                                          "database_path": str(self.db), "limit": 2}), encoding="utf-8")
+        file_routed = subprocess.run([str(LAUNCHER), "bibliography", "route", "--input", str(route_path)],
+                                     capture_output=True, text=True, check=False)
+        self.assertEqual(file_routed.returncode, 0, file_routed.stderr)
+        self.assertEqual(json.loads(file_routed.stdout)["corpus_manifest"]["sha256"],
+                         hashlib.sha256(manifest_path.read_bytes()).hexdigest())
         limited = subprocess.run([*corpus_command, "--limit", "2"], capture_output=True, text=True, check=False)
         self.assertEqual(json.loads(limited.stdout)["hit_count"], 2)
         self.assertTrue(json.loads(limited.stdout)["truncated"])
@@ -278,6 +298,8 @@ class BibliographicAcquisitionTests(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         (pdf_run / "text-index.json").write_text("{}", encoding="utf-8")
         self.assertEqual(subprocess.run(corpus_command, capture_output=True, text=True, check=False).returncode, 2)
+        self.assertEqual(subprocess.run([str(LAUNCHER), "bibliography", "route", "--input", str(route_path)],
+                                        capture_output=True, text=True, check=False).returncode, 2)
 
     def test_read_pdf_pages_from_verified_receipt(self) -> None:
         pdf = self.root / "selected.pdf"
@@ -372,6 +394,27 @@ class BibliographicAcquisitionTests(unittest.TestCase):
         self.assertEqual(response.returncode, 0, response.stderr)
         packet = json.loads(response.stdout)
         self.assertEqual(packet["passages"][0]["locator"]["page"], 2)
+        from tests.test_candidate_evidence_claim_review import claim, write_claims
+
+        claims_path = self.root / "claims.json"
+        write_claims(claims_path, [claim(**{"@id": "claim:bibliographic-fixture",
+                                          "source_document_id": packet["passages"][0]["source_document_id"]})])
+        preview_dir = self.root / "citation-preview"
+        preview = subprocess.run([str(LAUNCHER), "review", "claims-preview", "--claims-json", str(claims_path),
+                                  "--source-documents-db", str(self.db), "--output-dir", str(preview_dir),
+                                  "--citation-claim-id", "claim:bibliographic-fixture",
+                                  "--citation-selection", str(input_path)],
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        queue = json.loads((preview_dir / "candidate_claim_review_queue.json").read_text(encoding="utf-8"))
+        self.assertEqual(queue["items"][0]["bibliographic_citation"]["packet_sha256"], packet["packet_sha256"])
+        selected["items"][0]["expected_quote"] = "changed"
+        input_path.write_text(json.dumps(selected), encoding="utf-8")
+        self.assertEqual(subprocess.run([str(LAUNCHER), "review", "claims-preview", "--claims-json", str(claims_path),
+                                         "--source-documents-db", str(self.db), "--output-dir", str(preview_dir),
+                                         "--citation-claim-id", "claim:bibliographic-fixture",
+                                         "--citation-selection", str(input_path)],
+                                        capture_output=True, text=True, check=False).returncode, 1)
         self.assertEqual(packet["passages"][0]["quote"], "Romagna")
         self.assertEqual(packet["passages"][0]["confidence"], "unassessed")
         self.assertFalse(packet["claim_eligible"])
