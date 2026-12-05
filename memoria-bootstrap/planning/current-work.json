@@ -1,55 +1,90 @@
 {
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
-    "status": "in_progress",
-    "selected_at": "2026-12-03T20:24:52.962018+00:00",
-    "updated_at": "2026-12-03T20:30:38.527343+00:00",
+    "status": "completed",
+    "selected_at": "2026-12-04T20:33:22.196495+00:00",
+    "updated_at": "2026-12-04T21:03:49.396033+00:00",
     "roadmap_basis": [
         {
             "path": "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
-            "section": "T145",
-            "reason": "Milestone richiesta dall utente dopo review architetto: dossier bibliografico fino a decisione umana riutilizzabile."
+            "section": "T111",
+            "reason": "Estensione dei candidati derivati dai packet gia completati alla riconciliazione con input di altre fonti e alla review, richiesta dopo gap multi-input dimostrato su fixture."
         }
     ],
     "increment": {
-        "id": "istoreco-content-review-20261203",
-        "title": "Retrieval e review contenuti Istoreco",
-        "objective": "Recuperare passaggi identificabili dal PDF registrato e raccogliere conferma umana prima di ogni decisione.",
+        "id": "claim-reconciliation-20261204",
+        "title": "Quattro incrementi per riconciliazione dei candidati da fonti eterogenee",
+        "objective": "Verificare su fixture i nuovi candidati bibliografici insieme a quelli di altre fonti e presentare un confronto verificabile nella review.",
         "scope": [
-            "Retrieval CLI limitato ai termini Andreoli e Purocielo, massimo dieci occorrenze ciascuno, sul solo documento registrato",
-            "Lettura bounded delle pagine pertinenti e citation-packet verificato ove esistano passaggi pertinenti",
-            "Review con utente, senza decisioni storiche automatiche"
+            "1 Fixture con candidato bibliografico e candidato da report fonte registrato, verifica del gap multi-input",
+            "2 Preview di riconciliazione con input separati, soggetti per ID esatto e osservazioni conservate",
+            "3 Contesto di riconciliazione nella preview e nel wizard esistenti, con riverifica degli input",
+            "4 Percorso sintetico fino a feedback con divergenze, concordanze, omonimi e manomissioni"
         ],
         "out_of_scope": [
-            "nuove ricerche live e acquisizioni",
-            "accettare claim o modificare profili prima della conferma umana",
-            "comporre manualmente claim come sostituto del percorso CLI"
+            "risolvere identita o conflitti storici automaticamente",
+            "review reale Istoreco, ricerche live e scritture canoniche"
         ],
         "candidate_files": [
-            "memoria-bootstrap/planning/current-work.json",
-            "memoria-bootstrap/docs/current-focus.md"
+            "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_claim_reconciliation.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
+            "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
+            "memoria-engine/tests/test_candidate_claim_reconciliation.py"
         ],
-        "stop_condition": "Passaggi e provenance presentati all utente, con decisione in attesa di conferma; se mancano passi pertinenti, riportare esito e chiedere bersaglio storico."
+        "stop_condition": "Quattro incrementi verificati dal launcher su fixture offline, review/feedback compatibili e guida/planner aggiornati."
     },
     "verification": {
-        "result": "partial",
+        "result": "passed",
         "tests": [
-            "retrieve-matches CLI Andreoli: one whole-word hit, not truncated, Gerolamo named in passage",
-            "retrieve-matches CLI Purocielo: zero whole-word hits, not truncated",
-            "read-pdf-pages CLI page 13 and citation-packet CLI passed with source/index/catalog validation",
-            "Citation packet digest verified, exact offsets 44719-44937, page 13"
+            "13 test nuovi di riconciliazione passati: 12 nella suite iniziale e il test aggiuntivo v1.5 nel gate compatibilita",
+            "63 test preesistenti di compatibilita passati su review, feedback, citazioni bibliografiche, confronto e handoff; 102 subtest complessivi con i nuovi test",
+            "Fixture iniziale dal launcher: preview singole valide, fusione diretta nel set bibliografico rifiutata dal binding originario",
+            "Concordanze/divergenze lessicali, omonimi per ID esatto, duplicati conservativi, fonte/soggetto incoerenti e peer alterati verificati",
+            "claims-preview --reconciliation produce manifest v1.5; diagnostica quote e claim selection compatibili; modifiche del peer alla conferma bloccate",
+            "Launcher in terminale su fixture multi-fonte: receipt needs_more_evidence, feedback una azione con due osservazioni, execution_allowed=false e catalogo byte-identico",
+            "Ruff nuovo modulo, review e test verde; CLI I001/UP035 preesistenti; git diff --check passato",
+            "Schema planner e routing validati con jsonschema nel venv"
         ],
         "documentation_touchpoints": [
-            "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
-            "memoria-bootstrap/docs/current-focus.md"
+            "memoria-bootstrap/docs/current-focus.md",
+            "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
         ],
-        "notes": "Initial target selected from existing Andreoli/Purocielo lacuna. Passage names Gerolamo Andreoli in medical assistance context, attribution Daniela Morsia. It does not provide a verified link to Dino Andreoli. Packet remains unreviewed and claim_eligible=false. No claim or decision generated. Await user selection of historical target or topic before a pertinent claim review. Artifacts in external risultati/runs/istoreco-content-review-20261203."
+        "notes": "Quattro incrementi conclusi, solo fixture. Nuovo review claims-reconcile mantiene input separati, raggruppa per profile_id/campo esatti, confronta valori letterali e conserva tutte le osservazioni e diagnostiche. Indipendenza fonti unassessed, identita/contenuti unreviewed e nessuna promozione. Review e feedback rigenerano i peer tramite manifest v1.5, versioni precedenti supportate. Prova TTY e azioni nel run sintetico indicato da .tmp-tests/reconciliation-launcher-demo.json, fuori da Git. Nessuna review reale, ricerca live o modifica canonica. Review Istoreco partial in attesa bersaglio umano. Modello attivo runtime gpt-6.1-sol; /model non accessibile dai tool.",
+        "task_envelope": {
+            "mode": "feature-slice",
+            "repositories": [
+                "memoria-engine",
+                "memoria-bootstrap"
+            ],
+            "read_set": [
+                "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
+                "memoria-engine/code/caduti_fonti_report/document_analysis/research_memory_view.py",
+                "memoria-engine/code/caduti_fonti_report/candidate_profile_updates.py"
+            ],
+            "write_set": [
+                "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_claim_reconciliation.py",
+                "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
+                "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
+                "memoria-engine/tests/test_candidate_claim_reconciliation.py"
+            ],
+            "test_command": "memoria-engine/.venv/Scripts/python.exe -m pytest memoria-engine/tests/test_candidate_claim_reconciliation.py -q --tb=short",
+            "stop_conditions": [
+                "Quattro incrementi verificati dal launcher su fixture offline, review/feedback compatibili e guida/planner aggiornati."
+            ]
+        }
     },
     "next_action": {
-        "mode": "review",
-        "description": "Mostrare citazione a pagina PDF 13 (stampata 7) e chiedere bersaglio della review: proseguire lacuna Dino Andreoli oppure altra persona/voce. Prima di ogni decisione servono pertinenza documentale, claim esplicito e conferma umana."
+        "mode": "recalculate",
+        "description": "Quattro incrementi conclusi. Candidato non selezionato: esporre il nuovo contesto di confronto nelle viste di memoria e nel feedback leggibile, verificando prima i consumer esistenti. Review Istoreco attende bersaglio umano."
     },
     "session_notes": [
+        "2026-12-04: Rilettura sessione richiesta dall utente. Consolidati in current-focus e playbook online-source-research-review il parere architetto, chiusura del filone archivi, percorso citazione-candidato-confronto-review-feedback e distinzione fra prove sintetiche e caso reale Istoreco partial. Salvati locator dei run reali, scadenza della decisione originaria e limite dei renderer memoria/feedback che mostrano campi selezionati mentre receipt/JSON conservano candidate_reconciliation. Candidato successivo ancora non selezionato. Nessun nuovo gate funzionale eseguito; verificati documentazione, schema/routing e conservazione storico.",
+        "2026-12-04: Quattro incrementi claim-reconciliation completed/passed. Fixture multi-fonte prova preview singole e rifiuto della fusione diretta nel set bibliografico; nuovo review claims-reconcile conserva input/provenance e raggruppa per soggetto/campo esatti con esiti lessicali. claims-preview --reconciliation e wizard v1.5 mostrano peer e riverificano input, versioni pregresse compatibili. 13 nuovi test e 63 compatibilita, 102 subtest complessivi; Ruff mirato/schema/routing/diff verdi, CLI I001/UP035 baseline. Sessione TTY su fixture Mario Rossi con due date proposte, reviewer fixture, needs_more_evidence e feedback con due osservazioni in una azione execution_allowed=false, DB byte-identico. Percorsi .tmp-tests/reconciliation-launcher-demo.json fuori Git. Indipendenza fonti e identita da revisionare. Nessuna review reale o modifica canonica, Istoreco partial attende bersaglio umano. Candidato non selezionato: contesto di confronto nelle viste memoria/feedback leggibile.",
+        "2026-12-04: Quattro incrementi citation-claims completed/passed dopo parere architetto. Fixture iniziale dimostra gate dei consumer ed estrattore; nuovo review citation-prepare costruisce proposta esplicita da citazione verificata con copia byte-exact input, ID soggetto/claim distinti, fonte/documento/locator/hash e review unreviewed. Preview e wizard rigenerano la prova, citazioni e input alterati bloccati. 15 nuovi test e 62 compatibilita, 73 subtest complessivi, Ruff mirato/schema/routing/diff verdi; CLI I001/UP035 baseline. Provato launcher in TTY su fixture Mario Rossi, receipt di test needs_more_evidence e feedback actions con una azione execution_allowed=false. Percorsi sintetici .tmp-tests/citation-launcher-demo.json fuori Git. Nessuna review reale o modifica canonica. Istoreco partial attende bersaglio umano. Candidato non selezionato: integrazione nella riconciliazione con fonti eterogenee.",
+        "2026-12-04: Quattro incrementi dossier-catalog completed/passed. Registro SQLite dedicato verificato, elenco/dettaglio per asset_id esatto, selezione consumer con digest esplicito in ambiguita e prova reale Istoreco. 13 nuovi test e 54 compatibilita, 10 subtest complessivi; Ruff mirato, schema/routing e diff verdi, CLI I001/UP035 baseline. Run esterno istoreco-dossier-catalog-20261204 con dossiers.sqlite, registration/list/detail/preflight.json. Una voce per istoreco-cne-pdf-2020, archivio 958ef90adc55750bf7b1954e78506056db705098f7bcddde1494bdd85ac7b997, dettaglio quattro domande e SBN pregresso. Preflight ready_for_preview applied=false, hash indice/wrapper conservati nelle letture. Review contenuti partial, bersaglio umano atteso. Candidato non selezionato: collegare ripristino e registrazione per riferimenti mancanti.",
+        "2026-12-04: Quattro incrementi archive-restore completed/passed. Check fisico pacchetto, restore persistente con binding originari, restore-dir dei consumer e prova reale Istoreco. 13 nuovi test e 41 compatibilita, 7 subtest passati; Ruff mirato, schema/routing e diff verdi, CLI I001/UP035 baseline. Run esterno istoreco-archive-restore-20261204 con package-check storage_verified 9 input, restore verified e preflight ready_for_preview applied=false. Receipt e wrapper originari preservati, receipt ripristinata byte-identica. Nuovo digest archivio 958ef90adc55750bf7b1954e78506056db705098f7bcddde1494bdd85ac7b997. Origini rimosse solo sulle fixture. Review contenuti partial, bersaglio umano atteso. Candidato non selezionato: consultare e selezionare dossier per asset_id dal launcher.",
+        "2026-12-04: Quattro incrementi decision-archive completed/passed. Creazione archivio ricevuta byte-exact e dossier, audit binding originario, integrazione preflight/preview/apply con approval_id originario, consolidamento reale Istoreco nel run esterno istoreco-decision-archive-20261204. 11 test nuovi e 30 compatibilita, 7 subtest passati; Ruff mirato verde, CLI I001/UP035 baseline, schema/routing e diff verdi. Audit reale verified, preflight ready_for_preview applied=false; SHA-256 receipt originale/copia 3e8a6a51ef27d141cdf8a139a424223771911921d905eaa3a22602e86ee5e46e. Originali conservati, review contenuti partial e bersaglio umano atteso. Nessuna nuova decisione o acquisizione apply reale. Candidato non selezionato: apertura archivi dopo spostamento data root.",
+        "2026-12-04: Quattro incrementi dossier persistenti completed/passed. dossier-prepare conserva dipendenze, dossier-audit verifica inventario/hash, wizard prepara copie prima della decisione, consumer receipt verifica archivio. 30 test e 7 subtest offline verdi, inclusa rimozione originali e preview/apply su fixture, SBN e record indipendenti. Ruff mirato e schema/routing verdi, CLI I001/UP035 baseline. Review istoreco-content-review-20261203 resta partial, citazione Gerolamo pagina PDF 13 offset 44719-44937, bersaglio umano atteso. Migrazione receipt reale pregressa aperta, candidato non selezionato. Nessuna nuova ricerca o decisione reale.",
         "2026-12-03: Rilettura sessione richiesta dall utente. Salvati in focus/playbook percorso CLI reale fino ad apply e retrieval, separazione fra autorizzazione asset e review contenuti, esito Andreoli/Purocielo con citazione verificata e bersaglio ancora da scegliere. Segnalata dipendenza pregressa del dossier da input .tmp-tests, corretta descrizione storica del PDF non ancora registrato. Stato review in_progress/partial conservato, nessuna nuova decisione o selezione.",
         "2026-12-03: Registrazione reale Istoreco completata su richiesta esplicita con acquire-pdf --decision-receipt --apply. SourceDocument bibliography:istoreco_cne:089fef101b4c282b1290, unreviewed e claim_eligible=false. Originale, indice e receipt esterni, 82 pagine con testo; retrieval CLI e sei hash verificati. Catalogo da 13 a 14 documenti, zero claim. Consumer receipt ora supporta apply esplicito, 16 test mirati verdi. Artifact nel run esterno istoreco-bibliographic-human-review-20261203. Qualificazione editoriale e review contenuti aperte.",
         "2026-12-03: Review bibliografica reale Istoreco completata dal launcher dopo conferma esplicita utente. Decision receipt authorize con scadenza 2026-12-13T23:59:00+01:00, lacune riconosciute e revisore dichiarato. Preflight ready_for_preview e acquire-pdf preview applicato=false, 82 pagine con testo, binding e digest verificati. Artifact nel run esterno risultati/runs/istoreco-bibliographic-human-review-20261203. Qualificazione editoriale irrisolta, nessun claim accettato.",

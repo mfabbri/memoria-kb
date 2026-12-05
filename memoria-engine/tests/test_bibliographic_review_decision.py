@@ -199,8 +199,9 @@ class BibliographicDecisionTests(unittest.TestCase):
 
     def test_changed_asset_blocks_receipt_consumers(self):
         self.wizard(self.answers("a"))
-        draft = json.loads(self.fixture.draft_path.read_bytes())
+        receipt = json.loads(self.output.read_bytes())
         from pathlib import Path
+        draft = json.loads(Path(receipt["manifest"]["draft_path"]).read_bytes())
         source = Path(draft["local_path"])
         source.write_bytes(source.read_bytes() + b' changed')
         with self.assertRaises(ValueError):

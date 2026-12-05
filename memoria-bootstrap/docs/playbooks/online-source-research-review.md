@@ -1,5 +1,421 @@
 # Ricerca online e review candidate da CLI
 
+## Percorso operativo consolidato — 2026-12-04
+
+Partire da domanda storica e soggetto scelti esplicitamente. Su un documento
+bibliografico gia acquisito e registrato il percorso disponibile e il seguente.
+Per dati reali conservare input e output nel data root esterno.
+
+1. Usare retrieve-matches e read-pdf-pages per individuare e leggere un passaggio
+   pertinente. Conservare receipt di acquisizione, citazione e locator.
+2. Usare citation-packet per verificare originale, indice, catalogo e offset.
+3. Preparare soggetto per ID esatto, nome, campo, valore e confidence nella
+   proposta di citation-prepare. Il launcher conserva la proposta e produce
+   un candidato unreviewed con preview. La corrispondenza letterale controlla
+   i termini dichiarati; pertinenza e identita richiedono review umana.
+4. Con altri candidati pertinenti usare claims-reconcile. Conservare i set
+   separati, selezionare profile_ids esatti e indicare le diagnostiche delle
+   citazioni disponibili. same_value e different_values sono esiti lessicali.
+   L indipendenza delle fonti mantiene il proprio gate.
+5. Aprire claims-preview con --reconciliation sul set scelto, poi claims-wizard
+   dal manifest v1.5. Il terminale mostra le altre osservazioni e ricontrolla
+   gli input alla conferma. La decisione riguarda il candidato e conserva
+   il contesto del confronto nella receipt.
+6. Da una needs_more_evidence motivata usare feedback actions con claim ID e
+   fonti candidate espliciti. L azione conserva il confronto nel JSON e resta
+   offline con execution_allowed=false. Il seguito richiede i gate di piano
+   e autorizzazione applicabili alla ricerca prevista.
+
+Gli schemi degli input e i comandi completi sono nelle sezioni seguenti.
+Le prove del percorso citazione-confronto-feedback di questa sessione usano
+fixture sintetiche. Sul caso reale Istoreco restano aperte scelta del bersaglio,
+pertinenza del passaggio e qualificazione editoriale. I reviewer fixture e le
+receipt di test sono conservati nelle directory ignorate indicate dalle note.
+
+Per riusare l autorizzazione di acquisizione del dossier reale, consultare
+dossier-list/dossier-show con l indice del run istoreco-dossier-catalog-20261204.
+I consumer possono selezionare istoreco-cne-pdf-2020 per asset_id esatto e
+verificano nuovamente archivio, decisione e scadenza. La gestione di copie
+trasportate passa da decision-archive-check e decision-archive-restore.
+
+Il parere dell architetto conclude la milestone archivi e consultazione e
+porta la priorita sul ciclo dei claim. L automazione ripristino-indice resta
+backlog ergonomico. Il prossimo candidato tecnico da verificare riguarda la
+visibilita di candidate_reconciliation nelle viste di memoria e nel Markdown
+del feedback. Il JSON conserva le osservazioni; i renderer attuali mostrano
+campi selezionati della decisione. Questa verifica resta da selezionare.
+
+## Confronto di candidati bibliografici e di altre fonti — 2026-12-04
+
+`memoria review claims-reconcile` prepara un confronto preview-only da almeno
+due input CandidateEvidenceClaimSet e soggetti scelti per ID esatto. Mantiene
+gli input separati e riusa i controlli della review, inclusi quelli della
+proposta bibliografica. Per dati reali conservare input e output nel data root
+esterno. I percorsi nella richiesta devono essere assoluti.
+
+```json
+{
+  "profile_ids": ["person:fixture:mario-1"],
+  "inputs": [
+    {"claims_json": "P:/.../bibliographic/candidate_evidence_claims.json"},
+    {
+      "claims_json": "P:/.../source-report/candidate_evidence_claims.json",
+      "quote_verification": "P:/.../source-report/quote-verification.json"
+    }
+  ]
+}
+```
+
+```powershell
+memoria review claims-reconcile --input <request.json> --source-documents-db <catalog.sqlite> --output-dir <nuovo-run>
+```
+
+Ogni input viene verificato tramite la review esistente. Vengono ricontrollate
+le referenze SourceReport presenti e le diagnostiche quote_verification
+opzionali. Il candidato bibliografico conserva la rigenerazione dalla proposta
+e dal packet acquisito. Il confronto verifica presenza dei documenti nel
+catalogo, attribuzione della fonte e coerenza degli ID soggetto dichiarati.
+La presenza nel catalogo conserva il proprio significato di controllo documentale.
+I contenuti e la pertinenza delle asserzioni restano da revisionare.
+
+Gli output sono reconciliation-request.json, copia byte-exact della richiesta,
+claim-reconciliation.json e claim-reconciliation.md. La richiesta di lavoro
+originaria puo essere rimossa dopo la preparazione. I set candidati, i report
+e gli input delle citazioni restano necessari per la riverifica. Retry identici
+riusano gli artifact e input diversi richiedono una nuova destinazione.
+
+I gruppi usano esclusivamente coppie profile_id/campo. Gli esiti lessicali sono
+single_candidate, same_value e different_values. Vengono conservate tutte le
+osservazioni con quote, metodo, confidence e provenienza originali. Una copia
+identica dello stesso claim conserva i riferimenti ai due input e conta come
+una osservazione. Claim ID uguali con contenuti differenti vengono rifiutati.
+L indipendenza delle fonti resta unassessed, l identita unreviewed e i flag di
+promozione e scrittura canonica false. La confidence resta quella dei singoli
+candidati. Le differenze di valore restano disponibili per la valutazione umana.
+
+Per presentare il confronto mentre si revisiona un input selezionato usare
+claims-preview con il nuovo riferimento.
+
+```powershell
+memoria review claims-preview --claims-json <input-selezionato.json> --source-documents-db <catalog.sqlite> --reconciliation <run>/claim-reconciliation.json --output-dir <nuova-preview>
+memoria review claims-wizard --manifest <nuova-preview>/candidate_claim_review_manifest.json --output <nuova-receipt.json>
+```
+
+Ogni claim selezionato deve appartenere al relativo input del confronto.
+`--claim-id` permette di limitare la review ai claim scelti. Restano disponibili
+quote_verification, confronti con trascrizioni e citazioni esplicite. Il manifest
+v1.5 lega il confronto tramite path e hash e il wizard mostra evidenze e valori
+degli altri candidati dello stesso gruppo. I manifest v1.1-v1.4 conservano il
+loro percorso. La riapertura e la conferma rigenerano il confronto dagli input.
+Modifiche ai candidati, report, testi delle diagnostiche o citazioni bloccano
+la review. La receipt conserva candidate_reconciliation con entrambe le
+osservazioni e il riferimento alla preview.
+
+Il feedback esistente da una needs_more_evidence motivata conserva questo
+contesto nella decisione collegata. I test verificano concordanze lessicali,
+divergenze, omonimi distinti, duplicati e manomissioni su fixture. E verificata
+anche una sessione del launcher in terminale con reviewer fixture e decisione
+di test needs_more_evidence. Il feedback contiene una azione offline con due
+osservazioni conservate ed execution_allowed=false, catalogo byte-identico.
+Percorsi della fixture in `.tmp-tests/reconciliation-launcher-demo.json`, fuori
+da Git. La review storica reale Istoreco attende ancora il bersaglio umano.
+
+## Dalla citazione a un nuovo candidato esplicito — 2026-12-04
+
+`memoria review citation-prepare` prepara un nuovo claim candidato da una
+proposta esplicita collegata a una citazione di un documento acquisito e
+registrato. Richiede il catalogo esistente e una sola citazione per proposta.
+Per dati reali conservare output, ricevuta di acquisizione, originale e indice
+nel data root esterno. Il caso Istoreco attende ancora la scelta del bersaglio
+storico da parte dell utente.
+
+```powershell
+memoria review citation-prepare --input <proposal.json> --source-documents-db <catalog.sqlite> --output-dir <nuovo-run-persistente>
+```
+
+La proposta seguente illustra la fixture sintetica usata nei test. Receipt e
+offset vanno scelti tramite retrieval e citation-packet sul documento selezionato.
+
+```json
+{
+  "subject_id": "person:fixture:mario-1",
+  "subject_name": "Mario Rossi",
+  "field": "birth.date",
+  "value": "12 maggio 1920",
+  "confidence": 0.5,
+  "citation_selection": {
+    "items": [{
+      "receipt_path": "<run-acquisizione>/acquisition-receipt.json",
+      "start": 20,
+      "end": 55,
+      "expected_quote": "Mario Rossi nato il 12 maggio 1920."
+    }]
+  }
+}
+```
+
+Nome e valore devono comparire letteralmente nella citazione, con confini di
+parola. Soggetto, campo e valore sono dichiarati dalla proposta. La confidence
+numerica finita fra 0 e 1 conserva il metodo explicit_request. E disponibile
+normalized_value opzionale, proposto esplicitamente. La corrispondenza letterale
+controlla i termini dichiarati. Pertinenza dell asserzione, equivalenze e identita
+richiedono la review umana. ID di soggetti distinti producono ID claim distinti
+anche per nomi uguali. Il collegamento al soggetto resta unreviewed.
+
+Il launcher riusa citation-packet per controllare originale, indice, catalogo,
+citazione e pagina/sezione, e EvidenceClaim per la rappresentazione comune.
+Conserva una copia byte-exact della proposta in citation-request.json. Il set
+candidate_evidence_claims.json lega questa copia, il packet, locator, hash
+originale, source_document_id e metodo explicit_bibliographic_citation_proposal.
+La proposta originaria di lavoro puo essere rimossa dopo la preparazione.
+Il documento acquisito e le sue evidenze restano necessari per la riverifica.
+
+L output include citation-selection.json e review/ con manifest, coda e Markdown
+del percorso claims-preview esistente. Tutti gli artifact restano preview-only,
+unreviewed e con scritture canoniche e promozione disabilitate. Il retry su input
+identico conserva i file; proposta diversa richiede una nuova destinazione.
+Una preparazione parziale dei file di proposta/candidati puo essere completata.
+Una preview di review interrotta con artifact incompleti richiede un nuovo output.
+
+```powershell
+memoria review claims-wizard --manifest <run>/review/candidate_claim_review_manifest.json --output <nuova-receipt.json>
+```
+
+Il wizard richiede un terminale interattivo. La preview e il wizard rigenerano
+il candidato dalla copia hash-bound della proposta e dalla citazione acquisita.
+La conferma ricontrolla gli input. Modifiche della proposta, del candidato,
+dell originale, dell indice o della selezione bloccano il percorso. Il nuovo
+set puo essere usato anche con claims-preview ordinario, che conserva questi
+controlli. Il packet citato viene mostrato nella coda e nella review.
+
+Una decisione needs_more_evidence confermata con nota puo alimentare il feedback
+esistente tramite claim ID e fonti candidate espliciti.
+
+```powershell
+memoria feedback actions --claim-review-receipt <receipt.json> --claim-id <claim-id> --suggested-source <source-id> --output-json <actions.json>
+```
+
+La verifica del 4 dicembre usa solo fixture sintetiche. Due gate del launcher
+confermano che claims-build richiede un report e claims-preview un set di
+candidati. Un test dell estrattore esistente conserva il gate claim_eligible.
+Il nuovo raccordo riusa i contratti della review e del feedback. Verificata anche
+una sessione del launcher in terminale con reviewer fixture, decisione di test
+needs_more_evidence e una sola azione offline con execution_allowed=false.
+Artifact di test nella directory ignorata indicata da
+`.tmp-tests/citation-launcher-demo.json`. La review storica reale resta aperta.
+
+## Dossier conservati selezionabili per asset_id — 2026-12-04
+
+Registrare esplicitamente gli archivi di lavoro verificati in un indice SQLite
+dedicato nel data root esterno. Il launcher ricalcola il dossier e controlla
+ricevuta, inventario e binding prima di registrare percorso e digest archivio,
+asset_id, fonte, titolo e metadati della decisione.
+
+```powershell
+memoria bibliography dossier-register --decision-receipt <decision-archive.json> --dossier-catalog <dossiers.sqlite>
+memoria bibliography dossier-list --dossier-catalog <dossiers.sqlite>
+memoria bibliography dossier-list --dossier-catalog <dossiers.sqlite> --asset-id <asset-id-esatto>
+memoria bibliography dossier-show --dossier-catalog <dossiers.sqlite> --asset-id <asset-id-esatto>
+```
+
+La prima registrazione crea l indice dedicato. Il retry sullo stesso archivio
+restituisce already_registered e conserva i byte dell indice. Registrazioni
+concorrenti dello stesso digest convergono su una voce. Un database esistente
+con tabelle di altro dominio viene rifiutato. Le letture aprono l indice in
+modalita read-only e un indice mancante produce errore.
+
+L elenco restituisce metadati `registered_snapshot` e disponibilita del
+percorso. `envelope_matches` indica corrispondenza del digest dell envelope
+con quello registrato. `missing`, `changed` e `unreadable_or_invalid` segnalano
+problemi del riferimento. Il dettaglio rilegge l archivio completo e verifica
+anche gli input. Mostra decisione, nota, revisore dichiarato, scadenza, domande
+di review e gli eventuali record indipendenti. Conserva stato unreviewed,
+claim_eligible=false e source_document_id nullo.
+
+Se piu archivi hanno lo stesso asset_id, il dettaglio e i consumer richiedono
+una scelta esplicita tramite `--archive-sha256 <digest-da-dossier-list>`.
+Il confronto di asset_id e esatto. Alias e somiglianze di nome richiedono i
+propri gate del dominio. La selezione verifica nuovamente archivio e metadati
+prima di passare il percorso ai consumer esistenti.
+
+```powershell
+memoria bibliography review-preflight --dossier-catalog <dossiers.sqlite> --asset-id <asset-id-esatto>
+memoria bibliography acquire-pdf --dossier-catalog <dossiers.sqlite> --asset-id <asset-id-esatto> --database <catalog.sqlite> --run-dir <run-acquisizione>
+```
+
+`--asset-id`, `--decision-receipt` e `--input` sono selezioni mutuamente
+esclusive. Nei consumer, `--dossier-catalog` e `--archive-sha256` richiedono
+`--asset-id`. Il risultato espone `dossier_selection` con percorso e digest
+verificati. Rinvii e scadenze mantengono i propri blocchi. La preview conserva
+il catalogo probatorio e l acquisizione richiede `--apply` esplicito.
+E possibile aggiungere `--restore-dir` alla selezione per asset_id per creare
+una nuova copia persistente dell archivio selezionato. Dopo lo spostamento di
+un archivio, ripristinarlo e registrare il nuovo archivio di lavoro. Le voci
+pregresse restano visibili con la propria disponibilita.
+
+### Consultazione reale Istoreco verificata
+
+Il 4 dicembre 2026 l indice dedicato e i report sono stati conservati nel run
+`P:\Comune\Me.Mo.Ri.a\risultati\runs\istoreco-dossier-catalog-20261204\`.
+`dossiers.sqlite` contiene una voce per `istoreco-cne-pdf-2020`, riferita al
+solo archivio ripristinato nel run `istoreco-archive-restore-20261204/restored/`.
+`registration.json`, `list.json`, `detail.json` e `preflight.json` conservano
+gli esiti dei quattro comandi. Il preflight selezionato tramite asset_id e
+ready_for_preview con applied=false. Il dettaglio espone quattro domande di
+review e il confronto SBN pregresso. Verificati gli hash dell indice e del
+wrapper prima/dopo le operazioni di lettura. La decisione originale conserva
+la scadenza del 13 dicembre e la review dei contenuti resta aperta.
+
+## Riapertura di archivi trasportati — 2026-12-04
+
+Copiare l intera directory dell archivio, includendo `original-decision.json`,
+`decision-archive.json` e `inputs/`. I percorsi registrati possono indicare un
+data root precedente. Il launcher verifica la copia presente accanto al file
+selezionato e ne prepara una nuova copia di lavoro persistente.
+
+```powershell
+memoria bibliography decision-archive-check --decision-receipt <copia>/decision-archive.json
+memoria bibliography decision-archive-restore --decision-receipt <copia>/decision-archive.json --run-dir <nuova-directory-persistente>
+memoria bibliography review-preflight --decision-receipt <nuova-directory-persistente>/decision-archive.json
+```
+
+Il check restituisce `storage_verified` dopo controllo di envelope, ricevuta,
+inventario, manifest e hash di tutti gli input presenti nel pacchetto. Verifica
+che le dipendenze dichiarate siano contenute nell inventario, inclusi draft,
+PDF, snapshot, record indipendenti e input SBN. Usa esclusivamente la copia
+trasportata. Riferimenti esterni, percorsi che escono dalla directory, file
+mancanti e hash diversi vengono rifiutati.
+
+Il ripristino copia gli input, riscrive i percorsi nel manifest e nel draft,
+ricalcola inventario e handoff e verifica il binding alla decisione originaria
+prima di pubblicare il nuovo `decision-archive.json`. Conserva i byte della
+ricevuta originale e i riferimenti di provenance. Il risultato `verified`
+espone anche `restored_from_archive_sha256`, digest dell archivio trasportato.
+Il ripristino funziona anche con le directory originarie rimosse e puo essere
+ripetuto dopo ulteriori trasporti dell archivio gia ripristinato.
+
+Una destinazione completa per lo stesso digest viene verificata e riusata.
+Una destinazione incompleta o associata a un altro archivio viene rifiutata.
+Per riprovare un ripristino interrotto scegliere una nuova directory.
+
+Preflight e acquisizione offrono anche il ripristino esplicito integrato.
+
+```powershell
+memoria bibliography review-preflight --decision-receipt <copia>/decision-archive.json --restore-dir <nuova-directory-persistente>
+memoria bibliography acquire-pdf --decision-receipt <copia>/decision-archive.json --restore-dir <nuova-directory-persistente> --database <catalog.sqlite> --run-dir <run-acquisizione>
+```
+
+`--restore-dir` richiede `--decision-receipt`. Il risultato include `restoration`
+con il percorso dell archivio di lavoro. Nei comandi successivi quel percorso
+puo essere passato direttamente a `--decision-receipt`. La directory persistente
+di ripristino viene creata anche in preview se richiesta con `--restore-dir`.
+La registrazione del documento richiede sempre `--apply` esplicito. Decisione,
+nota, revisore, scadenza e approval_id originari sono verificati e conservati.
+Rinvii e autorizzazioni scadute mantengono i rispettivi blocchi.
+
+I test verificano spostamenti di directory su Windows e rimozione delle origini
+su fixture sintetiche. Gli archivi di lavoro usano percorsi assoluti e richiedono
+un nuovo ripristino dopo uno spostamento. Il trasporto tra sistemi operativi con
+sintassi dei percorsi diversa resta da verificare. Per chiamate JSON ai comandi
+check e restore usare `{"decision_receipt_path":"<copia>/decision-archive.json"}`
+con `--input`; restore richiede anche `--run-dir`.
+
+### Ripristino reale Istoreco verificato
+
+Il 4 dicembre 2026 il run esterno
+`P:\Comune\Me.Mo.Ri.a\risultati\runs\istoreco-archive-restore-20261204\`
+ha conservato la copia trasportata in `transport/` e quella di lavoro in
+`restored/`. `package-check.json` riporta storage_verified su 9 input,
+`restore-report.json` verified e `preflight.json` ready_for_preview con
+applied=false. Usare `restored/decision-archive.json` per i consumer.
+Il digest dell archivio ripristinato e
+`958ef90adc55750bf7b1954e78506056db705098f7bcddde1494bdd85ac7b997`.
+La receipt resta byte-identica all originale con SHA-256
+`3e8a6a51ef27d141cdf8a139a424223771911921d905eaa3a22602e86ee5e46e`.
+Il controllo prima/dopo sui file originari e passato. Gli originali reali sono
+conservati; la rimozione delle origini e stata provata sulle sole fixture.
+
+## Archiviazione delle ricevute pregresse — 2026-12-04
+
+Per consolidare una decisione esistente scegliere una nuova directory nel
+data root esterno ed eseguire il launcher con la ricevuta originale disponibile.
+
+```powershell
+memoria bibliography decision-archive --decision-receipt <decision.json> --run-dir <nuova-directory-persistente>
+memoria bibliography decision-archive-audit --decision-receipt <directory-persistente>/decision-archive.json
+memoria bibliography review-preflight --decision-receipt <directory-persistente>/decision-archive.json
+```
+
+Il launcher conserva `original-decision.json` byte per byte e prepara `inputs/`
+con manifest persistente, inventario e dipendenze verificate. Il file
+`decision-archive.json` collega il digest dei byte della ricevuta, il digest
+della decisione e quello dell inventario. La sua pubblicazione avviene dopo
+la preparazione. Destinazioni esistenti sono rifiutate e un tentativo interrotto
+richiede una nuova destinazione. Gli input originali devono essere disponibili
+alla creazione dell archivio.
+
+L audit verifica copia originale, schema, digest e inventario, ricostruisce
+l handoff dalle copie e ripristina in memoria i soli percorsi originari per
+confrontarlo con il digest della decisione conservata. Questa proiezione serve
+al controllo del binding. I consumer usano le copie persistenti. Il rinvio,
+il revisore, la nota, la scadenza e il digest della decisione vengono letti
+dalla ricevuta originaria. Una decisione scaduta resta consultabile e il
+preflight ne blocca l acquisizione.
+
+`review-preflight` e `acquire-pdf --decision-receipt` accettano anche
+`decision-archive.json`. Preview e apply conservano l approval_id derivato dal
+digest della decisione originaria. Il risultato espone anche digest archivio,
+percorso e hash dei byte della ricevuta conservata e digest dell handoff sulle
+copie. Per ogni registrazione resta richiesto `--apply` esplicito.
+Una volta completato e verificato l archivio, questi consumer funzionano
+anche se gli originali temporanei sono assenti. L audit attesta integrita e
+binding, con revisore dichiarato e stato contenuti `unreviewed`.
+
+Sono supportate ricevute pregresse e ricevute che hanno gia `dossier_storage`.
+Per chiamate JSON, `decision-archive --input` richiede
+`{"decision_receipt_path":"<decision.json>"}` e `--run-dir`.
+`decision-archive-audit --input` richiede `{"archive_path":"<decision-archive.json>"}`.
+Gli archivi conservano percorsi assoluti. Per spostarli usare check e restore
+descritti nella sezione di apertura. La verifica della receipt originale continua a
+richiedere il suo manifest originario quando si usa direttamente quel file.
+
+## Conservazione persistente dei dossier — 2026-12-04
+
+Per i dati reali scegliere un run nel data root esterno. Il launcher prepara
+una copia verificata di PDF, snapshot, draft, dossier, osservazione della fonte,
+ledger e packet opzionale. Conserva anche record indipendenti e i tre input
+config/report/ledger dei confronti SBN. Il draft copiato punta al PDF e allo
+snapshot conservati. Il manifest risultante punta alle copie persistenti.
+
+```powershell
+memoria bibliography dossier-prepare --input <manifest-handoff.json> --run-dir <nuova-directory-persistente>
+memoria bibliography dossier-audit --input <audit-input.json>
+```
+
+L input di audit contiene `{"manifest_path":"<directory-persistente>/manifest.json"}`.
+La preparazione restituisce questo percorso, digest inventario, numero di file
+e digest handoff ricalcolato. `inventory.json` conserva i percorsi originari,
+gli hash delle copie e i digest del manifest e handoff originali. Per il draft
+riscritto conserva anche SHA-256 dei byte originari. L inventario viene scritto
+per ultimo. Directory gia esistenti vengono rifiutate. Un run interrotto rimane
+ispezionabile e richiede una nuova destinazione per riprovare.
+
+`review-wizard` prepara automaticamente una directory sorella dell output,
+`<nome-ricevuta>.inputs-<id-univoco>`, prima di presentare il dossier al revisore.
+Collocare quindi anche `--output` nel run persistente. Le copie preparate
+restano disponibili anche dopo annullamento o EOF, che terminano senza receipt.
+Un nuovo avvio usa una directory distinta. Alla conferma il wizard ricontrolla
+sia gli originali sia le copie. La nuova receipt conserva il riferimento al
+manifest persistente e il digest dell inventario. Preflight, preview e apply
+verificano inventario, copie e dossier tramite i consumer esistenti. Dopo
+la decisione questi comandi funzionano anche se gli originali vengono rimossi.
+
+Le ricevute pregresse restano leggibili col loro manifest originario. Il nuovo
+percorso riguarda le nuove decisioni. Per le ricevute gia emesse usare il percorso `decision-archive` descritto sopra.
+Le copie usano percorsi assoluti. Spostare l archivio richiede una gestione
+esplicita dei binding. Hash e inventario attestano integrita e legame degli
+input, con stato `unreviewed` e `claim_eligible=false`.
+
 ## Decisione bibliografica guidata — 2026-12-03
 
 `memoria bibliography review-wizard --input <manifest-handoff.json> --output <decision.json>`
@@ -44,6 +460,19 @@ I percorsi preesistenti `--input <approval.json>` restano supportati.
 Per chiamate JSON al preflight e disponibile anche
 `{"decision_receipt_path":"<decision.json>"}` come unico campo dell input.
 
+### Archivio reale Istoreco verificato
+
+Il 4 dicembre 2026 `decision-archive`, `decision-archive-audit` e
+`review-preflight` hanno completato il consolidamento nel run esterno
+`P:\Comune\Me.Mo.Ri.a\risultati\runs\istoreco-decision-archive-20261204\`.
+Usare `decision-archive.json` di questo run come `--decision-receipt` per
+riusare la decisione attraverso le copie persistenti. Il run conserva
+`original-decision.json`, `inputs/`, `archive-report.json`, `audit-report.json`
+e `preflight.json`. Audit verified e preflight ready_for_preview, applied=false.
+Confronto SHA-256 prima/dopo dell originale e confronto con la copia passati.
+La verifica dopo rimozione degli originali e stata eseguita sulle sole fixture.
+La review dei contenuti resta aperta e la scadenza resta quella del 13 dicembre.
+
 ### Percorso reale verificato e conservazione degli input
 
 Il 3 dicembre 2026 il percorso wizard → ricevuta → preflight → preview →
@@ -60,11 +489,11 @@ distinte; la qualificazione della pubblicazione resta aperta.
 
 Il manifest della decisione punta ancora a draft, snapshot e PDF
 pre-registrazione sotto `memoria-engine/.tmp-tests/`. È una dipendenza
-pregressa del dossier di autorizzazione, da consolidare in storage persistente.
+pregressa del manifest originale. Il nuovo archivio conserva copie persistenti.
 La sua ricostruzione tramite preflight richiede quegli input. Il retrieval
 del documento registrato usa invece ricevuta, originale e indice esterni.
 Una pulizia di `.tmp-tests/` potrebbe interrompere la ricostruzione del dossier;
-la collocazione pregressa resta una lacuna di conservazione da risolvere.
+per riusare la decisione dopo tale pulizia usare il nuovo archivio verificato.
 
 ### Retrieval mirato e decisioni sui contenuti
 
@@ -87,7 +516,7 @@ e quelle stampate vanno indicate separatamente quando differiscono.
 Il packet resta `unreviewed` e `claim_eligible=false`. Per collegarlo a una
 review di claim persona già espliciti, usare `review claims-preview` con
 `--citation-claim-id` e `--citation-selection`, quindi `review claims-wizard`.
-Un nuovo claim richiede il proprio percorso di estrazione e provenance.
+Per un nuovo candidato esplicito usare review citation-prepare, descritto in apertura.
 La conferma dell'acquisizione riguarda l'asset; le decisioni sui contenuti
 richiedono una successiva conferma umana nel relativo wizard.
 

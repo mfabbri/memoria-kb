@@ -1,4 +1,209 @@
-# Focus operativo Me.Mo.Ri.A — 2026-12-03
+# Focus operativo Me.Mo.Ri.A — 2026-12-04
+
+## Sintesi della sessione e priorita confermata — 2026-12-04
+
+Il parere dell architetto conferma l allineamento al contratto source-first.
+I sedici incrementi su conservazione, archivi, ripristino e indice hanno chiuso
+la dipendenza operativa del dossier da input temporanei. La priorita successiva
+e avanzare nel percorso documento identificabile, nuovo candidato, confronto,
+review umana e feedback. Il collegamento automatico ripristino-indice resta
+backlog ergonomico, da anticipare davanti a un impedimento operativo dimostrato.
+
+Il launcher completa ora su fixture il percorso citation-packet,
+citation-prepare, claims-reconcile, claims-preview con reconciliation,
+claims-wizard e feedback actions. Le proposte esplicite restano unreviewed.
+La riconciliazione confronta valori letterali per ID soggetto e campo esatti,
+conserva divergenze e provenance e mantiene l indipendenza delle fonti
+unassessed. Le sessioni interattive con reviewer fixture e needs_more_evidence
+sono prove tecniche su dati sintetici. I gate registrati sono descritti nelle
+sezioni seguenti; le suite successive includono controlli gia eseguiti.
+
+Sul caso reale Istoreco il PDF e registrato come SourceDocument
+`bibliography:istoreco_cne:089fef101b4c282b1290`, unreviewed. Il run esterno
+`risultati/runs/istoreco-dossier-catalog-20261204/` conserva indice e report di
+consultazione per `istoreco-cne-pdf-2020`. L archivio di lavoro e
+`risultati/runs/istoreco-archive-restore-20261204/restored/decision-archive.json`.
+La decisione originaria conserva la scadenza del 13 dicembre 2026 e il preflight
+la ricontrolla a ogni uso. La review contenuti resta partial, in attesa del
+bersaglio umano. Il passaggio disponibile nomina Gerolamo Andreoli; il legame
+con Dino resta privo di riscontro. Qualificazione editoriale ancora aperta.
+
+Prossimo candidato tecnico non selezionato, esporre il contesto completo del
+confronto nelle viste di memoria e nel feedback leggibile. La receipt e il
+JSON delle azioni conservano candidate_reconciliation. La proiezione degli
+eventi in research_memory_view e il renderer Markdown delle azioni mostrano
+attualmente campi selezionati della decisione. Prima di implementare il
+raccordo, verificarne il comportamento su fixture tramite i consumer esistenti.
+
+## Candidati bibliografici confrontati con altre fonti — 2026-12-04
+
+Quattro incrementi autorizzati verificano su fixture il gap multi-input,
+aggiungono review claims-reconcile, integrano il contesto nella review e
+conservano il confronto nel feedback. Le preview singole funzionano; la
+fusione diretta in un set bibliografico viene rifiutata dal binding originario.
+La nuova preview conserva gli input separati e raggruppa osservazioni per
+profile_id e campo esatti. Mantiene citazioni, locator bibliografici, metodi,
+confidence e riferimenti ai report. Catalogo e attribuzione di fonte sono
+ricontrollati. Diagnostiche citazioni opzionali conservate e riverificate.
+
+Esiti lessicali single_candidate, same_value e different_values. Le copie
+identiche dello stesso claim conservano riferimenti multipli e contano una
+volta; ID uguali con contenuti diversi vengono rifiutati. Omonimi con ID
+distinti restano separati. Indipendenza delle fonti unassessed, identita e
+contenuti unreviewed. Il confronto mantiene le differenze per la review umana.
+
+claims-preview --reconciliation genera manifest v1.5. Il wizard mostra anche
+valore ed evidenza degli altri candidati e rigenera il confronto alla conferma.
+La receipt e il feedback conservano entrambe le osservazioni. Restano supportati
+i manifest v1.1-v1.4. La richiesta e copiata byte per byte nell output.
+
+13 nuovi test e 63 di compatibilita, con 102 subtest complessivi, passati su
+fixture offline. Inclusi quote diagnostics e claim selection in v1.5, fonte o
+soggetto incoerenti, peer alterato alla conferma, copia richiesta riapribile,
+concordanze, divergenze, omonimi e duplicati. Ruff mirato verde; I001/UP035 CLI
+preesistenti. Verificato launcher in terminale su fixture Mario Rossi con due
+date proposte, reviewer fixture, decisione di test needs_more_evidence e una
+azione di feedback offline, execution_allowed=false, catalogo byte-identico.
+Percorsi sintetici in .tmp-tests/reconciliation-launcher-demo.json, fuori Git.
+
+Nessuna nuova ricerca, review reale o modifica canonica. Review Istoreco
+partial e bersaglio umano atteso. Prossimo candidato tecnico non selezionato,
+esporre il nuovo contesto di confronto nelle viste di memoria e nel feedback
+leggibile, verificando prima i consumer esistenti.
+
+
+## Dalla citazione al nuovo candidato e feedback su fixture — 2026-12-04
+
+Su richiesta utente dopo parere architetto, quattro incrementi verificano il
+gap su fixture, aggiungono review citation-prepare, integrano la riverifica
+nella review e dimostrano il seguito wizard/feedback offline. Filone archivi
+concluso; il collegamento ripristino-indice resta backlog ergonomico.
+
+Le fixture del launcher mostrano che citation-packet e disponibile, claims-build
+richiede un report e claims-preview un candidato gia preparato. L estrattore
+esistente mantiene il gate claim_eligible. Il nuovo raccordo riceve soggetto
+per ID esatto, nome, campo, valore, confidence e una sola citazione. Controlla
+presenza letterale di nome/valore, riusa il packet e il modello EvidenceClaim,
+produce CandidateEvidenceClaimSet e preview standard. La proposta e copiata
+byte per byte nell output. Il suo originale di lavoro puo essere rimosso.
+Claim, citazione, locator, hash originale e soggetto restano legati e unreviewed.
+La presenza letterale controlla i termini. Pertinenza dell asserzione e identita
+restano soggette alla review umana. Omonimi con ID distinti restano distinti.
+
+15 test nuovi e 62 di compatibilita, con 73 subtest complessivi, passati su
+fixture offline. Inclusi proposta/candidato alterati, citazione discordante,
+originale cambiato alla conferma, copia proposta riapribile, retry, catalogo
+byte-identico e feedback con citazione conservata. Ruff mirato verde;
+I001/UP035 della CLI preesistenti. Verificato launcher in terminale interattivo
+su candidato sintetico Mario Rossi, reviewer fixture, decisione di test
+needs_more_evidence e feedback actions con una azione, execution_allowed=false.
+Percorsi della fixture in .tmp-tests/citation-launcher-demo.json, fuori da Git.
+
+Nessuna nuova ricerca, review reale o modifica canonica. Review Istoreco partial,
+bersaglio umano ancora atteso. Prossimo candidato tecnico non selezionato,
+verificare su fixture l integrazione dei nuovi candidati bibliografici nella
+riconciliazione con candidati di altre fonti, mantenendo soggetti per ID esatto.
+
+
+## Dossier selezionabili per asset_id — 2026-12-04
+
+Quattro incrementi completano registrazione verificata in indice SQLite
+dedicato, elenco/dettaglio per asset_id esatto, selezione nei consumer e
+prova reale Istoreco. dossier-register conserva digest archivio e decisione,
+asset_id, titolo, fonte e percorso. Retry identico e concorrenza producono una
+voce. dossier-list espone snapshot registrati e disponibilita dell envelope.
+dossier-show rilegge l archivio completo e presenta nota, revisore dichiarato,
+scadenza, domande e record indipendenti. Preflight e acquire-pdf accettano
+asset-id con dossier-catalog. Piu corrispondenze richiedono archive-sha256
+esplicito. La selezione ricalcola il dossier e verifica i metadati registrati.
+
+13 nuovi test e 54 di compatibilita, con 10 subtest complessivi, passati su
+fixture offline. Coperti retry, concorrenza, ricerca esatta, ambiguita fra
+rinvio e autorizzazione, metadata e input alterati, percorsi mancanti,
+scadenza, preview/apply/retry e conservazione dei byte nelle letture.
+Ruff mirato verde, CLI I001/UP035 preesistenti. Nel run esterno
+risultati/runs/istoreco-dossier-catalog-20261204/ sono conservati dossiers.sqlite,
+registration.json, list.json, detail.json e preflight.json. Registrato il solo
+archivio ripristinato 958ef90adc55750bf7b1954e78506056db705098f7bcddde1494bdd85ac7b997
+per asset istoreco-cne-pdf-2020. Elenco una voce, dettaglio quattro domande e
+confronto SBN conservato; preflight per asset ready_for_preview, applied=false.
+Hash di indice e wrapper invariati dopo elenco/dettaglio/preflight.
+Nessuna nuova ricerca, decisione o acquisizione reale apply. Review contenuti
+Istoreco partial in attesa di bersaglio umano. L indice contiene archivi
+registrati esplicitamente e le copie multiple richiedono il digest scelto.
+Prossimo candidato funzionale non selezionato, collegare ripristino e
+registrazione nell indice per gestire riferimenti divenuti mancanti.
+
+
+## Archivi riaperti dopo trasporto — 2026-12-04
+
+Quattro incrementi completano check del pacchetto trasportato, ripristino in
+nuova directory persistente, opzione restore-dir dei consumer e prova reale.
+decision-archive-check verifica esclusivamente copia e inventario locali.
+decision-archive-restore riscrive percorsi di manifest e draft nelle copie,
+verifica l handoff originario prima della pubblicazione e conserva receipt,
+nota, revisore, scadenza e approval_id. Preflight e acquire-pdf possono usare
+restore-dir esplicito, con retry sullo stesso archivio completato. Una
+destinazione incompleta o associata a un altro digest viene rifiutata.
+
+13 nuovi test e 41 di compatibilita, con 7 subtest, passati su fixture offline.
+Coperti origine rimossa, secondo trasporto/ripristino, SBN e record indipendenti,
+preview/apply/retry, scadenza, rinvio, riferimenti esterni e traversal.
+Ruff mirato verde, CLI I001/UP035 preesistenti. Sul caso reale il pacchetto e
+stato copiato nel run esterno risultati/runs/istoreco-archive-restore-20261204/.
+package-check.json registra storage_verified su 9 file; restore-report.json
+registra verified; preflight.json ready_for_preview, applied=false.
+Usare restored/decision-archive.json per i consumer sulla copia ripristinata.
+Digest nuovo archivio 958ef90adc55750bf7b1954e78506056db705098f7bcddde1494bdd85ac7b997,
+legato al precedente 9ca6d6405721c1140a3ba3edcc6757d56630368e1c7efe0e0dfcdd5bc9120e27.
+Confronti hash di wrapper e receipt originari prima/dopo e copia receipt passati.
+Originali reali conservati, nessuna nuova ricerca, decisione o acquisizione apply.
+La rimozione dell origine e provata sulle fixture. Review contenuti Istoreco
+ancora partial e bersaglio umano atteso. Gli archivi di lavoro usano percorsi
+assoluti e richiedono un nuovo ripristino a ogni spostamento. Trasporto fra
+sistemi operativi con sintassi diversa ancora da verificare.
+La successiva selezione per asset_id dal launcher e descritta nella sezione
+di apertura.
+
+
+## Ricevute pregresse consolidate — 2026-12-04
+
+Quattro incrementi autorizzati completano creazione archivio dal launcher,
+audit del binding originario, integrazione nei consumer e consolidamento reale
+Istoreco. decision-archive conserva la ricevuta byte per byte e le dipendenze
+in inputs/. decision-archive-audit ricostruisce l handoff sulle copie e verifica
+il digest originario ripristinando in memoria i soli percorsi originali.
+Preflight e acquire-pdf accettano decision-archive.json e conservano decisione,
+revisore, nota, scadenza e approval_id originari. Rinvii e scadenze restano efficaci.
+
+11 test nuovi e 30 di compatibilita, con 7 subtest, passati su fixture offline,
+inclusi rimozione originali, SBN, record indipendenti, preview/apply e retry.
+Ruff mirato verde, CLI I001/UP035 preesistenti. Archivio reale nel data root
+esterno risultati/runs/istoreco-decision-archive-20261204/, con archive-report,
+audit-report e preflight. Audit verified, preflight ready_for_preview,
+applied=false. Receipt originale e copia SHA-256
+3e8a6a51ef27d141cdf8a139a424223771911921d905eaa3a22602e86ee5e46e,
+digest decisione f51709ca21196b9d30a1d783e6951f690ab36606df0e1351f01d27540f8f351e.
+Per riusare l autorizzazione conservata usare il decision-archive.json del
+nuovo run. Contenuti unreviewed e review Istoreco partial in attesa del bersaglio
+umano. Originali reali conservati, nessuna nuova ricerca o acquisizione apply.
+La successiva riapertura dopo trasporto e descritta nella sezione di apertura.
+
+
+## Dossier persistenti dal launcher — 2026-12-04
+
+Su richiesta utente dopo consultazione architetto, quattro incrementi
+implementano preparazione persistente, audit inventario/hash, preparazione
+automatica nel wizard e verifica nei consumer receipt. dossier-prepare conserva
+tutte le dipendenze del manifest supportato, inclusi record indipendenti e SBN.
+Il wizard crea copie accanto alla nuova receipt nel run scelto. Per dati reali
+scegliere sempre il data root esterno. L inventario conserva provenance e hash.
+Preflight, preview e apply sulle nuove receipt verificano le copie e funzionano
+anche dopo rimozione degli originali temporanei. Gate su fixture offline.
+La review Istoreco resta partial in attesa del bersaglio umano. La ricevuta
+reale pregressa mantiene i riferimenti originari. Il consolidamento successivo
+tramite archivio e descritto nella sezione di apertura.
+
 
 ## Retrieval Istoreco e review ancora aperta — 2026-12-03
 

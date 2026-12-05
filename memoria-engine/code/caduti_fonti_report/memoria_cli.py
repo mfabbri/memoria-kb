@@ -1198,6 +1198,36 @@ def _command_review_targets(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_review_claims_reconcile(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.candidate_claim_reconciliation import prepare_claim_reconciliation
+
+    try:
+        report = prepare_claim_reconciliation(
+            request_json=Path(args.input), database=Path(args.source_documents_db), output_dir=Path(args.output_dir))
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
+        print(f"ERROR review claims-reconcile: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"reconciliation_path": str(Path(args.output_dir).resolve() / "claim-reconciliation.json"),
+                      "claim_count": report["claim_count"], "group_count": report["group_count"],
+                      "review_status": "unreviewed", "canonical_write_allowed": False}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _command_review_citation_prepare(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.bibliographic_citation_claims import prepare_citation_claim
+
+    try:
+        report = prepare_citation_claim(
+            request_json=Path(args.input), source_documents_db=Path(args.source_documents_db),
+            output_dir=Path(args.output_dir),
+        )
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
+        print(f"ERROR review citation-prepare: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _command_review_claims_build(args: argparse.Namespace) -> int:
     from caduti_fonti_report.document_analysis.candidate_evidence_claims import build_source_report_candidate_claims
 
@@ -1231,6 +1261,7 @@ def _command_review_claims_preview(args: argparse.Namespace) -> int:
             transcription_document_id=args.transcription_document_id,
             citation_claim_id=args.citation_claim_id,
             citation_selection=Path(args.citation_selection) if args.citation_selection else None,
+            reconciliation_json=Path(args.reconciliation) if args.reconciliation else None,
         )
     except (OSError, UnicodeError, ValueError, TypeError) as exc:
         print(f"ERROR review claims-preview: {exc}", file=sys.stderr)
@@ -3809,11 +3840,45 @@ def _command_bibliography_preview(args: argparse.Namespace) -> int:
 
 def _command_bibliography_offline(args: argparse.Namespace) -> int:
     try:
-        if getattr(args, "decision_receipt", None) is not None:
+        dossier_selection = None
+        if args.bibliography_command in ("review-preflight", "acquire-pdf"):
+            if args.asset_id is not None:
+                from .document_analysis.bibliographic_dossier_catalog import select_dossier
+
+                if args.dossier_catalog is None:
+                    raise ValueError("--asset-id requires --dossier-catalog")
+                dossier_selection = select_dossier(args.dossier_catalog, args.asset_id, args.archive_sha256)
+                args.decision_receipt = Path(dossier_selection["archive_path"])
+            elif args.dossier_catalog is not None or args.archive_sha256 is not None:
+                raise ValueError("Dossier catalog selection requires --asset-id")
+        if args.bibliography_command in ("dossier-list", "dossier-show"):
+            payload = {}
+        elif getattr(args, "decision_receipt", None) is not None:
             payload = {"decision_receipt_path": str(args.decision_receipt)}
         else:
             payload = json.loads(args.input.read_text(encoding="utf-8"))
-        if args.bibliography_command == "bnf-search":
+        restoration = None
+        if getattr(args, "restore_dir", None) is not None:
+            from .document_analysis.bibliographic_archive_restore import restore_decision_archive
+
+            if args.decision_receipt is None:
+                raise ValueError("--restore-dir requires --decision-receipt")
+            restoration = restore_decision_archive(args.decision_receipt, args.restore_dir)
+            args.decision_receipt = Path(restoration["archive_path"])
+            payload = {"decision_receipt_path": str(args.decision_receipt)}
+        if args.bibliography_command == "dossier-register":
+            from .document_analysis.bibliographic_dossier_catalog import register_dossier
+
+            result = register_dossier(Path(payload["decision_receipt_path"]), args.dossier_catalog)
+        elif args.bibliography_command == "dossier-list":
+            from .document_analysis.bibliographic_dossier_catalog import list_dossiers
+
+            result = list_dossiers(args.dossier_catalog, args.asset_id)
+        elif args.bibliography_command == "dossier-show":
+            from .document_analysis.bibliographic_dossier_catalog import show_dossier
+
+            result = show_dossier(args.dossier_catalog, args.asset_id, args.archive_sha256)
+        elif args.bibliography_command == "bnf-search":
             report = run_bnf_search(payload, args.run_dir)
             result = {"report": str(args.run_dir / "bnf-report.json"), "status": report["status"],
                       "requests": report["requests"], "record_count": report["record_count"],
@@ -3841,6 +3906,30 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
             result = institutional_evidence(payload)
         elif args.bibliography_command == "publication-source-packet":
             result = publication_source_packet(payload)
+        elif args.bibliography_command == "decision-archive-check":
+            from .document_analysis.bibliographic_archive_restore import check_archive_package
+
+            result = check_archive_package(Path(payload["decision_receipt_path"]))
+        elif args.bibliography_command == "decision-archive-restore":
+            from .document_analysis.bibliographic_archive_restore import restore_decision_archive
+
+            result = restore_decision_archive(Path(payload["decision_receipt_path"]), args.run_dir)
+        elif args.bibliography_command == "decision-archive":
+            from .document_analysis.bibliographic_decision_archive import archive_decision
+
+            result = archive_decision(Path(payload["decision_receipt_path"]), args.run_dir)
+        elif args.bibliography_command == "decision-archive-audit":
+            from .document_analysis.bibliographic_decision_archive import audit_decision_archive
+
+            result = audit_decision_archive(Path(payload.get("decision_receipt_path") or payload["archive_path"]))
+        elif args.bibliography_command == "dossier-prepare":
+            from .document_analysis.bibliographic_dossier_storage import prepare_dossier
+
+            result = prepare_dossier(payload, args.run_dir)
+        elif args.bibliography_command == "dossier-audit":
+            from .document_analysis.bibliographic_dossier_storage import audit_dossier
+
+            result = audit_dossier(Path(payload["manifest_path"]))
         elif args.bibliography_command == "review-wizard":
             def ask_bibliographic(prompt):
                 print(prompt, end="", file=sys.stderr, flush=True)
@@ -3954,6 +4043,10 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, IndexError, TypeError, sqlite3.Error) as exc:
         print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
         return 2
+    if dossier_selection is not None:
+        result["dossier_selection"] = dossier_selection
+    if restoration is not None:
+        result["restoration"] = restoration
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if args.bibliography_command in ("z3950-search", "bnf-search") and result["status"] == "failed":
         return 2
@@ -3969,8 +4062,17 @@ def build_parser() -> argparse.ArgumentParser:
     bibliography_preview = bibliography_subparsers.add_parser("preview", help="Normalizza record bibliografici JSON senza rete o DB.")
     bibliography_preview.add_argument("--input", required=True, type=Path, help="Fixture JSON di record bibliografici.")
     bibliography_preview.set_defaults(handler=_command_bibliography_preview)
-    for name in ("review-wizard", "bnf-search", "bnf-audit", "adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search", "z3950-inspect", "z3950-istoreco-compare", "z3950-coverage", "z3950-runs-compare", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "independent-catalog-audit", "independent-edition-record", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
+    for name in ("dossier-register", "dossier-list", "dossier-show", "decision-archive-check", "decision-archive-restore", "decision-archive", "decision-archive-audit", "dossier-prepare", "dossier-audit", "review-wizard", "bnf-search", "bnf-audit", "adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search", "z3950-inspect", "z3950-istoreco-compare", "z3950-coverage", "z3950-runs-compare", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "independent-catalog-audit", "independent-edition-record", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
         help_text = {
+            "dossier-register": "Registra un archivio verificato nell indice dei dossier.",
+            "dossier-list": "Elenca i dossier registrati, filtrando per asset_id esatto.",
+            "dossier-show": "Mostra il dossier verificato selezionato per asset_id esatto.",
+            "decision-archive-check": "Verifica i byte di una copia trasportata senza leggere il percorso originario.",
+            "decision-archive-restore": "Ripristina una copia trasportata in una nuova directory persistente.",
+            "decision-archive": "Conserva una ricevuta esistente con gli input persistenti del dossier.",
+            "decision-archive-audit": "Verifica archivio e binding della decisione originaria.",
+            "dossier-prepare": "Conserva gli input del dossier in una nuova directory persistente.",
+            "dossier-audit": "Verifica inventario, hash e binding di un dossier conservato.",
             "review-wizard": "Raccoglie una decisione umana sul dossier bibliografico e salva una ricevuta.",
             "bnf-search": "Recherche BnF SRU limitee a une requete et dix notices.",
             "bnf-audit": "Verifica offline ledger, XML e titoli BnF contro il packet editoriale.",
@@ -4003,12 +4105,24 @@ def build_parser() -> argparse.ArgumentParser:
             "z3950-runs-compare": "Confronta col packet Istoreco schede verificate in run SBN distinti.",
         }.get(name, "Operazione bibliografica offline su fixture JSON.")
         command = bibliography_subparsers.add_parser(name, help=help_text)
-        if name in ("review-preflight", "acquire-pdf"):
+        if name in ("dossier-list", "dossier-show"):
+            command.add_argument("--asset-id", required=name == "dossier-show")
+            if name == "dossier-show":
+                command.add_argument("--archive-sha256")
+        elif name in ("review-preflight", "acquire-pdf", "dossier-register", "decision-archive", "decision-archive-audit", "decision-archive-check", "decision-archive-restore"):
             selection = command.add_mutually_exclusive_group(required=True)
             selection.add_argument("--input", type=Path)
             selection.add_argument("--decision-receipt", type=Path)
+            if name in ("review-preflight", "acquire-pdf"):
+                selection.add_argument("--asset-id")
         else:
             command.add_argument("--input", required=True, type=Path)
+        if name in ("dossier-register", "dossier-list", "dossier-show", "review-preflight", "acquire-pdf"):
+            command.add_argument("--dossier-catalog", type=Path,
+                                 required=name in ("dossier-register", "dossier-list", "dossier-show"))
+        if name in ("review-preflight", "acquire-pdf"):
+            command.add_argument("--archive-sha256")
+            command.add_argument("--restore-dir", type=Path, help="Ripristina prima il pacchetto in una directory persistente.")
         if name == "review-wizard":
             command.add_argument("--output", required=True, type=Path)
         if name in ("acquire-text", "acquire-pdf", "acquire-epub"):
@@ -4032,7 +4146,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "publication-dossier":
             command.add_argument("--index-pages", nargs="+", type=int, default=[3, 4, 5, 6])
             command.add_argument("--credits-page", type=int, default=2)
-        if name in ("bnf-search", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search"):
+        if name in ("decision-archive-restore", "decision-archive", "dossier-prepare", "bnf-search", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search"):
             command.add_argument("--run-dir", required=True, type=Path)
         if name in ("availability", "catalog-query"):
             command.add_argument("--catalog", type=Path, help="Nuovo snapshot JSON separato dal DB probatorio.")
@@ -4239,6 +4353,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     review = subparsers.add_parser("review", help="Bridge read-only dei workflow review MVP.")
     review_subparsers = review.add_subparsers(dest="review_command", required=True)
+    review_claims_reconcile = review_subparsers.add_parser(
+        "claims-reconcile", help="Confronta candidati da input verificati per ID soggetto esatto, in preview.")
+    review_claims_reconcile.add_argument("--input", required=True, help="Richiesta con profile_ids e input candidati espliciti.")
+    review_claims_reconcile.add_argument("--source-documents-db", required=True, help="Catalogo SourceDocument esistente.")
+    review_claims_reconcile.add_argument("--output-dir", required=True, help="Nuova directory o preview identica.")
+    review_claims_reconcile.set_defaults(handler=_command_review_claims_reconcile)
+    review_citation_prepare = review_subparsers.add_parser(
+        "citation-prepare", help="Prepara un nuovo candidato esplicito da una citazione bibliografica verificata.")
+    review_citation_prepare.add_argument("--input", required=True, help="Proposta con soggetto, asserzione e selezione esatta.")
+    review_citation_prepare.add_argument("--source-documents-db", required=True, help="Catalogo esistente, letto senza modifiche.")
+    review_citation_prepare.add_argument("--output-dir", required=True, help="Directory nuova o preparazione identica.")
+    review_citation_prepare.set_defaults(handler=_command_review_citation_prepare)
     review_claims_build = review_subparsers.add_parser(
         "claims-build", help="Converte un profilo esplicito del report fonte in claim candidati hash-bound.")
     review_claims_build.add_argument("--report-json", required=True, help="SourceResearchReport esplicito.")
@@ -4259,6 +4385,7 @@ def build_parser() -> argparse.ArgumentParser:
     review_claims_preview.add_argument("--transcription-document-id", help="ID esatto dell'immagine trascritta da confrontare.")
     review_claims_preview.add_argument("--citation-claim-id", help="Claim selezionato per una citazione bibliografica.")
     review_claims_preview.add_argument("--citation-selection", help="Selezione dei passaggi verificabili per citation-packet.")
+    review_claims_preview.add_argument("--reconciliation", help="Preview claims-reconcile da riverificare e mostrare nella review.")
     review_claims_preview.add_argument("--output-dir", required=True, help="Directory nuova o preview precedente identica.")
     review_claims_preview.set_defaults(handler=_command_review_claims_preview)
     review_claims_prepare = review_subparsers.add_parser(

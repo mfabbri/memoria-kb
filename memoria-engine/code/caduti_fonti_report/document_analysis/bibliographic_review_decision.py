@@ -8,6 +8,7 @@ import os
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from .bibliographic_review_handoff import _digest, review_handoff
 
@@ -34,10 +35,15 @@ def _approval(receipt: dict, handoff: dict) -> dict:
 
 def _publish(receipt: dict, output: Path) -> None:
     """Publish a complete new receipt without overwriting a concurrent decision."""
+    _publish_bytes((json.dumps(receipt, ensure_ascii=False, indent=2) + "\n").encode(), output)
+
+
+def _publish_bytes(raw: bytes, output: Path) -> None:
+    """Publish complete bytes exclusively, reusing the receipt publication contract."""
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:
         temporary = Path(stream.name)
-        stream.write((json.dumps(receipt, ensure_ascii=False, indent=2) + "\n").encode())
+        stream.write(raw)
         stream.flush()
         os.fsync(stream.fileno())
     try:
@@ -49,16 +55,15 @@ def _publish(receipt: dict, output: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def load_bibliographic_decision(path: Path) -> tuple[dict, dict]:
-    """Revalidate the receipt and recompute its current source-bound handoff."""
-    receipt = json.loads(path.read_bytes())
+def validate_bibliographic_receipt(receipt: dict) -> None:
+    """Check a decision's content and digest independently of its stored input paths."""
     if not isinstance(receipt, dict):
         raise ValueError("Invalid bibliographic decision receipt")
     expected_keys = {"type", "schema_version", "manifest", "handoff_sha256", "decision",
                      "reviewer_id", "reviewer_identity_authenticated", "note", "decision_at",
                      "expires_at", "unresolved_items_acknowledged", "authorized_scope",
                      "source_document_id", "review_status", "claim_eligible", "receipt_sha256"}
-    if (set(receipt) != expected_keys or receipt.get("type") != "BibliographicReviewDecisionReceipt"
+    if (set(receipt) - {"dossier_storage"} != expected_keys or receipt.get("type") != "BibliographicReviewDecisionReceipt"
             or receipt.get("schema_version") != 1 or receipt.get("decision") not in {"authorize", "defer"}
             or receipt.get("receipt_sha256") != _digest({k: v for k, v in receipt.items() if k != "receipt_sha256"})
             or receipt.get("source_document_id") is not None or receipt.get("claim_eligible") is not False
@@ -76,18 +81,45 @@ def load_bibliographic_decision(path: Path) -> tuple[dict, dict]:
             raise ValueError("Invalid authorization scope or expiry")
     elif receipt["expires_at"] is not None or receipt["unresolved_items_acknowledged"] is not False:
         raise ValueError("A deferred decision cannot authorize acquisition")
+
+
+def _load_decision_context(path: Path) -> tuple[dict, dict, dict, dict]:
+    receipt = json.loads(path.read_bytes())
+    if isinstance(receipt, dict) and receipt.get("type") == "BibliographicDecisionArchive":
+        from .bibliographic_decision_archive import load_decision_archive
+
+        return load_decision_archive(path)
+    validate_bibliographic_receipt(receipt)
+    if "dossier_storage" in receipt:
+        from .bibliographic_dossier_storage import audit_dossier
+
+        storage = receipt["dossier_storage"]
+        if (not isinstance(storage, dict) or set(storage) != {"manifest_path", "inventory_sha256"}
+                or not isinstance(storage["manifest_path"], str)
+                or not isinstance(storage["inventory_sha256"], str) or len(storage["inventory_sha256"]) != 64):
+            raise ValueError("Invalid persistent dossier binding")
+        audit = audit_dossier(Path(storage["manifest_path"]), expected_digest=storage["inventory_sha256"])
+        saved = json.loads(Path(audit["manifest_path"]).read_bytes())
+        if saved != receipt["manifest"]:
+            raise ValueError("Receipt does not bind to the persistent dossier manifest")
     handoff = review_handoff(receipt["manifest"])
     if handoff["handoff_sha256"] != receipt["handoff_sha256"]:
         raise ValueError("Bibliographic dossier changed since the decision")
+    return receipt, handoff, receipt["manifest"], {}
+
+
+def load_bibliographic_decision(path: Path) -> tuple[dict, dict]:
+    """Revalidate an original receipt or an archive using its preserved inputs."""
+    receipt, handoff, _manifest, _archive = _load_decision_context(path)
     return receipt, handoff
 
 
 def _checked_preflight(path: Path) -> tuple[dict, dict]:
     from .bibliographic_review_handoff import review_preflight
 
-    receipt, handoff = load_bibliographic_decision(path)
+    receipt, handoff, manifest, archive = _load_decision_context(path)
     approval = _approval(receipt, handoff)
-    result = review_preflight({"manifest": receipt["manifest"], "approval": approval})
+    result = review_preflight({"manifest": manifest, "approval": approval})
     if receipt["decision"] == "defer":
         result.update(status="blocked", reasons=["decision_deferred"])
     result["decision"] = receipt["decision"]
@@ -96,6 +128,8 @@ def _checked_preflight(path: Path) -> tuple[dict, dict]:
                                   "handoff_sha256": receipt["handoff_sha256"],
                                   "reviewer_id": receipt["reviewer_id"],
                                   "reviewer_identity_authenticated": False}
+    if archive:
+        result["decision_receipt"].update(archive)
     return approval, result
 
 
@@ -125,7 +159,12 @@ def run_bibliographic_review_wizard(manifest: dict, output: Path, *, input_fn=in
     """Collect a declared reviewer's explicit decision, checking sources again at confirmation."""
     if output.exists():
         raise ValueError("Decision output already exists; choose a new receipt path")
-    manifest = copy.deepcopy(manifest)
+    from .bibliographic_dossier_storage import audit_dossier, prepare_dossier
+
+    original_manifest = copy.deepcopy(manifest)
+    original_digest = review_handoff(original_manifest)["handoff_sha256"]
+    storage = prepare_dossier(manifest, output.with_name(output.stem + ".inputs-" + uuid4().hex))
+    manifest = json.loads(Path(storage["manifest_path"]).read_bytes())
     handoff = review_handoff(manifest)
     request = handoff["acquisition_request"]
     output_fn("Dossier bibliografico " + handoff["handoff_sha256"])
@@ -163,8 +202,10 @@ def run_bibliographic_review_wizard(manifest: dict, output: Path, *, input_fn=in
             return {"status": "cancelled", "receipt": None, "applied": False}
     except (EOFError, KeyboardInterrupt):
         return {"status": "cancelled", "receipt": None, "applied": False}
-    if review_handoff(manifest)["handoff_sha256"] != handoff["handoff_sha256"]:
+    if (review_handoff(original_manifest)["handoff_sha256"] != original_digest
+            or review_handoff(manifest)["handoff_sha256"] != handoff["handoff_sha256"]):
         raise ValueError("Bibliographic dossier changed before confirmation")
+    audit_dossier(Path(storage["manifest_path"]), expected_digest=storage["inventory_sha256"])
     now = datetime.now(UTC)
     if expires is not None and _dated(expires) <= now:
         raise ValueError("Authorization expired before confirmation")
@@ -174,7 +215,9 @@ def run_bibliographic_review_wizard(manifest: dict, output: Path, *, input_fn=in
                "reviewer_identity_authenticated": False, "note": note, "decision_at": now.isoformat(),
                "expires_at": expires, "unresolved_items_acknowledged": acknowledged,
                "authorized_scope": request["authorized_scope"], "source_document_id": None,
-               "review_status": "unreviewed", "claim_eligible": False}
+               "review_status": "unreviewed", "claim_eligible": False,
+               "dossier_storage": {"manifest_path": storage["manifest_path"],
+                                   "inventory_sha256": storage["inventory_sha256"]}}
     receipt["receipt_sha256"] = _digest(receipt)
     _publish(receipt, output)
     return {"status": "saved", "decision": receipt["decision"], "receipt": str(output.resolve()),
