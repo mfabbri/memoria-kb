@@ -32,12 +32,14 @@ OCR, pCloud o golden run automatici. Nessun consenso implicito nel planner.
 
 L'operatore ha riportato due decisioni umane `accept_candidate` completate dal
 wizard CLI per `istoreco-r1-human-review-20261213`: direzione ospedale e attivita'
-infermeria. Prima receipt letta in chat, seconda confermata dall'output CLI;
-nessuna promozione, risoluzione di identita' o modifica canonica. Le receipt
-sono `receipt-direzione-ospedale.json` e `receipt-attivita-infermeria.json`
-nel run esterno. Non ripetere le due review. La nota registra un esito riportato,
-non una nuova validazione degli hash o chiusura del planner. Il testo sottostante
-che dice che la receipt resta da creare e' uno snapshot precedente.
+infermeria. Per l'infermeria, il primo tentativo si e' arrestato con WinError 5
+leggendo il candidato della direzione ospedale; dopo la correzione del percorso,
+l'operatore ha riportato la receipt `receipt-attivita-infermeria.json` come
+completata. La receipt della direzione e' `receipt-direzione-ospedale.json`.
+Non ripetere le review. Nessuna promozione, risoluzione di identita' o modifica
+canonica e' stata eseguita. La nota registra esiti riportati, senza nuova
+validazione degli hash o chiusura del planner. Il testo sottostante che dice
+che le receipt restano da creare e' uno snapshot precedente.
 
 Verificare il DoD R1 residuo (feedback o rinvio motivato, esito persistito) con
 la CLI esistente; nessun accesso raw in sostituzione della CLI. Se il data root
