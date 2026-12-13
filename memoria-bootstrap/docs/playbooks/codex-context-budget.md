@@ -1,15 +1,14 @@
-# Codex context budget — AgentOps 2026-12-12
+# Codex context budget — AgentOps v2.4
 
-Fonte canonica: `../model-routing-policy.md`. Avvio proporzionale al task:
-AGENTS e target per fix puntuali; per roadmap focus + summary. Mai dump di
-planner, roadmap, run, log o corpus. Usa `rg`, path, locator, output brevi.
-Carica skill on demand, non duplicare contesto tra parent e subagent.
-Dopo due tentativi senza progresso rivaluta o documenta blocker. Checkpoint
-prima di compaction; evidence e review persistenti restano fuori dal modello.
-
-Discovery bibliografica: API/parser, deduplica, ranking deterministico e cache
-prima di LLM. Top-K semantico solo con beneficio e budget espliciti. Ledger
-include retry, probe, byte e deadline; resume non azzera consumo. Non inviare
-monografie intere se bastano citazioni. Dati mancanti = unavailable.
-Misura costo per risultato accettabile, non token/test isolati; usa
-`$memoria-token-audit` su richiesta. Nessuna previsione di risparmio automatica.
+Runbook avvio vigente: `agent-operations-v25.md`; limiti da v2.4. Avvio proporzionale: focus vigente
++ summary una sola volta; poi solo file/locator necessari. Output ordinari
+4 KiB, letture 80 righe, `tools/agentops/bounded.py`; eccezioni motivate per
+prove, gate e diagnostica. Raggruppare verifiche deterministiche indipendenti.
+Mai dump di planner, run, log, corpus o catalogo. Non duplicare parent/worker.
+Dopo due tentativi senza progresso fermarsi al gate sicuro. Checkpoint compatto
+prima di nuova sessione, senza reset artificiale del budget. Audit e monitor
+automatici con `./memoria-start.ps1` e `./memoria-status.ps1`, senza turno LLM. No kill switch, no stime monetarie.
+Discovery bibliografica: API/parser, deduplica e ranking deterministico prima
+di LLM, budget richieste/byte/retry/deadline. Top-K semantico solo motivato.
+Le prove complete restano nel data root; una preview troncata non prova
+completezza. Nessun budget elimina provenance o review umana.

@@ -1,5 +1,25 @@
 # Focus operativo Me.Mo.Ri.A — 2026-12-13
 
+<!-- memoria-agentops-v2.5-20261213: begin -->
+## Handoff R1 — 2026-12-13 (precedenza sullo snapshot seguente)
+
+L'operatore ha riportato due decisioni umane `accept_candidate` completate dal
+wizard CLI per `istoreco-r1-human-review-20261213`: direzione ospedale e attivita'
+infermeria. Prima receipt letta in chat, seconda confermata dall'output CLI;
+nessuna promozione, risoluzione di identita' o modifica canonica. Le receipt
+sono `receipt-direzione-ospedale.json` e `receipt-attivita-infermeria.json`
+nel run esterno. Non ripetere le due review. La nota registra un esito riportato,
+non una nuova validazione degli hash o chiusura del planner. Il testo sottostante
+che dice che la receipt resta da creare e' uno snapshot precedente.
+
+Verificare il DoD R1 residuo (feedback o rinvio motivato, esito persistito) con
+la CLI esistente; nessun accesso raw in sostituzione della CLI. Se il data root
+non e' accessibile da Codex, consegnare il comando all'operatore e fermarsi.
+R2 solo piano bounded su fonti territoriali, da autorizzare separatamente;
+nessun avvio live implicito. OCR/pCloud sospesi, nessun altro hardening automatico.
+<!-- memoria-agentops-v2.5-20261213: end -->
+
+
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Direzione operativa vigente — 2026-12-12 (source-first)
 
