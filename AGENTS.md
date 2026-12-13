@@ -1,43 +1,37 @@
-# AGENTS.md — Me.Mo.Ri.A, Research First
+# Me.Mo.Ri.A — contratto operativo
 
-## Contratto archivistico (sempre)
+## Prodotto e sicurezza
 Fonti -> documenti identificabili -> EvidenceClaim -> riconciliazione -> review
-umana -> feedback -> ricerca. Una lista risultati non prova fatti. Claim con
-source_document_id, metodo, confidence, provenance e review_status; identità,
-alias e conflitti non si risolvono per somiglianza di nome. Nessuna review
+umana -> feedback -> nuova ricerca. Una lista risultati non prova fatti; ogni
+claim conserva source_document_id, metodo, confidence, provenance e review_status.
+Conflitti e alias non si risolvono per somiglianza di nome. Nessuna review
 simulata, promozione, pubblicazione o modifica canonica implicita. Dati reali,
-segreti, corpus e run fuori Git. Registry `memoria-sources/registry/camalanca_fonti.yaml`
-e quattro livelli dichiarativi; solo dettaglio/documento può produrre claim.
-Operazioni archivistiche solo con CLI `memoria` / `./memoria.ps1`; niente SQL,
-Python interno o accesso raw come sostituto. Wizard umano fuori Codex.
+segreti, corpus e run fuori Git; Obsidian non è database canonico.
+Registry `memoria-sources/registry/camalanca_fonti.yaml` e quattro livelli
+(source_profiles, source_strategies, source_result_logic, source_detail_logic).
+Operazioni archivistiche solo tramite CLI `memoria` / `./memoria.ps1`, senza
+SQL, moduli Python o accesso raw sostitutivo. Wizard umani fuori Codex.
+Per rete/dati reali leggere soltanto il contratto pertinente in
+`memoria-bootstrap/docs/playbooks/online-source-research-review.md`:
+consenso specifico fonte/query/attempt/operazioni/limiti/stop; rispettare diritti,
+rate limit, restrizioni e gate del runtime. Eccezione 29 novembre: soltanto
+T94-T97 e discovery bibliografica API pubbliche entro piano esplicito, ledger
+/cache esterni, non estesa a download ristretti, identità, claim o pubblicazione.
+Non aggirare sandbox, permessi, credenziali o connettori limitati.
 
-## Avvio e selezione
-`./memoria-start.ps1` risolve deterministicamente il lavoro dichiarato e i gate.
-Non aprire Codex per orientamento, inventory, hash, parsing, test o audit.
-Research First default; sviluppo solo su richiesta o gap riprodotto. Task
-esplicito: leggere soltanto file target e contratti necessari. Non ripetere
-selezione/ricognizione già risolta. Se serve la roadmap, leggere il blocco
-vigente di `memoria-bootstrap/docs/current-focus.md` e la summary del planner,
-non lo storico integrale. Se stato/gate incoerenti: stop con blocker verificabile.
-Planner scritto solo all'avvio o chiusura effettivi con storico preservato;
-nessuna selezione automatica di task successivi. T29-T33 chiusi, T41 e T27/T28
-sospesi. Fixture non equivalgono a evidenze reali.
-
-## Consenso e sicurezza
-Per rete/dati reali: `memoria-bootstrap/docs/playbooks/online-source-research-review.md`.
-Consenso specifico fonte/query/attempt/operazioni/budget/stop; rispettare gate
-runtime, diritti, rate limit e login umano. Eccezione 29 novembre: soltanto
-T94-T97 e discovery bibliografica API pubbliche entro piano esplicito, ledger e
-cache esterni; non estendere a download ristretti, identità, claim o pubblicazione.
-Nessun cambio di sandbox, permessi, credenziali o fallback per superare blocchi.
-
-## LLM solo per task concreto
-Unico runbook vigente: `memoria-bootstrap/docs/playbooks/agent-operations-v25.md`.
-`./memoria-start.ps1 -Task ...`: Economy Luna/low, zero worker; Standard Sol/medium
-max uno e Expert Astra/medium max due solo con task e motivazione espliciti.
-Nessun cambio parent, fallback o ricorsione. Policy planner 3.2 invariata;
-route e modello osservati, non inferiti. Output ordinario 4 KiB, letture 80 righe
-salvo gate motivati, niente riletture/duplicazione. Checkpoint cooperativo, non
-hard limit. Monitor e diagnosi fuori LLM; mai caricare log grezzi. Se manca
-accesso CLI, stop e indica comando esatto. Concludere con artefatto validabile,
-esito/test, provenance, autorizzazioni e blocker; non solo proposta generica.
+## Sviluppo
+Leggere `memoria-bootstrap/docs/current-next-increment.md` per l'obiettivo
+corrente; per task puntuali leggere i soli target e contratti necessari.
+`memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md` è la roadmap
+attiva di prodotto. Il planner JSON precedente è storico, non un dispatcher.
+Un obiettivo concreto per sessione; autonomia nei passaggi tecnici interni,
+non micro-approvazioni. Riutilizzare CLI e componenti esistenti, test offline
+positivi e negativi, diff minimo; non aprire altri obiettivi o AgentOps.
+Luna/low è il default nativo, nessuna delega o cambio modello automatici.
+Non aprire Codex per parsing, test, hash, inventory o altre operazioni deterministiche.
+Fermarsi a risultato verificabile, decisione umana, blocker reale o esaurimento
+risorse; nessun retry automatico. Riportare test, esiti e limiti senza chiamare
+una fixture risultato storico. Aggiornare solo obiettivo attivo e roadmap se
+necessario. Non fare commit/push/merge senza autorizzazione alla pubblicazione;
+staging selettivo, mai corpus o segreti. MVP T29-T33 chiuso; OCR T41 e pCloud
+T27/T28 sospesi. Nessuna nuova ricerca live deriva da questo contratto.

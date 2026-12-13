@@ -1,7 +1,5 @@
-# 01 Start Session — 2026-12-12
+# Avvio
 
-Per lavoro roadmap: AGENTS, blocco vigente current-focus e
-`python memoria-bootstrap/planning/current-work-summary.py`. Non aprire planner
-integrale. Usa roadmap-selector per candidato, session per lavoro sostanziale.
-Research Mode default; Development Mode da gap/richiesta tecnica. Prima di
-scrivere: obiettivo, scope, autorizzazioni, output, test e stop. Skill on demand.
+Consultare `AGENTS.md` alla root e `memoria-bootstrap/docs/current-next-increment.md`.
+Sviluppo: `./memoria-start.ps1`; ricerca: `./memoria.ps1`. Nessun dispatcher o routing personalizzato.
+Non usare questo documento come seconda fonte di stato.

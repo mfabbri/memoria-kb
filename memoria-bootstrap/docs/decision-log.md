@@ -964,3 +964,15 @@ Batch e trasformazioni richiedono provenance, checkpoint idempotenti, retry
 limitati ed error isolation. Nessuna soglia numerica o accuratezza sulle
 scansioni reali e' dichiarata in questa decisione; i fatti pubblicabili
 richiedono sempre fonte tracciabile e revisione umana.
+
+
+## 2026-12-13 — consolidamento operativo per sottrazione
+
+Decisione: CLI prodotto indipendente, Codex nativo Luna/low e nessuna delega
+o routing automatici. Rimuovere il dispatcher AgentOps e le istruzioni
+sovrapposte dal percorso corrente; conservare planner storico byte-identico,
+contratti archivistici, catalogo e motore. Un solo obiettivo attivo in
+current-next-increment.md, roadmap di prodotto 03. Il ramo PR #3 resta un
+esperimento non integrato: G8 incompleto, falso positivo del gate; non
+bloccare R2/R3 sulle funzionalità già disponibili. Nessuna rete o apply
+implicitamente autorizzati. Storico recuperabile in Git `d596412` e PR #3.

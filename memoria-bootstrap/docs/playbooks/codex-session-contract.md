@@ -158,8 +158,7 @@ Sorgenti canoniche:
 ## Regole operative
 
 - Lavorare per piccoli incrementi testabili.
-- Usare il focus e la summary planner; consultare solo le sezioni utili di
-  `current-next-increment.md` se servono dettagli storici.
+- Usare il solo `current-next-increment.md` per l’obiettivo corrente; il planner storico non seleziona il lavoro.
 - Aggiornare solo i documenti direttamente impattati.
 - Usare fixture offline.
 - Non fare scraping aggressivo.
@@ -167,7 +166,7 @@ Sorgenti canoniche:
 - Aggiungere fonti solo se il caso storico e il relativo registry lo richiedono,
   con test offline e consenso sul perimetro.
 - Non fare refactor ampi.
-- Riportare file, test, rischi e impatto sulla golden run.
+- Riportare file, test, rischi e impatto sul caso di ricerca.
 
 ### Validazione del planner
 
