@@ -12,6 +12,16 @@ worker; nessuna escalation automatica. `./memoria-start.ps1` verifica e avvia
 solo se necessario; niente live, acquisizione, review o scrittura canonica.
 Il risultato richiesto è un executor CLI discovery verificato su fixture.
 R2b resta non autorizzato live e R1 non va ripetuto. Non aprire altri task.
+
+Esito tranche: `memoria sources campaign-preview` implementata con output JSON
+puro, 7 query, 3 fonti e gate non autorizzato. `campaign-run` verifica binding
+approval/piano, scadenza, diritti e path esterno, poi resta fail-closed perché
+nessuna route dimostra enforcement HTTP/byte/deadline. Atlante e Storia e
+Memoria sono bloccate; memorie_locali resta bloccata fino a route e diritti
+verificati. Test CLI offline mirati aggiunti; non è una campagna eseguibile né
+una tranche discovery completa. Prossimo gate: sviluppo autorizzato del
+trasporto comune controllabile e fixture end-to-end, mantenendo le fonti
+incompatibili bloccate.
 <!-- memoria-g8-delivery-20261213: end -->
 
 <!-- memoria-deterministic-resume-20261213: begin -->

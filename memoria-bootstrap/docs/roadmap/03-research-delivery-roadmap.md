@@ -14,7 +14,15 @@ multi-fonte, ledger/cache/stop, fixture e regressioni. Il gate indipendente
 richiede test offline e preview non autorizzata. Se una fonte è incompatibile
 con enforcement/diritti, resta bloccata; nessun ampliamento o live implicito.
 Non modificare la storia del planner, nessuna nuova attività AgentOps.
-G8 non risulta implementato finché i test del prodotto non passano.
+Esito tranche 2026-12-13: preview CLI JSON pura implementata (7 query, 3 fonti,
+`network_authorized=false`, `execution_ready=false`); il run valida i binding
+di approval e si arresta prima della rete e delle scritture se manca enforcement.
+Nessuna delle tre route ha ancora enforcement HTTP/byte/deadline dimostrato;
+Atlante e Storia e Memoria restano bloccate, e memorie_locali non è abilitata.
+I test aggiunti coprono preview e gate negativo, ma non soddisfano il requisito
+di trasporto simulato end-to-end, ledger/cache e budget. G8/R2b.2 resta aperto:
+serve una tranche tecnica ulteriore e distinta prima di valutare diritti e
+autorizzazione live.
 <!-- memoria-g8-delivery-20261213: end -->
 
 <!-- memoria-deterministic-resume-20261213: begin -->

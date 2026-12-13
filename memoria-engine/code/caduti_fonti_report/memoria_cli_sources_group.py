@@ -48,3 +48,38 @@ def register_sources_group(
         command.add_argument("--data-root", default="", help="Path esplicito al data root esterno.")
         command.add_argument("--limit", type=int, default=5, help="Numero massimo di elementi da mostrare.")
         command.set_defaults(handler=handler)
+
+    campaign = sources_subparsers.add_parser("campaign-preview", help="Verifica offline una proposta discovery multi-fonte.")
+    campaign.add_argument("--input", required=True, help="Piano campagna JSON.")
+    campaign.set_defaults(handler=_campaign_preview)
+    campaign_run = sources_subparsers.add_parser("campaign-run", help="Esegue una campagna solo con approvazione verificata.")
+    campaign_run.add_argument("--input", required=True)
+    campaign_run.add_argument("--authorization", required=True)
+    campaign_run.add_argument("--run-dir", required=True)
+    campaign_run.set_defaults(handler=_campaign_run)
+
+
+def _campaign_preview(args: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path
+    from .research_campaign import campaign_preview
+
+    try:
+        result = campaign_preview(Path(args.input))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        result = {"valid": False, "error": str(exc), "network_authorized": False, "execution_ready": False}
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0 if result.get("valid") else 2
+
+
+def _campaign_run(args: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path
+    from .research_campaign import campaign_run
+
+    try:
+        result = campaign_run(Path(args.input), Path(args.authorization), Path(args.run_dir))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        result = {"status": "blocked", "reason": str(exc), "requests_sent": 0}
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0 if result.get("status") == "completed" else 2
