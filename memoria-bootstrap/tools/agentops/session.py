@@ -18,17 +18,14 @@ from datetime import datetime, timezone
 import budget
 import observed
 import route
+import workflow
+import diagnosis
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATA = r'P:\Comune\Me.Mo.Ri.a'
 TIERS = {'economy': 'economy', 'standard': 'standard', 'expert': 'expert'}
 MAX_PREFIX = 4 * 1024 * 1024
-PROMPT = '''Applica AGENTS.md e AgentOps v2.5. Research First e CLI memoria obbligatoria per operazioni archivistiche.
-Un solo obiettivo autorizzato; CLI `memoria` o `./memoria.ps1` dalla root; non simulare review o approvazioni, non promuovere claim.
-Leggi il focus vigente e la summary del planner una sola volta solo se necessarie per selezionare il lavoro; non aprire le roadmap storiche. Conserva decisioni gia' registrate, non ripetere review concluse.
-Per operazioni archivistiche interattive fermati e restituisci il comando CLI da eseguire nel terminale umano. Non aprire file del data root con Python diretto, non aggirare sandbox o cambiare permessi.
-Output ordinario massimo 4 KiB, letture 80 righe; eccezioni motivate per gate/provenance. Non duplicare letture o inventory. A blocker di accesso non riprovare con altri tool: indica il comando CLI e il percorso esatto. Non eseguire audit token nel modello.
-Fermati a risultato concreto, gate umano, blocker o checkpoint; handoff massimo 12 righe. Nessuna autorizzazione di rete/acquisizione/apply deriva da questo avvio.'''
+PROMPT = '''Applica AGENTS.md. Esegui il task esplicito, non riselezionare la roadmap. CLI memoria per archivistica; non simulare review, approval o apply. Leggi solo target e contratti necessari. Nessuna rete o acquisizione implicita. Consegna artefatto verificabile/test o blocker specifico. Audit fuori LLM, nessun worker Economy; checkpoint cooperativo.'''
 
 
 def now():
@@ -112,7 +109,9 @@ def build_prompt(run_id, mode, tier, task, data):
     workers = {'economy':'zero worker; se serve Sol/Astra, termina e proponi escalation motivata',
                'standard':'normalmente zero worker, massimo uno per lavoro indipendente sostanziale',
                'expert':'massimo due worker indipendenti, niente ricorsione'}[tier]
-    objective = task or 'Seleziona il prossimo obiettivo Research First autorizzato; se manca il consenso, proponi un piano bounded, senza rete o acquisizione.'
+    if not task.strip():
+        raise ValueError('LLM requires an explicit concrete task; use deterministic resume')
+    objective = task
     return (f'MMR_AGENTOPS_RUN={run_id}\n{PROMPT}\nModalita: {mode}; tier {tier}; {workers}.\n'
             f'Data root: {data}\nObiettivo: {objective}')
 
@@ -312,7 +311,7 @@ def decode(v):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action',choices=['start','check','status'])
+    p.add_argument('action',choices=['start','check','status','audit'])
     p.add_argument('--repo-root',type=Path,default=ROOT)
     p.add_argument('--data-root',type=Path,default=Path(DEFAULT_DATA))
     p.add_argument('--mode',choices=['research','development'],default='research')
@@ -324,12 +323,41 @@ def main(argv=None):
     try:
         root=route.repo_root(a.repo_root)
         directory=state_root(root)
+        if a.action=='audit':
+            if a.run_id:
+                raise ValueError('audit covers latest three exact parent sessions; no RunId')
+            sessions=(Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')/'sessions').resolve()
+            print(json.dumps(diagnosis.recent(root,directory,sessions,contains_launch),indent=2));return 0
         if a.action=='status':
-            print_status(get_status(directory,a.run_id),a.json);return 0
+            if a.run_id:
+                print_status(get_status(directory,a.run_id),a.json);return 0
+            try:
+                current=workflow.run(root,check=True)
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError) as exc:
+                current={'workflow_status':'blocked','reason':str(exc)}
+            try:
+                previous=get_status(directory)
+            except ValueError:
+                previous=None
+            if a.json:
+                print(json.dumps({'current_workflow':current,'last_llm_session_historical':previous},indent=2))
+            else:
+                print(json.dumps(current,indent=2))
+                if previous:
+                    print('Last LLM session (historical; not the deterministic resume):')
+                    print_status(previous)
+            return 0
         task,reason=decode(a.task_b64),decode(a.reason_b64)
         if len(task)>6000 or len(reason)>1000: raise ValueError('task/reason too long; use a bounded objective')
         if a.mode=='development' and not task.strip(): raise ValueError('development requires explicit task')
         if a.tier!='economy' and (not reason.strip() or not task.strip()): raise ValueError('escalation requires explicit task and reason')
+        if not task.strip():
+            if a.mode!='research' or a.tier!='economy' or reason or a.require_file:
+                raise ValueError('automatic resume is offline Research only; explicit options require a concrete task')
+            # This path deliberately precedes Codex lookup, native validation and
+            # data-root preflight: no product command, model or data access needed.
+            print(json.dumps(workflow.run(root,check=a.action=='check'),indent=2))
+            return 0
         model,effort=route.ROUTES[TIERS[a.tier]]
         result=preflight(root,a.data_root,a.mode,a.require_file)
         cmd=route.codex_command()
@@ -361,7 +389,7 @@ def main(argv=None):
             time.sleep(.5)
             m.finish(code,phase);print_status(m.data)
             print(f'Audit: {m.path}',flush=True)
-    except (OSError,ValueError,RuntimeError,KeyError,TypeError,subprocess.SubprocessError) as e:
+    except (OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError,subprocess.SubprocessError) as e:
         print(f'BLOCKED: {e}',file=sys.stderr);return 2
 
 

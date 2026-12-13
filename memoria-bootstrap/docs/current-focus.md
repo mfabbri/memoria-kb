@@ -1,5 +1,20 @@
 # Focus operativo Me.Mo.Ri.A — 2026-12-13
 
+<!-- memoria-deterministic-resume-20261213: begin -->
+## Correzione orchestrazione G3/G4 — 2026-12-13
+
+Avvio ordinario deterministico: `./memoria-start.ps1`. Nessun avvio Codex per
+selezionare R2b. La proposta R2b è compilata e verificata in
+`../planning/r2b-campaign-plan.json`, con input dichiarati e gate fail-closed;
+se manca il contratto o i riferimenti divergono, il launcher si ferma.
+Il piano R2b è preparato offline, ma non autorizzato né eseguibile live finché
+non sono verificati G8, diritti e consenso. Non cambiare R1/R2 nel planner,
+non riaprire review R1; nessuna promozione. Audit delle sessioni storiche con
+`./memoria-status.ps1 -Diagnosis`, nessun nuovo turno LLM. Task AI espliciti
+con `-Task` e monitor esistente; budget cooperativo non garantisce il limite.
+Questo blocco prevale sui precedenti riferimenti all'avvio AgentOps generico.
+<!-- memoria-deterministic-resume-20261213: end -->
+
 <!-- memoria-r2-progress-20261213: begin -->
 ## Stato operativo vigente — 2026-12-13 (R2b, proposta non autorizzata)
 

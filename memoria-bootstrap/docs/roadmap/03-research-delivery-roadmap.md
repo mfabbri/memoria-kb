@@ -1,5 +1,45 @@
 # Research delivery roadmap — 2026-12-12
 
+<!-- memoria-deterministic-resume-20261213: begin -->
+## G3/G4 — correzione dell'avvio e piano R2b, 2026-12-13
+
+Terzo avvio generico Luna/low: input 103.391, cached 59.904, non cached
+43.487, output 1.067, zero worker, checkpoint, nessun piano concreto.
+Somma delle tre sessioni: 185.648 input+output, 85.759 input non cached.
+Il monitor è reattivo; il prompt affidava la risoluzione al modello e le
+istruzioni attive erano stratificate. Attribuzione quantitativa per componente
+ancora non dimostrata; diagnosi locale sui log già prodotti, non nuovi avvii.
+
+Contratto di lavoro dichiarativo `../../planning/research-task-contracts.json`,
+resolver e compilatore `workflow.py`: selezione senza AI, verifica input,
+output persistito/validato, stop a drift o gate. Prima campagna R2b in
+`../../planning/r2b-campaign-plan.json`: sette query finite, tre fonti,
+60 tentativi massimi, 10 MiB, 10 candidati, 30 min, zero retry (limiti proposti,
+non attestazione di enforcement). Nessuna rete o autorizzazione. I nomi e i
+valori del form sono parametri di ricerca, non fatti. Il runner profili espone
+source, profile, attempt, limit, ma non un budget HTTP/byte/deadline trasversale;
+G8 impedisce live fino a percorso verificato e consenso. Il DoD del piano
+proposto non chiude R2 né il feedback R1. Il precedente perimetro R2b resta
+storico della proposta; il JSON compilato è il piano operativo da verificare.
+
+G3/G4: percorso automatico corretto senza LLM; validare su Windows. Costo dei
+task AI espliciti e limite 10k non cached ancora da collaudare, senza nuove
+sessioni di sola ricognizione. Il dispatcher non esegue altri tipi di task
+senza contratto verificato. Nessuna nuova feature archivistica o promozione.
+
+### Diagnosi locale dei tre avvii precedenti
+
+| Sessione (più recente prima) | Prima osservazione input/non cached | Dopo prima osservazione input/non cached | Tool output (byte JSONL) | Output prima della 1a osservazione |
+|---|---:|---:|---:|---:|
+| 1 | 19257 / 19257 | 84134 / 24230 | 15736 | 1 |
+| 2 | 19266 / 19266 | 22162 / 3090 | 11094 | 1 |
+| 3 | 19261 / 19261 | 19727 / 655 | 1521 | 1 |
+
+Contatori riconciliati con la telemetria originale quando disponibile. La prima
+osservazione non equivale necessariamente al primo prompt; i byte dei tool
+non sono token. Nessuna attribuzione per singola policy, nessun log in Git.
+<!-- memoria-deterministic-resume-20261213: end -->
+
 <!-- memoria-r2-progress-20261213: begin -->
 ## Stato operativo e baseline — 2026-12-13
 
