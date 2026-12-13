@@ -10,10 +10,9 @@ description: Gestisci il planner persistente all'avvio/chiusura di una slice, co
 - Usa `python memoria-bootstrap/planning/current-work-summary.py` per la lettura
   quotidiana. Apri il JSON completo **solo quando devi aggiornarlo** oppure
   verificare una nota specifica: contiene molte sessioni storiche.
-- Se stato `selected/in_progress`, valida dipendenze e stop condition;
-  altrimenti seleziona una slice dalla priorita' corrente di
-  `docs/current-focus.md` e della roadmap tecnica. T90a-T90c e T91a-T91c sono completati
-  al 2026-11-28; non selezionarli di nuovo senza regressione.
+- L'avvio ordinario risolve deterministicamente il contratto dichiarato. Se
+  selected/in_progress o incoerente, verifica dipendenze e gate senza aprire
+  automaticamente un nuovo task. Non usare roadmap tecniche storiche come backlog.
 - Non inferire la chiusura da `status`: controlla test e artefatti.
 - Registra increment, roadmap_basis, routing v3.2, scope, out_of_scope, files,
   test, stop condition e next_action all'avvio o su richiesta esplicita

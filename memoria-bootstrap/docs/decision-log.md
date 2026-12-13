@@ -1,5 +1,18 @@
 # Decision Log
 
+<!-- memoria-deterministic-resume-20261213: begin -->
+## 2026-12-13 — Correzione del controllo di esecuzione (G3/G4)
+
+Su richiesta dell'utente dopo il terzo startup Economy inefficiente: rimuovere
+la selezione LLM dall'avvio ordinario; riusare planner, contratti, validazione e
+monitor. Compilare R2b offline con gate live non autorizzato, senza modificare
+lo storico planner o il motore archivistico. Prima osservazione dei log e
+incrementi successivi da distinguere nella diagnosi locale, senza attribuzione
+arbitraria di token alle policy. Conservare il percorso LLM esplicito; costo
+residuo da misurare quando esiste un task che richiede AI. G8 resta blocker
+per esecuzione live. Test offline e smoke sul checkout, non validazione storica.
+<!-- memoria-deterministic-resume-20261213: end -->
+
 ## 2026-12-13 — Consolidamento della sessione Istoreco/Alberghi del 5 dicembre
 
 L'utente ha scelto Gerolamo Andreoli e l'ospedale di Case Cattalini e ha

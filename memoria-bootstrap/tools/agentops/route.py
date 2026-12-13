@@ -55,6 +55,9 @@ def classify(task, kind='auto', reason=None):
     if kind == 'deterministic' and text not in FIXED:
         raise ValueError('deterministic execution supports only allowlisted tasks; use memoria CLI directly for others')
     model, effort = ROUTES[kind]
+    if kind=='startup':
+        model,effort=None,None
+        why='deterministic research resume; no model'
     return {'kind':kind,'model_requested':model,'effort_requested':effort,'classification':why,
             'fixed_command':FIXED.get(text) if kind=='deterministic' else None,
             'model_observed':None, 'fallback':'none'}
@@ -106,6 +109,8 @@ def codex_command():
     return [str(p)]
 
 def command_for(route,task,root):
+    if route['kind']=='startup':
+        return [sys.executable,'-B',str(root/'memoria-bootstrap/tools/agentops/session.py'),'start','--repo-root',str(root)]
     if route['fixed_command']=='git-diff-check':
         return ['git','diff','--check']
     if route['fixed_command']=='planner-summary':
@@ -134,7 +139,7 @@ def main(argv=None):
             raise ValueError('selected model differs from --confirm-model')
         print(json.dumps({**route,'mode':'run' if args.run else 'preview'},indent=2),flush=True)
         if not args.run: return 0
-        if route['kind']!='deterministic': check_native(root)
+        if route['kind'] not in ('deterministic','startup'): check_native(root)
         receipt=None
         if args.receipt_dir:
             d=args.receipt_dir.resolve()

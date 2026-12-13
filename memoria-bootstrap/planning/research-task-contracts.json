@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "id": "R2b-discovery-plan",
+      "candidate": "R2",
+      "predecessor": "r1-istoreco-human-review-20261213",
+      "kind": "offline_discovery_plan",
+      "objective": "Individuare nuovi documenti testuali pertinenti a Purocielo, Ca' di Malanca, luoghi, eventi, vittime e formazioni; evitare duplicati rispetto al corpus esistente.",
+      "artifact": "memoria-bootstrap/planning/r2b-campaign-plan.json",
+      "budget": {"queries_per_source": 5, "http_attempts_total": 60, "response_bytes_total": 10485760, "candidates_total": 10, "wall_seconds": 1800, "retries": 0},
+      "sources": [
+        {
+          "source_id": "memorie_locali",
+          "mode": "manual_public_search_proposed",
+          "queries": [
+            {"id": "ml-01", "fields": {"q": "Purocielo"}},
+            {"id": "ml-02", "fields": {"q": "Ca' di Malanca"}},
+            {"id": "ml-03", "fields": {"q": "Ca' Marcone"}},
+            {"id": "ml-04", "fields": {"q": "36ª Brigata Garibaldi"}}
+          ],
+          "execution_note": "Il profilo q consente testo libero; la strategia corrente espande nominativi, non luoghi. Non invocare un runner di profili per simulare queste query territoriali. Percorso manuale solo dopo consenso e verifica limiti."
+        },
+        {
+          "source_id": "atlante_stragi",
+          "mode": "manual_public_search_proposed",
+          "queries": [
+            {"id": "as-01", "fields": {"comune": "4030", "provincia": "39", "regione": "8", "giornoin": "1", "mese_in": "10", "giornofin": "31", "mese_fin": "10", "tipo_vittima": "partigiani", "ordine": "datainizio", "ord": "ASC", "submit": "cerca"}, "review_filter": "Brisighella, ottobre 1944: verificare anno sul dettaglio; i campi del form censito non espongono anno. I valori del mapping sono indizi di ricerca unreviewed, da verificare prima di inviare."}
+          ],
+          "execution_note": "Il runner standard condiziona gli attempt a nominativo e death_date; non inventare un profilo per una ricerca territoriale. Controllare option values attuali e condizioni di accesso prima del consenso operativo."
+        },
+        {
+          "source_id": "storia_memoria_bo",
+          "mode": "profile_runner_candidate_not_executable",
+          "queries": [
+            {"id": "bo-01", "strategy_attempt": "nome-cognome", "fields": {"nom": "Dino", "cog": "Andreoli"}},
+            {"id": "bo-02", "strategy_attempt": "nome-cognome", "fields": {"nom": "William", "cog": "Balboni"}}
+          ],
+          "execution_note": "Nomi tratti dai dossier gia' individuati, non nuove identita'. Verificare selezione profilo esatta con CLI e deduplicare rispetto all'Excel e alle catture precedenti. Il runner puo' tentare permalink e form; --attempt-id non equivale a un limite HTTP. Nessun fallback libero. Gerolamo Andreoli non equivale a Dino."
+        }
+      ],
+      "stop_conditions": ["budget esaurito, anche un solo limite", "restrizione, login, captcha, 429, blocco dinamico o termini non verificati", "mancanza di controllo delle richieste/byte/tempo prima dell'invio", "duplicato o risultati troppo ampi: registrare esito e non espandere scope", "dieci candidati pertinenti: stop"],
+      "candidate_fields": ["source_id", "query_id", "locator", "title", "access_date", "relevance_reason", "provenance", "access_and_rights_status", "duplicate_status", "independence_status", "outcome"],
+      "ledger_fields": ["query_id", "attempt_id", "operation", "url", "started_at", "outcome", "http_attempt_count", "response_bytes", "elapsed_seconds", "cache_status", "stop_reason"],
+      "cache_policy": "Riutilizzare soltanto osservazioni esistenti identificabili, con provenance, diritti e integrita' verificati; contabilizzare separatamente cache hit e tentativi live. Nessun refresh automatico.",
+      "gate": {"state": "blocked_for_live", "reasons": ["approval specifica assente", "termini e accesso delle fonti non verificati live", "budget HTTP/byte/deadline trasversale non attestato dal runner esistente", "route territoriale manuale e verifica profili da risolvere"], "next": "Verificare offline la fattibilita' del controllo G8 e, solo se necessario, una slice tecnica minima; poi sottoporre piano eseguibile ad approvazione distinta."}
+    }
+  ]
+}

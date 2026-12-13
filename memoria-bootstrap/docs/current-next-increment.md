@@ -1,5 +1,15 @@
 # Current Next Increment (entry point storico)
 
+<!-- memoria-deterministic-resume-20261213: begin -->
+## Entry point operativo — correzione G3/G4
+
+`./memoria-start.ps1` risolve il contratto R2b offline e valida il piano
+`../planning/r2b-campaign-plan.json`; non apre Codex. Il prossimo gate è la
+fattibilità del budget G8, accesso/diritti e approvazione specifica, non una
+nuova ricognizione o un'altra proposta di preparare il piano. Nessuna rete
+implicita. Lo stato storico del planner resta intatto.
+<!-- memoria-deterministic-resume-20261213: end -->
+
 <!-- memoria-r2-progress-20261213: begin -->
 ## Entry point vigente — 2026-12-13
 

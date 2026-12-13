@@ -1,10 +1,10 @@
 ---
 name: memoria-token-audit
-description: Audit automatico esterno v2.5; mai un turno LLM per i token.
+description: Diagnosi esterna dei consumi e telemetria di sessioni AI; nessun turno LLM.
 ---
-# Audit usage v2.5
-Usare `./memoria-status.ps1` fuori Codex; il launcher v2.5 correla il log della
-nuova sessione e conserva report. Non leggere log grezzi nel modello. Sessioni
-non v2.5: budget.py/observed.py solo su log espliciti, diagnostica avanzata.
-Modello richiesto != osservato; parent/worker separati; no stime di quota/costo.
-Copertura mancante/ambigua = unavailable; checkpoint cooperativo, non kill.
+`./memoria-status.ps1 -Diagnosis` analizza le ultime tre sessioni AI esatte;
+`-RunId` seleziona la telemetria storica. Lo status ordinario separa workflow
+corrente e precedente LLM. Non leggere log grezzi nel modello. Prima osservazione
+non necessariamente primo prompt; byte tool non sono token. Modello osservato,
+parent/worker distinti, copertura mancante = unavailable. Budget cooperativo,
+non hard cap; nessuna stima della quota o del costo.

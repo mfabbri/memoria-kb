@@ -1,103 +1,43 @@
-# AGENTS.md — Me.Mo.Ri.A (source-first, 2026-12-12)
+# AGENTS.md — Me.Mo.Ri.A, Research First
 
-## Contratto storico (sempre)
+## Contratto archivistico (sempre)
+Fonti -> documenti identificabili -> EvidenceClaim -> riconciliazione -> review
+umana -> feedback -> ricerca. Una lista risultati non prova fatti. Claim con
+source_document_id, metodo, confidence, provenance e review_status; identità,
+alias e conflitti non si risolvono per somiglianza di nome. Nessuna review
+simulata, promozione, pubblicazione o modifica canonica implicita. Dati reali,
+segreti, corpus e run fuori Git. Registry `memoria-sources/registry/camalanca_fonti.yaml`
+e quattro livelli dichiarativi; solo dettaglio/documento può produrre claim.
+Operazioni archivistiche solo con CLI `memoria` / `./memoria.ps1`; niente SQL,
+Python interno o accesso raw come sostituto. Wizard umano fuori Codex.
 
-`fonti -> documenti identificabili -> EvidenceClaim -> riconciliazione ->
-revisione umana -> feedback -> nuova ricerca`. Un `SourceResult` generico
-non prova fatti. Ogni claim conserva `source_document_id`, provenance, metodo,
-confidence e review status; un claim non revisionato non e' verificato.
-Conflitti e alias non si risolvono per somiglianza di nome. Mai scrivere
-profili canonici, accettare claim, simulare una decisione dello storico o
-pubblicare senza i gate espliciti del dominio.
+## Avvio e selezione
+`./memoria-start.ps1` risolve deterministicamente il lavoro dichiarato e i gate.
+Non aprire Codex per orientamento, inventory, hash, parsing, test o audit.
+Research First default; sviluppo solo su richiesta o gap riprodotto. Task
+esplicito: leggere soltanto file target e contratti necessari. Non ripetere
+selezione/ricognizione già risolta. Se serve la roadmap, leggere il blocco
+vigente di `memoria-bootstrap/docs/current-focus.md` e la summary del planner,
+non lo storico integrale. Se stato/gate incoerenti: stop con blocker verificabile.
+Planner scritto solo all'avvio o chiusura effettivi con storico preservato;
+nessuna selezione automatica di task successivi. T29-T33 chiusi, T41 e T27/T28
+sospesi. Fixture non equivalgono a evidenze reali.
 
-Dati reali, segreti, corpus OCR e run pesanti restano fuori da Git. Registry
-fonte di verita': `memoria-sources/registry/camalanca_fonti.yaml`, con
-`source_profiles`, `source_strategies`, `source_result_logic`,
-`source_detail_logic`. Solo dettaglio/documento identificabile puo' diventare
-`SourceDocument` e produrre claim candidati. Per operazioni di prodotto usare
-il launcher installato `memoria`, non chiamate Python interne.
+## Consenso e sicurezza
+Per rete/dati reali: `memoria-bootstrap/docs/playbooks/online-source-research-review.md`.
+Consenso specifico fonte/query/attempt/operazioni/budget/stop; rispettare gate
+runtime, diritti, rate limit e login umano. Eccezione 29 novembre: soltanto
+T94-T97 e discovery bibliografica API pubbliche entro piano esplicito, ledger e
+cache esterni; non estendere a download ristretti, identità, claim o pubblicazione.
+Nessun cambio di sandbox, permessi, credenziali o fallback per superare blocchi.
 
-## Priorita' e selezione
-
-Per task puntuali leggere solo target e contratti necessari. Per roadmap leggere
-`memoria-bootstrap/docs/current-focus.md` (blocco vigente) e l'output breve di
-`python memoria-bootstrap/planning/current-work-summary.py`.
-Default Research Mode: domanda storica, fonti e documenti reali, claim, confronto,
-review e feedback. Sviluppo solo su richiesta tecnica o gap verificato del
-launcher, con write set minimo, test, stop e ritorno al caso reale.
-Se selected/in_progress verificare coerenza con focus; completed/recalculate
-non e' autorizzazione ad aprire una micro-feature. Proporre prossimo candidato
-R1-R6 da roadmap di prodotto; se manca review/data root dichiarare blocker,
-non sostituire il risultato storico con fixture. Non aprire task successivi
-automaticamente. Planner scritto solo all'avvio o chiusura effettivi.
-T29-T33 completati; T41 OCR e T27/T28 pCloud sospesi; non riaprire storico.
-
-## Autorizzazioni
-
-Per dati reali/run online usare
-`memoria-bootstrap/docs/playbooks/online-source-research-review.md`; chiedere
-consenso esplicito per fonte, query/attempt, operazioni, limiti e stop. Un piano
-bounded puo' essere approvato anticipatamente se i gate runtime lo permettono;
-non aggirare gate piu' restrittivi. Nessuna ricerca autonoma non autorizzata.
-Eccezione utente 2026-11-29: per T94-T97 e discovery bibliografica sono consentite
-ricerche live API pubbliche con fonte/query/budget espliciti nel piano, senza
-nuova conferma per ogni query. Conservare ledger/cache/report esterni e rispettare
-termini/rate limit/stop. Non estendere a download ristretti, identita', claim o
-pubblicazione. Preview non e' review; acquisizione non e' validazione storica.
-
-## Codex: modelli e contesto
-
-Policy v3.2: `memoria-bootstrap/docs/model-routing-policy.md`. Default Sol/medium
-per lavori sostanziali; Luna/low per meccanici; Astra per trade-off complessi.
-Usare CLI/script per operazioni deterministiche; verificare `/model`, registrare
-route reale/fallback. Delega solo indipendente; skill on-demand e output brevi.
-Non aprire planner/roadmap integrali o run ZIP per avvio normale. Per sessioni
-sostanziali: `$memoria-session`. Niente risparmi token senza misure comparabili.
-
-## Chiusura
-
-Riporta documento/candidato/review/feedback ottenuto o blocker specifico;
-se sviluppo, comportamento launcher, test e ritorno al caso. File cambiati,
-provenance, confini autorizzazione, limiti e prossimo candidato non selezionato.
-
-<!-- memoria-agentops-v2.3-20261213: begin -->
-## Routing esecutivo AgentOps v2.3
-Per ogni task applica `$memoria-model-router` secondo `memoria-bootstrap/docs/model-routing-policy.md`.
-CLI/script per operazioni deterministiche; per lavoro economy separabile delega
-nativamente a mmr_scanner o mmr_docs_editor, implementazione a mmr_implementer,
-review indipendente a mmr_test_reviewer, architettura motivata a mmr_architect.
-Se sei un worker, non delegare. Se sei parent Economy con task delimitato,
-eseguilo direttamente. Non chiedere conferma per la sola delega; massimo due
-worker simultanei, un writer, handoff minimo. Non duplicare il lavoro dei worker.
-Per avvio roadmap Sol/medium; per nuovi task il launcher route.py seleziona
-il parent prima di aprire Codex. Non tentare switch del parent nel turno.
-Non cambiare limiti, autorizzazioni, priorita' Research First o review umana.
-Questa sezione prevale solo sulle precedenti istruzioni di model routing.
-<!-- memoria-agentops-v2.3-20261213: end -->
-
-<!-- memoria-agentops-v2.4-20261213: begin -->
-## AgentOps v2.4 — context budget (vigente)
-Per execution efficiency prevale `memoria-bootstrap/docs/playbooks/agent-operations-v24.md`.
-Economy zero worker; Standard normalmente zero, max uno; Expert max due.
-CLI/Python direttamente, batch verifiche indipendenti, output ordinari 4 KiB
-(e letture 80 righe), eccezioni necessarie per gate. Evita riletture e retry
-senza progresso. A budget checkpoint segnalato chiudi l'operazione atomica e
-persisti lo stato; non avviare altre slice. Audit token fuori Codex, non aprire
-log grezzi. Route v2.3, Research First, autorizzazioni e review restano intatti.
-<!-- memoria-agentops-v2.4-20261213: end -->
-
-<!-- memoria-agentops-v2.5-20261213: begin -->
-## AgentOps v2.5 — avvio operativo vigente
-Prevale per avvio e routing quotidiano `memoria-bootstrap/docs/playbooks/agent-operations-v25.md`.
-Avvio assistito con `./memoria-start.ps1`: Economy Luna/low, zero worker;
-Standard/Expert solo su escalation motivata ed esplicita, senza fallback.
-I vecchi comandi route/budget restano diagnostica avanzata, non avvio quotidiano.
-Per operazioni archivistiche usare esclusivamente CLI `memoria` (su Windows
-`./memoria.ps1` o `memoria-engine/.venv/Scripts/memoria.exe`), mai moduli Python,
-SQL o manipolazioni dirette dei dati come sostituto della CLI. Python interno
-ammesso per tooling tecnico, test e preflight, non per produrre decisioni.
-Wizard umani nel terminale dell'operatore, non in Codex; se WinError 5 o
-altro blocker di accesso, fermarsi, fornire il comando CLI esatto, non cambiare
-permessi, non ripetere review gia' registrate. Audit automatico fuori dal LLM.
-Mantieni gate v2.4, limiti morbidi, provenance, Research First e policy 3.2.
-<!-- memoria-agentops-v2.5-20261213: end -->
+## LLM solo per task concreto
+Unico runbook vigente: `memoria-bootstrap/docs/playbooks/agent-operations-v25.md`.
+`./memoria-start.ps1 -Task ...`: Economy Luna/low, zero worker; Standard Sol/medium
+max uno e Expert Astra/medium max due solo con task e motivazione espliciti.
+Nessun cambio parent, fallback o ricorsione. Policy planner 3.2 invariata;
+route e modello osservati, non inferiti. Output ordinario 4 KiB, letture 80 righe
+salvo gate motivati, niente riletture/duplicazione. Checkpoint cooperativo, non
+hard limit. Monitor e diagnosi fuori LLM; mai caricare log grezzi. Se manca
+accesso CLI, stop e indica comando esatto. Concludere con artefatto validabile,
+esito/test, provenance, autorizzazioni e blocker; non solo proposta generica.
