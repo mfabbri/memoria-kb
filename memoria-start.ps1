@@ -7,6 +7,7 @@ param(
     [string]$DataRoot = 'P:\Comune\Me.Mo.Ri.a',
     [string[]]$RequireFile = @(),
     [switch]$Check,
+    [switch]$Continue,
     [string]$PythonExe
 )
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,7 @@ $python = Resolve-AgentOpsPython -RepoRoot $PSScriptRoot -Explicit $PythonExe
 $action = if ($Check) { 'check' } else { 'start' }
 $invoke = @('-B', (Join-Path $PSScriptRoot 'memoria-bootstrap\tools\agentops\session.py'), $action,
     '--repo-root', $PSScriptRoot, '--data-root', $DataRoot, '--mode', $Mode.ToLowerInvariant(), '--tier', $Tier.ToLowerInvariant())
+if ($Continue) { $invoke += '--continue-delivery' }
 if ($Task) { $invoke += @('--task-b64', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Task))) }
 if ($Reason) { $invoke += @('--reason-b64', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Reason))) }
 foreach ($file in $RequireFile) { $invoke += @('--require-file', $file) }

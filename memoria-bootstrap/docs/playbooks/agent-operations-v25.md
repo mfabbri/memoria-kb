@@ -9,6 +9,11 @@ non lo invia a un modello. Il contratto dichiarativo
 predecessore, tipo, input e output. Unico tipo attuale: preparazione offline
 di piano discovery. Stato sconosciuto, incoerente o contratto assente: stop,
 mai fallback automatico a Codex. Nessuna modifica al planner storico.
+Se il delivery plan contiene un obiettivo di sviluppo offline autorizzato e
+legato al digest della proposta, il launcher verifica prima il gate e poi
+può avviare un unico `codex exec` Luna/low. Nessuna ricognizione generica.
+Il gate indipendente riesegue test offline e preview CLI; nessun retry automatico.
+`-Continue` è riservato a una ripresa deliberata dopo un tentativo incompleto.
 
 R2b: `workflow.py` verifica registry e quattro livelli dichiarativi, campi,
 attempt, mapping, budget e gate. Compila un piano con riferimenti e digest
@@ -25,7 +30,7 @@ il report storico; status ordinario distingue il workflow dal precedente LLM.
 
 Per AI esplicita, `./memoria-start.ps1 -Task 'obiettivo concreto'` conserva
 il percorso v2.5 interattivo, preflight, PATH portabile, monitor e budget.
-Economy Luna/low, zero worker. Standard Sol/medium e Expert Astra/medium
+Default nativo e operativo Luna/low, zero worker. Standard Sol/medium e Expert Astra/medium
 richiedono task e motivo espliciti; max uno/due worker, niente ricorsione.
 `-Mode Development` solo su richiesta/gap reale. Il preflight verifica il
 launcher della venv, configurazione nativa e, per Research esplicito, accesso
@@ -39,7 +44,11 @@ La CLI è indipendente dall'avvio agente. Config, hook, sandbox e ACL invariati.
 
 Soglie Economy in budget_limits.json invariate (100k input, 10k non cached,
 2k output, 10 update, 0 worker). Warning 80%, checkpoint 100%, cooperativo;
-non è un hard limit né un kill switch. Chiudere al confine sicuro, non riavviare
+non è un hard limit né un kill switch. G8 usa un budget separato `delivery`
+(200k input, 40k non cached, 8k output, 20 update, 0 worker), senza cambiare
+il modello. La prima osservazione storica ~19k rende insufficiente il limite
+Economy 10k per un obiettivo di sviluppo; non è garanzia di costo né hard cap.
+Chiudere al confine sicuro, non riavviare
 per azzerare artificialmente. Audit automatico UUID / user marker esatto,
 parent e worker separati; file esterni a Git, modello osservato solo se presente.
 Diagnosi locale separa prima osservazione da incrementi successivi e quantifica

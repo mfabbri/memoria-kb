@@ -14,6 +14,9 @@ Python interno o accesso raw come sostituto. Wizard umano fuori Codex.
 ## Avvio e selezione
 `./memoria-start.ps1` risolve deterministicamente il lavoro dichiarato e i gate.
 Non aprire Codex per orientamento, inventory, hash, parsing, test o audit.
+Un obiettivo di sviluppo offline già autorizzato nel delivery plan può essere
+eseguito fino al gate finale in un solo run Luna/low; niente conferme per ogni
+slice interna. Test e validazione esterni, nessuna autorizzazione live implicita.
 Research First default; sviluppo solo su richiesta o gap riprodotto. Task
 esplicito: leggere soltanto file target e contratti necessari. Non ripetere
 selezione/ricognizione già risolta. Se serve la roadmap, leggere il blocco
@@ -33,7 +36,7 @@ Nessun cambio di sandbox, permessi, credenziali o fallback per superare blocchi.
 
 ## LLM solo per task concreto
 Unico runbook vigente: `memoria-bootstrap/docs/playbooks/agent-operations-v25.md`.
-`./memoria-start.ps1 -Task ...`: Economy Luna/low, zero worker; Standard Sol/medium
+Default fisso Luna/low, zero worker; `-Task` solo per eccezioni. Standard Sol/medium
 max uno e Expert Astra/medium max due solo con task e motivazione espliciti.
 Nessun cambio parent, fallback o ricorsione. Policy planner 3.2 invariata;
 route e modello osservati, non inferiti. Output ordinario 4 KiB, letture 80 righe

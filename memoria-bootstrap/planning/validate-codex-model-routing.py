@@ -68,8 +68,8 @@ def main() -> int:
     cfg = tomllib.loads((ROOT / ".codex/config.toml").read_text(encoding="utf-8"))
     if "profiles" in cfg:
         fail("project-local profiles present")
-    if (cfg.get("model"), cfg.get("model_reasoning_effort")) != ("gpt-6.2-sol", "medium"):
-        fail("parent must default to GPT-6.2 Sol/medium")
+    if (cfg.get("model"), cfg.get("model_reasoning_effort")) != ("gpt-6-luna", "low"):
+        fail("parent must default to GPT-6 Luna/low")
     if cfg.get("plan_mode_reasoning_effort") != "medium":
         fail("plan mode must start at medium reasoning")
     if cfg.get("skills", {}).get("max_context_tokens") != 2000:

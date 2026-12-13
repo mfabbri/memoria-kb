@@ -1,5 +1,22 @@
 # Research delivery roadmap — 2026-12-12
 
+<!-- memoria-g8-delivery-20261213: begin -->
+## G8 / R2b.2 — sviluppo autonomo verso la prima campagna reale
+
+Collaudo locale riportato dall'operatore: proposal_validated_live_blocked,
+7 query, 3 fonti, digest f2fd1905fedea5b5026ab3975c734ad3f18168a445aa704942b9f66bef35c839,
+9170 byte, 0 invocazioni modello, 0 richieste. Il resume deterministico è
+verificato su Windows; G3 costo delle attività AI non è chiuso.
+L'utente autorizza una tranche G8 offline con Luna/low fisso, senza micro-task
+e cambi modello manuali. Il contratto è nel delivery plan, legato al digest
+R2b. Unico obiettivo: CLI campaign-preview/run, riuso trasporti e gate, budget
+multi-fonte, ledger/cache/stop, fixture e regressioni. Il gate indipendente
+richiede test offline e preview non autorizzata. Se una fonte è incompatibile
+con enforcement/diritti, resta bloccata; nessun ampliamento o live implicito.
+Non modificare la storia del planner, nessuna nuova attività AgentOps.
+G8 non risulta implementato finché i test del prodotto non passano.
+<!-- memoria-g8-delivery-20261213: end -->
+
 <!-- memoria-deterministic-resume-20261213: begin -->
 ## G3/G4 — correzione dell'avvio e piano R2b, 2026-12-13
 

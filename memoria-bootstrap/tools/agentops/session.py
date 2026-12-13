@@ -223,7 +223,8 @@ class Monitor:
             self.data['checkpoint_seen'] = True
         if report['status'] in ('warning','checkpoint') and report['status'] not in self.notified:
             self.notified.add(report['status'])
-            print(f'\n[AgentOps] {report["status"].upper()}: use /exit at the next safe checkpoint; see memoria-status.ps1. No forced stop.',file=sys.stderr,flush=True)
+            message='noninteractive run; inspect budget, Ctrl+C only if needed' if self.data['tier']=='delivery' else 'use /exit at the next safe checkpoint'
+            print(f'\n[AgentOps] {report["status"].upper()}: {message}; see memoria-status.ps1. No forced stop.',file=sys.stderr,flush=True)
         if final:
             self.data['model_observation'] = observed.observe(Path(self.state['parent']['path']))
             # Never claim exact billing attribution; compare only logged model identifiers.
@@ -319,6 +320,7 @@ def main(argv=None):
     p.add_argument('--task-b64');p.add_argument('--reason-b64')
     p.add_argument('--require-file',action='append',default=[])
     p.add_argument('--run-id');p.add_argument('--json',action='store_true')
+    p.add_argument('--continue-delivery',action='store_true')
     a=p.parse_args(argv)
     try:
         root=route.repo_root(a.repo_root)
@@ -333,6 +335,9 @@ def main(argv=None):
                 print_status(get_status(directory,a.run_id),a.json);return 0
             try:
                 current=workflow.run(root,check=True)
+                goal=workflow.delivery_goal(root,current)
+                if goal:
+                    current['development']=workflow.delivery_status(directory,goal)
             except (OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError) as exc:
                 current={'workflow_status':'blocked','reason':str(exc)}
             try:
@@ -348,6 +353,10 @@ def main(argv=None):
                     print_status(previous)
             return 0
         task,reason=decode(a.task_b64),decode(a.reason_b64)
+        auto_goal=None
+        ticket=None
+        if a.continue_delivery and (a.action!='start' or task.strip()):
+            raise ValueError('Continue applies only to the automatic development objective')
         if len(task)>6000 or len(reason)>1000: raise ValueError('task/reason too long; use a bounded objective')
         if a.mode=='development' and not task.strip(): raise ValueError('development requires explicit task')
         if a.tier!='economy' and (not reason.strip() or not task.strip()): raise ValueError('escalation requires explicit task and reason')
@@ -356,17 +365,43 @@ def main(argv=None):
                 raise ValueError('automatic resume is offline Research only; explicit options require a concrete task')
             # This path deliberately precedes Codex lookup, native validation and
             # data-root preflight: no product command, model or data access needed.
-            print(json.dumps(workflow.run(root,check=a.action=='check'),indent=2))
-            return 0
+            proposal=workflow.run(root,check=a.action=='check')
+            auto_goal=workflow.delivery_goal(root,proposal)
+            if auto_goal is None:
+                if a.continue_delivery:
+                    raise ValueError('no authorized development objective to continue')
+                print(json.dumps(proposal,indent=2));return 0
+            state=workflow.delivery_status(directory,auto_goal)
+            print(json.dumps({**proposal,'development':state},indent=2),flush=True)
+            if a.action=='check':
+                return 0
+            if state['active_lock']:
+                raise ValueError('development objective has an active or interrupted lock; inspect before retry')
+            # Reuse completed code without another model call, even after a prior failed run.
+            gate=workflow.verify_delivery(root,proposal,auto_goal,launcher(root))
+            if gate['passed']:
+                print(json.dumps({'development_gate':gate,'model_invocations':0},indent=2));return 0
+            if state['attempts'] and not a.continue_delivery:
+                raise ValueError('previous development attempt incomplete; inspect result, then -Continue only if needed')
+            task=workflow.delivery_prompt(auto_goal)
+            a.mode='development'
+            # Model and budget are independent. Never infer a more expensive model.
+            a.tier='economy'
+            print('Authorized offline objective: '+auto_goal['id']+' | Luna/low | one noninteractive run',flush=True)
         model,effort=route.ROUTES[TIERS[a.tier]]
         result=preflight(root,a.data_root,a.mode,a.require_file)
         cmd=route.codex_command()
+        if auto_goal:
+            help_result=subprocess.run(cmd+['exec','--help'],capture_output=True,timeout=30)
+            help_text=(help_result.stdout+help_result.stderr).decode('utf-8',errors='replace')
+            if help_result.returncode or not all(flag in help_text for flag in ('--model','--sandbox','--config','workspace-write')):
+                raise ValueError('installed codex exec does not expose required flags; no model launched')
         print(json.dumps({**result,'model_requested':model,'effort_requested':effort,'tier':a.tier,'codex':'found'},indent=2),flush=True)
         if a.action=='check':
             print('Preflight only; no Codex launch or data writes.');return 0
         run_id=str(uuid.uuid4()); run_dir=directory/run_id;run_dir.mkdir(parents=True,exist_ok=False)
         sessions=(Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')/'sessions').resolve()
-        prompt=build_prompt(run_id,a.mode,a.tier,task,a.data_root.resolve())
+        prompt=build_prompt(run_id,a.mode,a.tier,task,'not used (offline development)' if auto_goal else a.data_root.resolve())
         if reason: prompt+='\nMotivo della escalation: '+reason
         cli=launcher(root)
         if cli is None: raise ValueError('CLI disappeared after preflight')
@@ -374,21 +409,50 @@ def main(argv=None):
         child_env={**os.environ,'PATH':str(cli.parent)+os.pathsep+os.environ.get('PATH','')}
         # Preflight preserves the existing sandbox/approval/config and does not authorize work.
         launched=datetime.now(timezone.utc)
-        m=Monitor(run_dir/'status.json',root,sessions,launched,run_id,a.tier,model,effort)
-        m.write();print(f'Run ID: {run_id}\nAudit: {m.path}\nUse /exit to finish; live status: .\\memoria-status.ps1',flush=True)
+        monitor_tier=auto_goal['budget_profile'] if auto_goal else a.tier
+        m=Monitor(run_dir/'status.json',root,sessions,launched,run_id,monitor_tier,model,effort)
+        if auto_goal:
+            ticket=workflow.claim_delivery(directory,auto_goal,a.continue_delivery,run_id)
+            m.data['objective_id']=auto_goal['id']
+        m.write();print(f'Run ID: {run_id}\nAudit: {m.path}\n'+('Noninteractive development; no automatic retry.' if auto_goal else 'Use /exit to finish; live status: .\\memoria-status.ps1'),flush=True)
         watcher=threading.Thread(target=m.watch,daemon=True);watcher.start()
         code=None;phase='launch_failed'
         try:
-            code=subprocess.run(cmd+['--model',model,'-c',f'model_reasoning_effort="{effort}"','--',prompt],cwd=root,env=child_env).returncode
-            phase='exited';return code
+            args=cmd+(['exec'] if auto_goal else [])+['--model',model,'-c',f'model_reasoning_effort="{effort}"']
+            if auto_goal:
+                args+=['--sandbox','workspace-write']
+            code=subprocess.run(args+['--',prompt],cwd=root,env=child_env).returncode
+            phase='exited'
         except KeyboardInterrupt:
-            phase='interrupted';code=130;return code
+            phase='interrupted';code=130
+        except OSError as exc:
+            phase='launch_failed';code=2
+            print('Codex launch failed: '+type(exc).__name__,file=sys.stderr)
         finally:
             m.stop.set();watcher.join()
             # Final tail read even if Codex finished before the first polling interval.
             time.sleep(.5)
             m.finish(code,phase);print_status(m.data)
             print(f'Audit: {m.path}',flush=True)
+        if auto_goal:
+            gate={'passed':False,'reason':'agent did not exit successfully','exit_code':code}
+            if phase=='exited' and code==0:
+                try:
+                    # Reject plan or authority drift before executing the independent gate.
+                    current=workflow.run(root,check=True)
+                    if workflow.delivery_goal(root,current)!=auto_goal:
+                        raise ValueError('development objective changed during execution')
+                    gate=workflow.verify_delivery(root,current,auto_goal,launcher(root))
+                except (OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError,subprocess.SubprocessError) as exc:
+                    gate={'passed':False,'reason':'independent gate error: '+type(exc).__name__}
+            lock,attempt=ticket
+            atomic_json(attempt,{'run_id':run_id,'status':'verified' if gate['passed'] else 'incomplete',
+                                 'finished_at':now(),'gate':gate,'checkpoint_seen':m.data.get('checkpoint_seen'),
+                                 'usage_status':m.data.get('attribution')})
+            lock.unlink()
+            print(json.dumps({'development_gate':gate,'live_authorized':False},indent=2),flush=True)
+            return 0 if gate['passed'] else (130 if code==130 else 2)
+        return code
     except (OSError,ValueError,RuntimeError,KeyError,TypeError,AttributeError,subprocess.SubprocessError) as e:
         print(f'BLOCKED: {e}',file=sys.stderr);return 2
 

@@ -55,5 +55,32 @@
   ],
   "closed": [
     "T29-T33"
-  ]
+  ],
+  "development_objective": {
+    "id": "R2b-G8-delivery-20261213",
+    "candidate": "R2",
+    "proposal_task": "R2b-discovery-plan",
+    "proposal_sha256": "f2fd1905fedea5b5026ab3975c734ad3f18168a445aa704942b9f66bef35c839",
+    "authorization": "offline_development_only",
+    "authorized": true,
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "budget_profile": "delivery",
+    "test_path": "memoria-engine/tests/test_research_campaign.py",
+    "objective": "Completa G8/R2b.2 in una sola tranche di sviluppo: rendi eseguibile e verificabile offline la campagna discovery R2b usando la CLI esistente. Nessuna ricerca live, download, acquisizione, OCR, pCloud, review o scrittura canonica. Non modificare launcher, model routing, planner storico, piano R2b o contratti fonte senza nuova autorizzazione. Non fare commit, push o PR: li gestisce il chiamante dopo i gate. Non fermarti a un piano: implementa codice, fixture, test e docs, iterando autonomamente entro questo obiettivo.",
+    "read_set": [
+      "memoria-bootstrap/planning/r2b-campaign-plan.json (contratto, sette query, tre fonti, gate)",
+      "memoria-bootstrap/docs/current-next-increment.md e blocco vigente di 03-research-delivery-roadmap.md (non storico integrale)",
+      "memoria-engine/code/caduti_fonti_report/memoria_cli_sources_group.py, profiles_runner.py e solo adapter/transport necessari",
+      "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_title_search.py e helper budget/ledger/cache pertinenti",
+      "Quattro livelli dichiarativi delle sole tre fonti R2b; test esistenti pertinenti"
+    ],
+    "acceptance": [
+      "Riusa trasporti, policy, parser, ledger/cache e gate esistenti ove compatibili; niente motore parallelo o connettori legacy. Campagna discovery-only, finite query territoriali/nominative, identificatori e provenance. Nessuna lista risultati diventa SourceDocument o claim.",
+      "CLI `memoria sources campaign-preview --input <piano.json>`: offline, stdout JSON puro, network_authorized=false, execution_ready=false per il piano R2b non autorizzato, query_count=7, source_count=3. Esplicita route supportate e bloccate; niente rete o scritture dati. CLI `memoria sources campaign-run --input <piano.json> --authorization <approval.json> --run-dir <run-esterno>`: fail closed prima di qualsiasi richiesta quando manca/è invalida/scaduta/alterata l'approvazione specifica, accesso/diritti o percorso enforcement. Approval legata al digest piano, fonte, query, operazioni, budget, scadenza, revisore; mai simulare approval reale.",
+      "Budget unico per campagna: max 60 HTTP inclusi redirect/retry/subrequest (zero retry automatici), max 10 MiB risposta, deadline 1800 s, 10 candidati. Verifica prima di inviare; contabilizza streaming/byte e richieste fallite, stop restrizione/429/captcha/login, no fallback libero. Persisti ledger prima di ogni tentativo, cache con hash e provenance, outcome anche su errore, no replay involontario dopo interruzione. Non dichiarare enforcement Playwright se non dimostrato: fonte/route non controllabile resta bloccata. Non allentare legal_policy; fonti manual-only restano manuali se necessario.",
+      "Test `memoria-engine/tests/test_research_campaign.py` con fixture offline e trasporto simulato, almeno una route funzionante end-to-end via CLI, tre fonti gestite con supporto o blocker esplicito, gate negativo prima della rete, binding approval/plan, budget richieste/byte/deadline/candidati, stop e restart/cache/ledger. Test reali del comportamento, non mock del controller intero. Se una route non è implementabile con i gate, documentala e restringi la prima campagna invece di inventare supporto.",
+      "Esegui test mirati e regressioni pertinenti, git diff --check. Aggiorna focus e roadmap G8 con esiti e limiti, non cambiare R1/R2 nel planner né marcare execution_ready=true per piano non autorizzato. Il gate finale è disponibilità di una tranche discovery verificata su fixture, pronta a valutazione di diritti e autorizzazione distinta, non una campagna reale o chiusura R2. Se impossibile, salva progresso e blocker verificabile. Nessun nuovo agente o escalation automatica."
+    ]
+  }
 }

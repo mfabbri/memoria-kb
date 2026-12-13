@@ -1,8 +1,8 @@
 # Me.Mo.Ri.A Codex policy v3.2 — source-first, 2026-11-21.
 # Model names require verification via /model in the actual Codex account.
-# Default interactive agent: Sol/medium. Switch to Luna/low for truly bounded edits.
-model = "gpt-6.2-sol"
-model_reasoning_effort = "medium"
+# Default interactive agent: Luna/low. Explicit escalation only.
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
 plan_mode_reasoning_effort = "medium"
 
 sandbox_mode = "workspace-write"

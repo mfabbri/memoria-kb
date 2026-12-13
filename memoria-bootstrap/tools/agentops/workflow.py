@@ -197,3 +197,107 @@ def run(root, *, check=False):
             'source_count':len(plan['sources']),'model_invocations':0,'network_requests':0,
             'authorization_granted':False,'execution_ready':False,'blockers':task['gate']['reasons'],
             'next':task['gate']['next']}
+
+# An authorized development objective is separate from the historical discovery
+# proposal. It lives in the existing delivery plan, not in the model prompt.
+def delivery_goal(root, proposal):
+    plan = load_json(root, PLANNING + 'research-delivery-plan.json')
+    goal = plan.get('development_objective')
+    if goal is None:
+        return None
+    require(isinstance(goal, dict) and goal.get('authorized') is True
+            and goal.get('authorization') == 'offline_development_only',
+            'development objective not explicitly authorized')
+    require(goal.get('candidate') == proposal['candidate']
+            and goal.get('proposal_task') == proposal['task']
+            and goal.get('proposal_sha256') == proposal['proposal_sha256'],
+            'development objective does not bind current validated proposal')
+    require((goal.get('model'), goal.get('effort'), goal.get('budget_profile'))
+            == ('gpt-6-luna', 'low', 'delivery'), 'unsupported automatic model/budget; no escalation')
+    require(goal.get('test_path') == 'memoria-engine/tests/test_research_campaign.py',
+            'unknown development validation contract')
+    require(isinstance(goal.get('id'), str) and goal['id'] and isinstance(goal.get('objective'), str)
+            and isinstance(goal.get('read_set'), list) and isinstance(goal.get('acceptance'), list),
+            'invalid development objective')
+    require(all(isinstance(x, str) for x in goal['read_set'] + goal['acceptance']), 'invalid goal text')
+    require(len(delivery_prompt(goal)) <= 6000, 'development objective too large')
+    return goal
+
+
+def delivery_prompt(goal):
+    return (goal['id'] + '\n' + goal['objective'] + '\nRead set:\n- '
+            + '\n- '.join(goal['read_set']) + '\nAcceptance:\n- '
+            + '\n- '.join(goal['acceptance']))
+
+
+def delivery_directory(directory, goal):
+    # Fingerprint binds the objective and plan; new runs never overwrite receipts.
+    return directory / 'delivery' / sha(json.dumps(goal, sort_keys=True, ensure_ascii=False).encode('utf-8'))
+
+
+def delivery_status(directory, goal):
+    p = delivery_directory(directory, goal)
+    attempts = sorted(p.glob('attempt-*.json'), key=lambda x: x.stat().st_mtime)
+    return {'objective_id': goal['id'], 'model_requested': goal['model'],
+            'effort_requested': goal['effort'], 'budget_profile': goal['budget_profile'],
+            'attempts': len(attempts), 'active_lock': (p / 'running.lock').exists(),
+            'last_attempt': json.loads(attempts[-1].read_bytes()) if attempts else None,
+            'live_authorized': False}
+
+
+def claim_delivery(directory, goal, resume, run_id):
+    p = delivery_directory(directory, goal)
+    p.mkdir(parents=True, exist_ok=True)
+    lock = p / 'running.lock'
+    # Exclusive lock, fail closed on interrupted/crashed orchestrator.
+    with lock.open('x', encoding='utf-8') as f:
+        f.write(run_id + '\n')
+    try:
+        previous = list(p.glob('attempt-*.json'))
+        require(not previous or resume, 'objective already attempted; no automatic retry. Use -Continue only after reviewing the blocker/budget.')
+        attempt = p / ('attempt-' + run_id + '.json')
+        with attempt.open('x', encoding='utf-8') as f:
+            json.dump({'run_id': run_id, 'status': 'running'}, f)
+        return lock, attempt
+    except BaseException:
+        lock.unlink()
+        raise
+
+
+def verify_delivery(root, proposal, goal, cli):
+    """Independent local gate; no live source operation and no model.
+
+    This invokes the expected offline tests and real CLI preview. It is not a
+    certification of live source rights or a substitute for PR review.
+    """
+    import subprocess
+    import sys
+    test = safe_path(root, goal['test_path'])
+    if not test.is_file():
+        return {'passed': False, 'reason': 'expected offline campaign tests not present'}
+    if cli is None:
+        return {'passed': False, 'reason': 'product CLI missing'}
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    tests = subprocess.run([sys.executable, '-B', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', str(test)],
+                           cwd=root/'memoria-engine', env=env, stdin=subprocess.DEVNULL, timeout=300)
+    if tests.returncode:
+        return {'passed': False, 'reason': 'offline campaign tests failed', 'exit_code': tests.returncode}
+    for subcommand in ('campaign-preview', 'campaign-run'):
+        p = subprocess.run([str(cli), 'sources', subcommand, '--help'], cwd=root, env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        if p.returncode:
+            return {'passed': False, 'reason': 'CLI contract missing: ' + subcommand}
+    p = subprocess.run([str(cli), 'sources', 'campaign-preview', '--input', str(safe_path(root, proposal['artifact']))],
+                       cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    if p.returncode or len(p.stdout) > 1024*1024:
+        return {'passed': False, 'reason': 'offline CLI preview failed or exceeded output bound'}
+    try:
+        preview = json.loads(p.stdout)
+    except (ValueError, TypeError):
+        return {'passed': False, 'reason': 'offline CLI preview is not JSON'}
+    if not (isinstance(preview, dict) and preview.get('network_authorized') is False
+            and preview.get('execution_ready') is False and preview.get('query_count') == proposal['query_count']
+            and preview.get('source_count') == proposal['source_count']):
+        return {'passed': False, 'reason': 'preview does not preserve proposal/gates'}
+    return {'passed': True, 'status': 'offline_implementation_verified', 'live_authorized': False,
+            'next': 'Review PR; verify rights/access and authorize a supported bounded campaign separately.'}

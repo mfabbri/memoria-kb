@@ -8,13 +8,14 @@ Il runbook operativo unico è `playbooks/agent-operations-v25.md`.
 | Tier | Utilizzo | Parent richiesto |
 |---|---|---|
 | Deterministic | selezione, parsing, hash, test, inventory, validazione | nessun LLM; archivistica via CLI memoria |
-| Economy | task AI esplicito e circoscritto | Luna/low, zero worker |
+| Economy | default per task AI autorizzati | Luna/low, zero worker |
 | Standard | task sostanziale esplicito | Sol/medium, max un worker indipendente |
 | Expert | decisione architetturale motivata | Astra/medium, max due worker indipendenti |
 
-Default nativo Sol/medium e ID/config esistenti invariati. Complex/high e
-Visual restano percorsi avanzati espliciti già configurati; non modificare il
-validator o inventare disponibilità. Il parent non cambia nel turno; niente
+Default nativo e launcher Luna/low. Il profilo di budget delivery per G8
+non cambia modello: 200k input, 40k non cached, 8k output, 20 update, zero worker;
+soglie cooperative, non hard cap. Gli altri tier restano esclusivamente opt-in.
+Complex/high e Visual restano percorsi avanzati espliciti già configurati. Il parent non cambia nel turno; niente
 fallback, delega ricorsiva, duplicazione o escalation per dati/consenso assenti.
 Registry, gate di ricerca/review/apply e divieti archivistici di AGENTS invariati.
 

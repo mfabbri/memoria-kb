@@ -1,5 +1,15 @@
 # Current Next Increment (entry point storico)
 
+<!-- memoria-g8-delivery-20261213: begin -->
+## Obiettivo attivo — G8 / R2b.2
+
+`./memoria-start.ps1`: valida R2b e risolve l'obiettivo offline autorizzato in
+`../planning/research-delivery-plan.json`. Luna/low fisso, esecuzione non
+interattiva, test indipendente. Nessun prompt manuale, nessuna escalation o
+ricerca live. Fermarsi solo a gate finale, blocker concreto o decisione umana.
+Il piano R2b e il planner storico restano immutati.
+<!-- memoria-g8-delivery-20261213: end -->
+
 <!-- memoria-deterministic-resume-20261213: begin -->
 ## Entry point operativo — correzione G3/G4
 

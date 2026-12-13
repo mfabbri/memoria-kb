@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import tempfile
 
 ROUTES = {
-    'startup': ('gpt-6.2-sol', 'medium'),
+    'startup': ('gpt-6-luna', 'low'),
     'economy': ('gpt-6-luna', 'low'),
     'standard': ('gpt-6.2-sol', 'medium'),
     'complex': ('gpt-6.2-sol', 'high'),
@@ -47,10 +47,10 @@ def classify(task, kind='auto', reason=None):
         elif len(text) <= 180 and ECONOMY.match(text) and not RISK.search(text) and not re.search(r'[;\n]|\b(e poi|inoltre|anche|and then)\b', task, re.I):
             kind, why = 'economy', 'bounded simple request pattern'
         else:
-            kind, why = 'standard', 'substantive or ambiguous task; conservative default'
+            kind, why = 'economy', 'fixed default Luna/low; no automatic escalation'
     else:
         why = 'explicit task class'
-    if kind in ('complex','expert','visual') and not (reason and reason.strip()):
+    if kind in ('standard','complex','expert','visual') and not (reason and reason.strip()):
         raise ValueError('explicit escalation requires --reason')
     if kind == 'deterministic' and text not in FIXED:
         raise ValueError('deterministic execution supports only allowlisted tasks; use memoria CLI directly for others')
@@ -68,7 +68,7 @@ def check_native(root):
     if cfg.get('features',{}).get('multi_agent') is False:
         raise ValueError('multi_agent explicitly disabled; reconcile configuration')
     if (cfg.get('model'),cfg.get('model_reasoning_effort')) != ROUTES['startup']:
-        raise ValueError('parent config is not Sol/medium; reconcile .codex/config.toml')
+        raise ValueError('parent config is not Luna/low; reconcile .codex/config.toml')
     if a.get('enabled',True) is not True or a.get('max_concurrent_threads_per_session') != 2 or 'max_threads' in a:
         raise ValueError('native agents need enabled=true and max_concurrent_threads_per_session=2, without legacy max_threads')
     if (a.get('default_subagent_model'),a.get('default_subagent_reasoning_effort')) != ROUTES['economy']:

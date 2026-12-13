@@ -1,5 +1,19 @@
 # Focus operativo Me.Mo.Ri.A — 2026-12-13
 
+<!-- memoria-g8-delivery-20261213: begin -->
+## Obiettivo di consegna G8 — autonomia offline, 2026-12-13
+
+Su richiesta dell'utente, il collaudo Windows del resume è positivo: 7 query,
+3 fonti, 9170 byte compilati, zero invocazioni AI e zero richieste. G3/G4
+risolti per il resume deterministico, costo delle attività AI ancora da misurare.
+Il prossimo lavoro è l'obiettivo G8 nel delivery plan, autorizzato per solo
+sviluppo offline fino al gate finale. Default Luna/low, una sessione, zero
+worker; nessuna escalation automatica. `./memoria-start.ps1` verifica e avvia
+solo se necessario; niente live, acquisizione, review o scrittura canonica.
+Il risultato richiesto è un executor CLI discovery verificato su fixture.
+R2b resta non autorizzato live e R1 non va ripetuto. Non aprire altri task.
+<!-- memoria-g8-delivery-20261213: end -->
+
 <!-- memoria-deterministic-resume-20261213: begin -->
 ## Correzione orchestrazione G3/G4 — 2026-12-13
 
