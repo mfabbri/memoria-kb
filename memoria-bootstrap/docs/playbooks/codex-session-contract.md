@@ -1,5 +1,15 @@
 # Codex Session Contract
 
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Aggiornamento operativo 2026-12-12
+
+Research Mode default secondo `../current-focus.md`; Development Mode su gap
+riprodotto o richiesta tecnica. Le priorita' datate sotto sono storiche;
+restano validi i contratti di dominio e i gate CLI. Non sostituire evidenza reale
+con fixture, non autorizzare ricerche/review/apply implicitamente. Conservare
+consenso per campagna circoscritta entro i gate del launcher. OCR/pCloud sospesi.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 > Stato aggiornato 2026-11-28: MVP T29-T33 e sequenza T45-T84 sono storici.
 > Corrente: `docs/current-focus.md`; T90a-T90c e T91a-T91c completati;
 > T85-T89 restano consegne e lacune documentali pregresse;

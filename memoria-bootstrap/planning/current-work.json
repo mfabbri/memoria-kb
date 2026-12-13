@@ -2,54 +2,57 @@
     "$schema": "./current-work.schema.json",
     "schema_version": "1.0",
     "status": "completed",
-    "selected_at": "2026-12-04T20:33:22.196495+00:00",
-    "updated_at": "2026-12-04T21:03:49.396033+00:00",
+    "selected_at": "2026-12-05T09:04:32.324624+01:00",
+    "updated_at": "2026-12-05T09:09:11.849921+01:00",
     "roadmap_basis": [
         {
             "path": "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
-            "section": "T111",
-            "reason": "Estensione dei candidati derivati dai packet gia completati alla riconciliazione con input di altre fonti e alla review, richiesta dopo gap multi-input dimostrato su fixture."
+            "section": "T95 e T99",
+            "reason": "Estensione federazione/routing secondo parere architetto, cinque incrementi autorizzati dall utente."
         }
     ],
     "increment": {
-        "id": "claim-reconciliation-20261204",
-        "title": "Quattro incrementi per riconciliazione dei candidati da fonti eterogenee",
-        "objective": "Verificare su fixture i nuovi candidati bibliografici insieme a quelli di altre fonti e presentare un confronto verificabile nella review.",
+        "id": "catalog-federation-five-20261205",
+        "title": "Cinque incrementi per ricerca offline nei cataloghi raccolti",
+        "objective": "Interrogare piu snapshot con varianti, provenienza e copie dal launcher, completando lo stop 429 Archive.",
         "scope": [
-            "1 Fixture con candidato bibliografico e candidato da report fonte registrato, verifica del gap multi-input",
-            "2 Preview di riconciliazione con input separati, soggetti per ID esatto e osservazioni conservate",
-            "3 Contesto di riconciliazione nella preview e nel wizard esistenti, con riverifica degli input",
-            "4 Percorso sintetico fino a feedback con divergenze, concordanze, omonimi e manomissioni"
+            "1 Arresto 429 completo anche sui metadata Archive",
+            "2 Ricerca varianti con provenienza nel singolo snapshot",
+            "3 Routing multi-snapshot senza fusione di identita",
+            "4 Percorso launcher e compatibilita dei contratti offline",
+            "5 Guida operativa, gate e chiusura del planner"
         ],
         "out_of_scope": [
-            "risolvere identita o conflitti storici automaticamente",
-            "review reale Istoreco, ricerche live e scritture canoniche"
+            "Nuove ricerche live",
+            "Importer SBN",
+            "OCR e pCloud",
+            "Decisioni storiche e scritture canoniche"
         ],
         "candidate_files": [
-            "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_claim_reconciliation.py",
-            "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
-            "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
-            "memoria-engine/tests/test_candidate_claim_reconciliation.py"
+            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_title_search.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_discovery.py",
+            "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_router.py",
+            "memoria-engine/tests/test_bibliographic_title_search.py",
+            "memoria-engine/tests/test_bibliographic_discovery.py",
+            "memoria-engine/tests/test_bibliographic_router.py"
         ],
-        "stop_condition": "Quattro incrementi verificati dal launcher su fixture offline, review/feedback compatibili e guida/planner aggiornati."
+        "stop_condition": "Cinque incrementi con gate mirati passati, launcher offline su due snapshot, documentazione e planner coerenti. Nessuna selezione successiva."
     },
     "verification": {
         "result": "passed",
         "tests": [
-            "13 test nuovi di riconciliazione passati: 12 nella suite iniziale e il test aggiuntivo v1.5 nel gate compatibilita",
-            "63 test preesistenti di compatibilita passati su review, feedback, citazioni bibliografiche, confronto e handoff; 102 subtest complessivi con i nuovi test",
-            "Fixture iniziale dal launcher: preview singole valide, fusione diretta nel set bibliografico rifiutata dal binding originario",
-            "Concordanze/divergenze lessicali, omonimi per ID esatto, duplicati conservativi, fonte/soggetto incoerenti e peer alterati verificati",
-            "claims-preview --reconciliation produce manifest v1.5; diagnostica quote e claim selection compatibili; modifiche del peer alla conferma bloccate",
-            "Launcher in terminale su fixture multi-fonte: receipt needs_more_evidence, feedback una azione con due osservazioni, execution_allowed=false e catalogo byte-identico",
-            "Ruff nuovo modulo, review e test verde; CLI I001/UP035 preesistenti; git diff --check passato",
-            "Schema planner e routing validati con jsonschema nel venv"
+            "Incremento 1, stop 429 Archive tra ricerca e metadata e tra due metadata, anche al resume, verificato con fixture.",
+            "Incremento 2, ricerca varianti con asserzioni di fonte/record/URL, metodo confidence review status e holdings; titoli simili privi di ID separati e legacy compatibili.",
+            "Incremento 3, catalog_paths su due snapshot indipendenti, stesso edition_id distinto per snapshot, conflitti e hash preservati, errori su input ambigui e snapshot alterati prima del live.",
+            "Incremento 4, launcher route e catalog-query su fixture, ripetizione byte-identica e input invariati; percorso singolo compatibile. Run .tmp-tests/catalog-federation-launcher-h32csfc5.",
+            "Incremento 5, guida aggiornata, 41 test e 15 subtest complessivi passati su sette suite, Ruff mirato e git diff --check passati.",
+            "Schema planner e routing validati con jsonschema."
         ],
         "documentation_touchpoints": [
             "memoria-bootstrap/docs/current-focus.md",
             "memoria-bootstrap/docs/playbooks/online-source-research-review.md"
         ],
-        "notes": "Quattro incrementi conclusi, solo fixture. Nuovo review claims-reconcile mantiene input separati, raggruppa per profile_id/campo esatti, confronta valori letterali e conserva tutte le osservazioni e diagnostiche. Indipendenza fonti unassessed, identita/contenuti unreviewed e nessuna promozione. Review e feedback rigenerano i peer tramite manifest v1.5, versioni precedenti supportate. Prova TTY e azioni nel run sintetico indicato da .tmp-tests/reconciliation-launcher-demo.json, fuori da Git. Nessuna review reale, ricerca live o modifica canonica. Review Istoreco partial in attesa bersaglio umano. Modello attivo runtime gpt-6.1-sol; /model non accessibile dai tool.",
+        "notes": "Cinque incrementi conclusi secondo parere architetto, estensione T95/T99. Prova tecnica offline, nessuna nuova ricerca live. SBN raw importer distinto. Alberghi pp21-60 restano da consultare; conferma lettura Istoreco in chat, receipt formale ancora da creare. Modello attivo runtime gpt-6.1-sol, /model non esposto.",
         "task_envelope": {
             "mode": "feature-slice",
             "repositories": [
@@ -57,27 +60,38 @@
                 "memoria-bootstrap"
             ],
             "read_set": [
-                "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
-                "memoria-engine/code/caduti_fonti_report/document_analysis/research_memory_view.py",
-                "memoria-engine/code/caduti_fonti_report/candidate_profile_updates.py"
+                "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_title_search.py",
+                "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_discovery.py",
+                "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_router.py",
+                "memoria-engine/tests/test_bibliographic_title_search.py",
+                "memoria-engine/tests/test_bibliographic_discovery.py",
+                "memoria-engine/tests/test_bibliographic_router.py"
             ],
             "write_set": [
-                "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_claim_reconciliation.py",
-                "memoria-engine/code/caduti_fonti_report/document_analysis/candidate_evidence_claim_review.py",
-                "memoria-engine/code/caduti_fonti_report/memoria_cli.py",
-                "memoria-engine/tests/test_candidate_claim_reconciliation.py"
+                "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_title_search.py",
+                "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_discovery.py",
+                "memoria-engine/code/caduti_fonti_report/document_analysis/bibliographic_router.py",
+                "memoria-engine/tests/test_bibliographic_title_search.py",
+                "memoria-engine/tests/test_bibliographic_discovery.py",
+                "memoria-engine/tests/test_bibliographic_router.py",
+                "memoria-bootstrap/docs/current-focus.md",
+                "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
+                "memoria-bootstrap/planning/current-work.json"
             ],
-            "test_command": "memoria-engine/.venv/Scripts/python.exe -m pytest memoria-engine/tests/test_candidate_claim_reconciliation.py -q --tb=short",
+            "test_command": "memoria-engine/.venv/Scripts/python.exe -m pytest memoria-engine/tests/test_bibliographic_title_search.py memoria-engine/tests/test_bibliographic_discovery.py memoria-engine/tests/test_bibliographic_router.py -q --tb=short",
             "stop_conditions": [
-                "Quattro incrementi verificati dal launcher su fixture offline, review/feedback compatibili e guida/planner aggiornati."
+                "Cinque incrementi con gate mirati passati, launcher offline su due snapshot, documentazione e planner coerenti. Nessuna selezione successiva."
             ]
         }
     },
     "next_action": {
         "mode": "recalculate",
-        "description": "Quattro incrementi conclusi. Candidato non selezionato: esporre il nuovo contesto di confronto nelle viste di memoria e nel feedback leggibile, verificando prima i consumer esistenti. Review Istoreco attende bersaglio umano."
+        "description": "Cinque incrementi completati. Nessun successivo selezionato. Rivalutare un gap funzionale dimostrato; consultazione Alberghi e receipt Istoreco restano lavoro storico aperto."
     },
     "session_notes": [
+        "2026-12-05: catalog-federation-five completed/passed. Cinque incrementi autorizzati, stop 429 completo Archive, ricerca varianti con provenance, route multi-snapshot, percorso launcher offline e guida/gate. 41 test e 15 subtest passati, Ruff e diff verdi. Fixture .tmp-tests/catalog-federation-launcher-h32csfc5, output ripetibile e snapshot invariati. Compatibilita catalog_path e legacy preservata; risultati distinti per snapshot, nessun importer SBN. Nessuna nuova ricerca live o decisione storica. Alberghi e receipt Istoreco ancora aperti.",
+        "2026-12-05: title-search completed/passed. Nuovi google-books-search e archive-title-search autonomi da Open Library, budget/ledger/cache, lock, resume e hash. 18 test e 8 subtest passati, Ruff nuovo codice e diff verdi. Ricerca reale nel run esterno alberghi-autonomous-title-search-20261205: cinque query Archive zero risultati, tre HTTP 429 Google prima dell aggiunta stop al primo 429; resume con ledger byte-identici. Copia non individuata, pp.21-60 non esaminate e domande Andreoli aperte. Conferma lettura Istoreco in chat, receipt formale ancora da creare.",
+        "2026-12-05: confronto candidati in memoria e feedback completato. Fixture del launcher prima/dopo mostra entrambe le osservazioni, provenienza e stati nel JSON memoria e nei due Markdown; receipt, catalogo e JSON feedback pregresso conservati byte per byte. 58 test e 36 subtest di compatibilita, riesecuzione mirata finale 10 test e 19 subtest, Ruff e diff verdi. Run in .tmp-tests/reconciliation-views-after-166a7c34f783413680e00a456bc14456. Review Istoreco partial in attesa del bersaglio umano.",
         "2026-12-04: Rilettura sessione richiesta dall utente. Consolidati in current-focus e playbook online-source-research-review il parere architetto, chiusura del filone archivi, percorso citazione-candidato-confronto-review-feedback e distinzione fra prove sintetiche e caso reale Istoreco partial. Salvati locator dei run reali, scadenza della decisione originaria e limite dei renderer memoria/feedback che mostrano campi selezionati mentre receipt/JSON conservano candidate_reconciliation. Candidato successivo ancora non selezionato. Nessun nuovo gate funzionale eseguito; verificati documentazione, schema/routing e conservazione storico.",
         "2026-12-04: Quattro incrementi claim-reconciliation completed/passed. Fixture multi-fonte prova preview singole e rifiuto della fusione diretta nel set bibliografico; nuovo review claims-reconcile conserva input/provenance e raggruppa per soggetto/campo esatti con esiti lessicali. claims-preview --reconciliation e wizard v1.5 mostrano peer e riverificano input, versioni pregresse compatibili. 13 nuovi test e 63 compatibilita, 102 subtest complessivi; Ruff mirato/schema/routing/diff verdi, CLI I001/UP035 baseline. Sessione TTY su fixture Mario Rossi con due date proposte, reviewer fixture, needs_more_evidence e feedback con due osservazioni in una azione execution_allowed=false, DB byte-identico. Percorsi .tmp-tests/reconciliation-launcher-demo.json fuori Git. Indipendenza fonti e identita da revisionare. Nessuna review reale o modifica canonica, Istoreco partial attende bersaglio umano. Candidato non selezionato: contesto di confronto nelle viste memoria/feedback leggibile.",
         "2026-12-04: Quattro incrementi citation-claims completed/passed dopo parere architetto. Fixture iniziale dimostra gate dei consumer ed estrattore; nuovo review citation-prepare costruisce proposta esplicita da citazione verificata con copia byte-exact input, ID soggetto/claim distinti, fonte/documento/locator/hash e review unreviewed. Preview e wizard rigenerano la prova, citazioni e input alterati bloccati. 15 nuovi test e 62 compatibilita, 73 subtest complessivi, Ruff mirato/schema/routing/diff verdi; CLI I001/UP035 baseline. Provato launcher in TTY su fixture Mario Rossi, receipt di test needs_more_evidence e feedback actions con una azione execution_allowed=false. Percorsi sintetici .tmp-tests/citation-launcher-demo.json fuori Git. Nessuna review reale o modifica canonica. Istoreco partial attende bersaglio umano. Candidato non selezionato: integrazione nella riconciliazione con fonti eterogenee.",
@@ -390,8 +404,8 @@
         "agent": "parent",
         "tier": "medium",
         "reasoning_effort": "medium",
-        "rationale": "Route configurata v3.2 per parent Sol/medium; modello effettivo della sessione gpt-6.1-sol dichiarato dal runtime. Nessuna delega; nessuna disponibilita /model attestata.",
-        "task_class": "discovery",
+        "rationale": "Route configurata v3.2 Sol/medium. Modello effettivo runtime gpt-6.1-sol. /model non esposto; nessuna delega.",
+        "task_class": "implementation",
         "policy_version": "3.2",
         "trace": [
             {

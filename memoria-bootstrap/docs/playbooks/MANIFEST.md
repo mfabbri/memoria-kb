@@ -1,21 +1,21 @@
-# Manifest playbook — 2026-11-21
+# Manifest playbook — 2026-12-12
 
 ## Entry point corrente
 
-- `../current-focus.md` — roadmap operativa T85-T89.
-- `../agent-session-prompt.md` — prompt quotidiano minimo.
-- `01-start-session.md` e `02-find-next-increment.md` — quick start.
-- `codex-roadmap-task-selector.md`, `codex-task-router.md`,
-  `codex-context-budget.md` — selezione, modelli v3.2 e token.
-- `../model-routing-policy.md` — policy canonica di costo/qualita'.
+- `../current-focus.md`: priorita' attiva e limiti.
+- `../roadmap/03-research-delivery-roadmap.md`: R1-R6, gate e KPI.
+- `../agent-session-prompt.md`, `01-start-session.md`, `02-find-next-increment.md`.
+- `codex-roadmap-task-selector.md`: selezione source-first.
+- `codex-task-router.md`, `codex-context-budget.md`, `../model-routing-policy.md`.
 
-## Contratti verticali, solo quando servono
+## Verticali on demand
 
-- `online-source-research-review.md` — source registry, source document, review.
-- `../digital-library-discovery-design.md` — contratti bibliografici progettati T93-T100;
-  inventario e pilota collegati, nessun consumer nuovo implementato.
-- `codex-person-profile-feedback-loop-core.md` — feedback reale e profili.
-- `codex-session-contract.md` — preview/apply, audit e consenso.
-- `codex-document-analysis-core.md` — OCR differito, non pre-caricare.
+- `online-source-research-review.md`: workflow reale e autorizzazioni.
+- `../digital-library-discovery-design.md`: contratti bibliografici e snapshot;
+  focus corrente per stato implementativo.
+- `codex-person-profile-feedback-loop-core.md`: feedback/profili.
+- `codex-session-contract.md`: review/apply e audit.
+- `codex-document-analysis-core.md`: OCR sospeso, non pre-caricare.
 
-I riferimenti T53-T84 in report storici non autorizzano nuove slice.
+Storico T non autorizza nuovi task. Se AgentOps v2 e' installato, consultare
+`agent-operations-v2.md` per preflight e misure (non prerequisito della roadmap).

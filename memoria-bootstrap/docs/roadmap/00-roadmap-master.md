@@ -1,5 +1,17 @@
 # Roadmap Master Post-Migrazione
 
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Aggiornamento di direzione — 2026-12-12
+
+La roadmap operativa vigente e' `03-research-delivery-roadmap.md`, con sintesi
+in `../current-focus.md`. Research Mode predefinito; Development Mode solo da
+richiesta tecnica o gap verificato. Priorita': documenti reali, claim con
+provenance, review e feedback; non numero di slice. T29-T33 chiusi, T41 e
+T27/T28 sospesi. Le sezioni precedenti restano storico tecnico, inclusi i dati
+T100: non usarle come backlog automaticamente. Il PDF Istoreco e' stato
+registrato il 3 dicembre; consultare il focus per limiti e review partial.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 Data di impianto: 2026-07-18; priorita' aggiornata al 2026-11-28
 
 Scope: architettura multi-repo Me.Mo.Ri.A in `D:\CaDiMalanca\me.mo.ri.a-kb`.

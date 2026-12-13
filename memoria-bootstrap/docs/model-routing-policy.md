@@ -1,87 +1,63 @@
-# Model routing, token efficiency e audit — policy v3.2
+# Model routing, token efficiency e audit — v3.2 / AgentOps 2026-12-12
 
-Aggiornamento: 2026-11-21. Valida per **nuove** sessioni, senza modificare
-route storiche 2.x, 3.0 o 3.1 e senza riscrivere `current-work.json`.
+Policy operativa aggiornata; `policy_version: "3.2"` rimane il contratto del
+planner/validator, senza migrazione di schema o riscrittura dello storico.
+Il routing e' una decisione dell'operatore/parent, non uno switch automatico.
+Verificare `/model` e la versione del client; nomi API != disponibilita' Codex.
 
-## Regola di scelta: risultato verificabile / costo totale
-
-Le linee guida OpenAI per Codex raccomandano GPT-6.2 Sol come punto di partenza
-per lavoro ordinario, Astra per complessita' elevata e Luna per operazioni
-ripetitive circoscritte. La selezione dipende dalla **disponibilita' reale**
-`/model`, non dai soli slug pubblicati nell'API o dalla configurazione locale.
-
-| Task | Route preferita | Perche' |
+| Tier | Quando | Route proposta |
 |---|---|---|
-| Slice ordinaria: codice, CLI, ricerca multi-fonte, elaborazione documentale | parent `gpt-6.2-sol` / `medium` | Riduce tentativi falliti e rimbalzi fra agent |
-| Correzioni deterministiche, docs piccole, inventory read-only | parent `gpt-6-luna` / `low` se selezionato in `/model` | Nessun overhead di delega |
-| Implementazione ampia ma indipendente | `mmr_implementer` / `gpt-6.2-sol` / `medium` | Solo se separabile dal parent |
-| Rischio concreto di regressione/storicita' | `mmr_test_reviewer` / Sol / `medium` | Solo se serve indipendenza oltre ai test |
-| Contratti ambigui multi-repo / decisione irreversibile | `mmr_architect` / `gpt-6.2-astra` / `medium` | Esamina trade-off, non micro-task |
-| Schermate, UI o materialita' visiva | Terra / `medium` (sessione dedicata) | Non usarlo per parsing testuale |
+| Deterministic | Hash, deduplica, SQL, parsing, test, inventory | CLI/script, nessuna nuova chiamata LLM |
+| Economy | Edit meccanici, ricerca per path, docs brevi | GPT-6 Luna / low, se disponibile |
+| Standard | Integrazione, dossier e analisi multi-fonte | GPT-6.2 Sol / medium |
+| Complex | Debug non risolto, rischio di provenance, regressione | Sol / high, solo con evidenza del blocco |
+| Expert | Trade-off multi-repo o contratti ambigui ad alto impatto | GPT-6.2 Astra / medium, high solo se motivato |
+| Visual | Immagini/UI quando il tool ordinario non basta | Terra / medium se disponibile, non OCR libero |
 
-Parti da `medium` per Sol/Astra; eleva effort solo davanti a blocco motivato,
-mai per sostituire fonte/documenti mancanti. Sol e Astra 6.2 non supportano
-`none`. Un nome di modello API non prova la sua utilizzabilita' su Codex con
-il piano corrente. Se `/model` non mostra una route: non provare fallback
-silenziosi; scegliere un modello supportato, registrarlo nel planner e
-rieseguire i controlli. Non presentare come misurato un costo stimato.
+Default interattivo Sol/medium invariato. Se il tier non e' disponibile,
+registrare modello/effort effettivi e motivo; niente fallback silenzioso.
+Non alzare effort per compensare documenti mancanti o decisioni umane.
+Non cambiare modello in una sessione lunga solo per risparmiare un turno:
+valutare costo del nuovo contesto, cache e regressione. Nessun subagent di
+default; delega solo lavoro indipendente, con read/write set disgiunti,
+output breve e stop esplicito. Read-only nel prompt non e' isolamento tecnico.
 
-## Budget contestuale e subagent
+## Contesto e costo per risultato
 
-- Ordine: `AGENTS.md` -> focus breve -> planner summary; poi soltanto file
-  e sezioni pertinenti. Non caricare `current-work.json` completo (~12 MB),
-  roadmap tecnica storica, ZIP di run e playbook OCR per l'avvio quotidiano.
-- Ricerca per path/simbolo/heading; prima `rg -n`, poi estratti di dimensione
-  utile. Evitare output lunghi, duplicati e traceback completi se basta l'errore.
-- Skill: descrizione corta e contenuto specifico, disclosure progressiva;
-  non forzare skill generiche in ogni turno. Non duplicare istruzioni fra
-  AGENTS, prompt e playbook.
-- Un solo parent per default. Delega quando la revisione e' indipendente e il
-  beneficio atteso supera il costo di serializzare handoff e output. Mai due
-  agent in scrittura sugli stessi file. `max_concurrent_threads` e' un limite,
-  non un obiettivo.
-- Handoff breve: obiettivo, input/path, stop condition, risultato atteso,
-  test/provenance. Non copiare ogni riga gia' disponibile nel repository.
-- Eseguire il test piu' vicino al codice modificato; suite larga solo per
-  nuovi rischi. Fermare cicli di test/documentazione privi di miglioramento
-  concreto della ricerca storica.
-- Dopo sessioni lunghe, checkpoint sintetico prima di compaction:
-  decisioni, file, artefatti, test, blocker; compaction non sostituisce le
-  evidenze persistite. Non forzare compaction o token cap arbitrari.
+- Per task puntuale leggere AGENTS e i soli file target. Per task roadmap:
+  focus corrente + `python memoria-bootstrap/planning/current-work-summary.py`.
+- Cercare path/simbolo/heading prima di leggere; non caricare planner integrale,
+  intera roadmap, corpus, log, base64 o immagini inutili. Usare CLI e locator.
+- Skills progressive disclosure: descrizione breve, una skill verticale quando
+  necessaria; niente duplicazione di policy e prompt. Handoff per path/ID/hash,
+  non copie del contenuto. Preferire test mirati con output breve.
+- Budget preventivo per task: obiettivo, gate, limite richieste/byte/tempo
+  dove applicabile; riesaminare dopo due tentativi senza nuova evidenza.
+  Nessun limite token arbitrario che comprometta il gate storico.
+- Prima di compaction: checkpoint breve con obiettivo, file, ID artefatti,
+  autorizzazioni, decisioni reali, test e blocker. Non salvare segreti o CoT.
+- Misurare su task comparabili: modello/effort reali, input/cached/output/
+  reasoning token se disponibili, subagent, retry, tempo, esito e review.
+  Rapporto per documento utile, claim revisionato o gate funzionale superato.
+  Token non equivalgono a euro o quota Codex; assenti = unavailable.
 
-## Distingui Codex da Responses API
+## Codex versus API
 
-Per **Codex**: `/model` e `/hooks` sul client determinano modelli, hook e
-telemetria disponibili. Non incollare opzioni API (`prompt_cache_options`,
-`context_management`, `reasoning.effort`) nel TOML. Il TOML qui usa
-`model_reasoning_effort`; la disponibilita' delle chiavi va verificata con la
-versione Codex installata. Il hook di audit puo' non contenere model ID.
+`/model` e `/hooks` sono controlli del client, non API. Non aggiungere al TOML
+chiavi Responses API o supporre che ogni opzione sia supportata. Config e
+agenti esistenti restano invariati finche' non sono verificati sul laptop.
+Per eventuale integrazione Responses API: prefisso stabile nel primo messaggio
+`developer`, misurare cache read e input non cached; GPT-6.2 puo' perdere
+reasoning items dopo edit del prefisso/cambi modello. TTL e breakpoint solo
+se supportati. Non attribuire automaticamente questo comportamento a Codex.
 
-Per **Responses API**: preserva i prefissi stabili; GPT-6.2 riordina
-`instructions` top-level dopo `input`, quindi per caching mettere le
-istruzioni stabili in un `developer` iniziale. Configurare TTL della cache
-solo se supportato, misurare gli input cached/non-cached e il costo di write;
-non promettere automaticamente risparmi dal semplice mantenere una sessione.
-Modifiche retroattive al prefisso possono invalidare cache e reasoning items;
-compaction e configurazioni dinamiche hanno condizioni specifiche dell'API.
-
-## Osservabilita' / esperimento minimo
-
-Per 3-5 task comparabili (dossier, bug semplice, review e feedback) registra
-modello effettivo, effort, input/cached/output/reasoning token se disponibili,
-numero subagent, retry, tempo fino al gate, revisione manuale, errori materiali
-ed esito. Confronta costo **per risultato accettabile**, non token/test isolati.
-I dati API e i limiti ChatGPT/Codex possono essere non comparabili: riportare
-`not_available` invece di inventare un prezzo o un risparmio.
-
-Nuove route `policy_version: "3.2"`; validator accetta storico 2.x/3.0/3.1.
-I custom agent ereditano sandbox/approval dalla sessione; read-only nel prompt
-non e' isolamento tecnico. Per isolamento usare sessione separata read-only.
-
-## Fonti OpenAI (verificate il 2026-11-21)
+## Fonti OpenAI consultate 2026-12-12
 
 - https://developers.openai.com/api/docs/guides/model-selection
 - https://developers.openai.com/api/docs/guides/latest-model
-- https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra
 - https://developers.openai.com/api/docs/guides/prompt-caching
-- https://developers.openai.com/api/docs/guides/agents-api/multi-agent
+- https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex
+- https://developers.openai.com/blog/eval-skills
+
+Runbook: `playbooks/agent-operations-v2.md`; helper read-only in
+`memoria-bootstrap/tools/agentops/`. Nessuna modifica a hook o permessi.

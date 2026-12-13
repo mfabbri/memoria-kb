@@ -1,5 +1,17 @@
 # Persistent session planner
 
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Aggiornamento 2026-12-12 — priorita' e stato separati
+
+`research-delivery-plan.json` e' il piano orientativo R1-R6, non uno stato di
+esecuzione; il summary lo mostra dopo lo snapshot storico. `current-work.json`
+resta byte-identico durante la patch; status completed e route storiche non
+vengono riscritti. `current-focus.md` e `03-research-delivery-roadmap.md`
+prevalgono nella selezione. Per selected/in_progress verificare coerenza prima
+di riprendere; nessuna supersession implicita. Scrivere il planner soltanto
+all'avvio effettivo o chiusura, mantenendo lo schema e lo storico.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 `current-work.json` conserva lo stato operativo minimo tra una sessione e la
 successiva. Non sostituisce le roadmap e non è una backlog indipendente.
 

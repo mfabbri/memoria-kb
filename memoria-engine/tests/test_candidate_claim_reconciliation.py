@@ -187,14 +187,47 @@ class ClaimReconciliationTests(unittest.TestCase):
         self.assertEqual(len(comparison["observations"]), 2)
         receipt_path = self.root / "fixture-review.json"
         receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        original_receipt = receipt_path.read_bytes()
+        inventory = self.root / "inventory"
+        result = self.launch("review", "memory-inventory", "--receipt", receipt_path,
+                             "--output-dir", inventory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        view = self.root / "view"
+        result = self.launch("review", "memory-view", "--inventory-json",
+                             inventory / "research-memory-inventory.json", "--output-dir", view)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        memory = json.loads((view / "research-memory-view.json").read_bytes())
+        self.assertEqual(memory["claim_decisions"][0]["candidate_reconciliation"], comparison)
+        self.assertEqual(memory["conflicts"], [])
+        self.assertEqual(len(memory["claim_decisions"]), 1)
+        self.assertFalse(memory["canonical_write_allowed"])
+        self.assertFalse(memory["claim_promotion_allowed"])
         actions = self.root / "actions.json"
+        actions_md = self.root / "actions.md"
         result = self.launch("feedback", "actions", "--claim-review-receipt", receipt_path,
                              "--claim-id", self.bibliographic["claim_id"], "--suggested-source", "storia_memoria_bo",
-                             "--output-json", actions)
+                             "--output-json", actions, "--output-md", actions_md)
         self.assertEqual(result.returncode, 0, result.stderr)
         action = json.loads(actions.read_bytes())["documents"][0]["actions"][0]
         self.assertEqual(action["claim_review"]["decision"]["candidate_reconciliation"], comparison)
         self.assertFalse(action["execution_allowed"])
+        for path in (view / "research-memory-view.md", actions_md):
+            with self.subTest(path=path.name):
+                rendered = path.read_text(encoding="utf-8")
+                for expected in (
+                    "12 maggio 1920", "13 maggio 1920", "different_values", "unassessed", "unreviewed",
+                    "person:fixture:mario-1", "claim:fixture:other", "document:fixture:other", "source:fixture:other",
+                    "fixture_detail_extraction", "Confidence: `0.7`", "Mario Rossi nato il 13 maggio 1920.",
+                    "pdf_page_character_offset", comparison["preview"]["sha256"],
+                ):
+                    self.assertIn(expected, rendered)
+        original_outputs = (actions.read_bytes(), actions_md.read_bytes())
+        result = self.launch("feedback", "actions", "--claim-review-receipt", receipt_path,
+                             "--claim-id", self.bibliographic["claim_id"], "--suggested-source", "storia_memoria_bo",
+                             "--output-json", actions, "--output-md", actions_md)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(original_outputs, (actions.read_bytes(), actions_md.read_bytes()))
+        self.assertEqual(original_receipt, receipt_path.read_bytes())
         self.assertEqual(before, self.database.read_bytes())
 
     def test_quote_diagnostics_and_claim_selection_work_with_manifest_v15(self):

@@ -1,4 +1,4 @@
-# AGENTS.md — Me.Mo.Ri.A (source-first, aggiornato 2026-11-28)
+# AGENTS.md — Me.Mo.Ri.A (source-first, 2026-12-12)
 
 ## Contratto storico (sempre)
 
@@ -17,55 +17,45 @@ fonte di verita': `memoria-sources/registry/camalanca_fonti.yaml`, con
 `SourceDocument` e produrre claim candidati. Per operazioni di prodotto usare
 il launcher installato `memoria`, non chiamate Python interne.
 
-## Priorita' e selezione (lavoro guidato dalla roadmap)
+## Priorita' e selezione
 
-1. Leggi `memoria-bootstrap/docs/current-focus.md` e l'output breve di
-   `python memoria-bootstrap/planning/current-work-summary.py`.
-2. Riprendi il lavoro `selected/in_progress` se coerente con il focus corrente.
-   T90a-T90c e T91a-T91c sono completati il 2026-11-28; non riaprirli senza regressione.
-   T85-T89 restano storico e lacune documentali: non avviare altre analisi di
-   schede come prossimo lavoro ordinario. Non riprendere T53-T84.
-3. Per un nuovo sviluppo seleziona una milestone funzionale da un gap verificato
-   nei componenti esistenti, con capacita' osservabile del launcher e gate
-   mirati, anche su fixture offline. La review di un caso reale non e' un
-   prerequisito di ogni incremento tecnico.
-4. T41 OCR e T27/T28 pCloud sospesi, golden run T29-T33 completata.
-   Riattivarli solo con decisione esplicita dell'utente.
-5. Prima di partire: obiettivo, set minimo di file, evidenza attesa,
-   test, stop condition. Registra una selezione nel planner solo all'avvio
-   effettivo o su richiesta esplicita dell'utente; distingui `selected` da
-   implementato. Non aprire automaticamente il task successivo.
+Per task puntuali leggere solo target e contratti necessari. Per roadmap leggere
+`memoria-bootstrap/docs/current-focus.md` (blocco vigente) e l'output breve di
+`python memoria-bootstrap/planning/current-work-summary.py`.
+Default Research Mode: domanda storica, fonti e documenti reali, claim, confronto,
+review e feedback. Sviluppo solo su richiesta tecnica o gap verificato del
+launcher, con write set minimo, test, stop e ritorno al caso reale.
+Se selected/in_progress verificare coerenza con focus; completed/recalculate
+non e' autorizzazione ad aprire una micro-feature. Proporre prossimo candidato
+R1-R6 da roadmap di prodotto; se manca review/data root dichiarare blocker,
+non sostituire il risultato storico con fixture. Non aprire task successivi
+automaticamente. Planner scritto solo all'avvio o chiusura effettivi.
+T29-T33 completati; T41 OCR e T27/T28 pCloud sospesi; non riaprire storico.
 
-Per dati reali e run online: usa
-`memoria-bootstrap/docs/playbooks/online-source-research-review.md`; chiedi
-l'autorizzazione per fonte, query e attempt specifici. Non lanciare nuove
-ricerche live autonomamente. La sola preview non equivale a review umana.
+## Autorizzazioni
 
-Eccezione autorizzata dall'utente il 2026-11-29: per chiudere T94-T97 e
-proseguire con discovery bibliografica sono consentite ricerche live API
-pubbliche con fonte/query/budget espliciti nel piano, senza richiedere ogni
-volta una nuova conferma. Conservare ledger, cache, report nel data root
-esterno e rispettare termini, rate limit e arresti. Questa autorizzazione
-non accetta claim, non risolve identita e non autorizza pubblicazione o
-download di opere soggette a restrizioni. OCR e pCloud restano sospesi.
+Per dati reali/run online usare
+`memoria-bootstrap/docs/playbooks/online-source-research-review.md`; chiedere
+consenso esplicito per fonte, query/attempt, operazioni, limiti e stop. Un piano
+bounded puo' essere approvato anticipatamente se i gate runtime lo permettono;
+non aggirare gate piu' restrittivi. Nessuna ricerca autonoma non autorizzata.
+Eccezione utente 2026-11-29: per T94-T97 e discovery bibliografica sono consentite
+ricerche live API pubbliche con fonte/query/budget espliciti nel piano, senza
+nuova conferma per ogni query. Conservare ledger/cache/report esterni e rispettare
+termini/rate limit/stop. Non estendere a download ristretti, identita', claim o
+pubblicazione. Preview non e' review; acquisizione non e' validazione storica.
 
 ## Codex: modelli e contesto
 
-Policy v3.2: `memoria-bootstrap/docs/model-routing-policy.md`.
-Per task sostanziali parti con GPT-6.2 Sol/medium; per modifica meccanica
-breve puoi usare GPT-6 Luna/low; GPT-6.2 Astra/medium solo per problemi
-multi-repo ambigui o review ad alto impatto non risolvibili da test mirati.
-Il modello effettivo dipende da `/model`: niente fallback silenzioso.
-Delega solo lavoro indipendente che giustifica token/overhead extra.
-
-Carica skill e contratti per domanda, non a pacchetto. Non aprire i ~160 KB
-di roadmap tecnica, il planner integrale o i run ZIP per un normale avvio.
-Usa ricerca per simbolo/path e output brevi; ferma loop di lettura/test senza
-nuova evidenza. Non riaprire OCR, pCloud o refactor estesi per riempire il
-backlog. Per sessioni sostanziali: `$memoria-session`.
+Policy v3.2: `memoria-bootstrap/docs/model-routing-policy.md`. Default Sol/medium
+per lavori sostanziali; Luna/low per meccanici; Astra per trade-off complessi.
+Usare CLI/script per operazioni deterministiche; verificare `/model`, registrare
+route reale/fallback. Delega solo indipendente; skill on-demand e output brevi.
+Non aprire planner/roadmap integrali o run ZIP per avvio normale. Per sessioni
+sostanziali: `$memoria-session`. Niente risparmi token senza misure comparabili.
 
 ## Chiusura
 
-Riporta capacita' funzionale o artefatto storico ottenuto, o blocker specifico, file cambiati,
-provenance, test mirati, stato della review/autorizzazioni, limiti e prossimo
-candidato. Non dichiarare risparmi token senza metriche comparabili.
+Riporta documento/candidato/review/feedback ottenuto o blocker specifico;
+se sviluppo, comportamento launcher, test e ritorno al caso. File cambiati,
+provenance, confini autorizzazione, limiti e prossimo candidato non selezionato.

@@ -8,6 +8,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from .claim_reconciliation_markdown import markdown_code, render_candidate_reconciliation
+
 
 def build_research_memory_view(*, inventory_path: Path, output_dir: Path,
                                feedback_outcome_paths: list[Path] | None = None,
@@ -56,6 +58,8 @@ def build_research_memory_view(*, inventory_path: Path, output_dir: Path,
                      "source_document_title": decision.get("source_document_title", ""),
                      "evidence_span": decision.get("evidence_span", ""),
                      "receipt_path": session["receipt_path"], "receipt_sha256": session["receipt_sha256"]}
+            if "candidate_reconciliation" in decision:
+                event["candidate_reconciliation"] = decision["candidate_reconciliation"]
             decisions.append(event)
             if source_document_id:
                 docs.setdefault(source_document_id, {"source_document_id": source_document_id,
@@ -152,8 +156,6 @@ def build_research_memory_view(*, inventory_path: Path, output_dir: Path,
     out = output_dir.resolve()
     if out.exists() and any(out.iterdir()):
         raise ValueError("output_dir must be new or empty")
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "research-memory-view.json").write_text(json.dumps(view, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     lines = ["# Research memory view", "", f"- Profiles: {', '.join(view['profile_ids'])}",
         f"- Sessions: {view['session_count']}", f"- Documents: {len(view['documents'])}",
         f"- Claim decisions: {len(decisions)}", f"- Conflicts: {len(conflict_rows)}",
@@ -168,14 +170,14 @@ def build_research_memory_view(*, inventory_path: Path, output_dir: Path,
                 f"| `{item['path']}` | SHA-256 `{item['sha256']}`"
             )
             for warning in item["warnings"]:
-                lines.append(f"  - Warning: {_markdown_code(warning)}")
+                lines.append(f"  - Warning: {markdown_code(warning)}")
             lines.append(f"  - Result source attribution: `{item['result_source_attribution_status']}`")
             for document_id in item["result_source_document_ids"]:
-                lines.append(f"  - Result SourceDocument: {_markdown_code(str(document_id))}")
+                lines.append(f"  - Result SourceDocument: {markdown_code(str(document_id))}")
             catalog = item["result_source_documents_catalog"]
             if isinstance(catalog, dict):
-                catalog_path = _markdown_code(str(catalog.get("path", "")))
-                catalog_sha256 = _markdown_code(str(catalog.get("sha256", "")))
+                catalog_path = markdown_code(str(catalog.get("path", "")))
+                catalog_sha256 = markdown_code(str(catalog.get("sha256", "")))
                 lines.append(
                     f"  - Result catalog: {catalog_path} | SHA-256 {catalog_sha256}"
                 )
@@ -188,7 +190,9 @@ def build_research_memory_view(*, inventory_path: Path, output_dir: Path,
     for row in decisions:
         lines.append(f"- `{row['claim_id']}` | `{row['decision']}` | `{row['source_document_id']}`")
         if row["note"]:
-            lines.append(f"  - Reviewer note: {_markdown_code(row['note'])}")
+            lines.append(f"  - Reviewer note: {markdown_code(row['note'])}")
+        if "candidate_reconciliation" in row:
+            lines.extend(render_candidate_reconciliation(row["candidate_reconciliation"]))
     for row in lineage_links:
         lines.append(f"- Lineage `{row['source_document_id']}` {row['relation_type']} `{row['related_source_document_id']}` — unreviewed")
     for row in quote_checks:
@@ -197,12 +201,14 @@ def build_research_memory_view(*, inventory_path: Path, output_dir: Path,
             f"| SourceDocument `{row.get('source_document_id', '')}` | field `{row.get('field', '')}`"
         )
         if row.get("evidence_span"):
-            lines.append(f"  - Evidence: {_markdown_code(str(row['evidence_span']))}")
+            lines.append(f"  - Evidence: {markdown_code(str(row['evidence_span']))}")
         if row.get("verification_artifact"):
             lines.append(
-                f"  - Verification artifact: {_markdown_code(str(row['verification_artifact']))} "
-                f"(SHA-256 {_markdown_code(str(row.get('verification_sha256', '')))})"
+                f"  - Verification artifact: {markdown_code(str(row['verification_artifact']))} "
+                f"(SHA-256 {markdown_code(str(row.get('verification_sha256', '')))})"
             )
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "research-memory-view.json").write_text(json.dumps(view, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "research-memory-view.md").write_text("\n".join(lines), encoding="utf-8")
     return view
 
@@ -279,10 +285,3 @@ def _object(raw: bytes, expected_type: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"Expected object: {expected_type}")
     return value
-
-
-def _markdown_code(value: str) -> str:
-    longest = max((len(run) for run in re.findall(r"`+", value)), default=0)
-    fence = "`" * max(1, longest + 1)
-    padding = " " if value.startswith(("`", " ")) or value.endswith(("`", " ")) else ""
-    return f"{fence}{padding}{value}{padding}{fence}"

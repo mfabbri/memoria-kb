@@ -1,43 +1,19 @@
-# Prompt quotidiano Codex — source-first (aggiornato 2026-11-28)
-
-Da Codex aperto nella root con `AGENTS.md`:
+# Prompt quotidiano Codex — research-first 2026-12-12
 
 ```text
-Leggi AGENTS.md e memoria-bootstrap/docs/current-focus.md. Esegui
-python memoria-bootstrap/planning/current-work-summary.py.
-
-Se c'e' un incremento selected/in_progress coerente con il focus corrente,
-riprendi quello. T90a-T90c e T91a-T91c sono completati al 2026-11-28. T85-T89 sono
-consegne e lacune documentali storiche, non il prossimo backlog ordinario.
-Non riaprire T53-T84.
-
-Per ulteriore sviluppo, seleziona una milestone funzionale da un gap verificato
-nei componenti esistenti. La consegna e' un comportamento del launcher
-verificato con gate mirati, o un blocker tecnico dimostrato. Non aprire nuove
-analisi di schede senza richiesta.
-OCR T41, pCloud T27/T28 e una nuova golden run sono esclusi.
-
-Definisci una slice con obiettivo, comportamento osservabile atteso, write set
-minimo, test piu' mirato e stop condition. Non aprire la successiva alla
-chiusura. Usa skill/contratti on-demand; seleziona model/delega secondo
-policy v3.2, verificando disponibilita' con /model. Usa il launcher memoria
-per i workflow di prodotto.
-
-Non eseguire ricerche live senza autorizzazione esplicita per source_id,
-query/attempt; non simulare review ne' modificare profili canonici. Le fixture
-offline sono il banco di verifica dello sviluppo; per affermazioni su casi
-reali servono invece gli artifact e i gate del dominio. Se manca un prerequisito
-del task, riporta il blocker. Concludi con capacita' verificata, test, limiti
-e prossimo passo.
+Leggi AGENTS.md, il blocco vigente di memoria-bootstrap/docs/current-focus.md
+ed esegui python memoria-bootstrap/planning/current-work-summary.py.
+Usa Research Mode per default. Verifica eventuale task selected/in_progress;
+se concluso, proponi R1 o blocker e R2 da autorizzare. Seleziona un solo
+obiettivo reale, con domanda, output, prerequisiti, limiti e stop. Usa memoria
+installato; non aprire tutto il planner o la roadmap storica.
+Se emerge gap verificato del launcher o richiesta tecnica esplicita, passa a
+Development Mode con test mirato e ritorno al caso. Nessun task automatico.
+Verifica accessi, fonte/query/attempt/budget e autorizzazioni prima della rete;
+nessuna review simulata o apply canonico. Mantieni claim unreviewed e conflitti.
+OCR e pCloud sospesi, MVP chiuso. Concludi con risultato reale o blocker,
+file/test e prossimo candidato non selezionato. Registra solo stato effettivo.
 ```
 
-Comando breve riutilizzabile:
-
-```text
-Leggi memoria-bootstrap/docs/agent-session-prompt.md ed esegui la procedura.
-```
-
-Per dettaglio in base al task: `docs/playbooks/online-source-research-review.md`,
-`docs/playbooks/codex-person-profile-feedback-loop-core.md`,
-`docs/playbooks/codex-session-contract.md` e skill mirate. Le procedure OCR
-sono consultabili solo su richiesta esplicita.
+Per task puntuale non aprire la roadmap se non necessaria. Skill e policy
+modelli on-demand; `playbooks/online-source-research-review.md` per dati reali.

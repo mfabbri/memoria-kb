@@ -20,6 +20,7 @@ from caduti_fonti_report.document_analysis.bibliographic_discovery import (
     rank_editions,
     reserve_campaign_request,
 )
+from caduti_fonti_report.document_analysis.bibliographic_preview import build_bibliographic_preview
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / ".venv" / "Scripts" / "memoria.exe"
@@ -31,6 +32,48 @@ def record(source: str, record_id: str, isbn: str) -> dict:
 
 
 class BibliographicDiscoveryTests(unittest.TestCase):
+    def test_variant_search_preserves_source_assertions_holdings_and_conflicts(self):
+        primary = record("fixture_a", "record1", "111")
+        variant = {**record("fixture_b", "record2", "111"), "title": "Variante del titolo"}
+        similar = {**record("fixture_c", "record3", ""), "title": "Variante del titolo", "identifiers": {}}
+        preview = build_bibliographic_preview({"schema_version": "1", "records": [primary, variant, similar]})
+        with tempfile.TemporaryDirectory(dir=ROOT / ".tmp-tests") as temp:
+            path = Path(temp) / "catalog.json"
+            catalog_snapshot(path, preview, [])
+            original = path.read_bytes()
+            result = catalog_query(path, "VARIANTE")
+            self.assertEqual(len(result["editions"]), 2)
+            combined = next(row for row in result["matches"] if len(row["holdings"]) == 2)
+            self.assertEqual(combined["edition"]["metadata_conflicts"], ["title"])
+            assertion = combined["matched_titles"][0]["assertions"][0]
+            self.assertEqual(assertion["source_id"], "fixture_b")
+            self.assertEqual(assertion["source_record_id"], "record2")
+            self.assertEqual(assertion["record_url"], variant["record_url"])
+            self.assertEqual(assertion["review_status"], "unreviewed")
+            self.assertEqual(assertion["confidence"], "unknown")
+            self.assertEqual(assertion["method"], "source_metadata")
+            self.assertEqual(len(catalog_query(path, "Resistenza")["editions"]), 1)
+            self.assertEqual(result["snapshot"]["snapshot_sha256"],
+                             json.loads(original)["snapshot_sha256"])
+            self.assertFalse(result["network_used"])
+            self.assertEqual(path.read_bytes(), original)
+            data = json.loads(original)
+            data["preview"]["metadata_assertions"][0]["value"] = "altered"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "snapshot"):
+                catalog_query(path, "Variante")
+
+    def test_legacy_catalog_matches_primary_title_without_inventing_attribution(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".tmp-tests") as temp:
+            path = Path(temp) / "legacy.json"
+            edition = {"edition_id": "legacy:1", "title": "Titolo legacy"}
+            catalog_snapshot(path, {"editions": [edition]}, [])
+            result = catalog_query(path, "legacy")
+            self.assertEqual(result["editions"], [edition])
+            self.assertEqual(result["matches"][0]["matched_titles"], [
+                {"value": "Titolo legacy", "assertions": []}])
+            self.assertEqual(result["matches"][0]["holdings"], [])
+
     def test_retry_counts_429_and_respects_budget(self) -> None:
         calls = []
 

@@ -1,5 +1,18 @@
 # Technical Roadmap
 
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Priorita' vigente — 2026-12-12
+
+Le milestone tecniche riportate sotto conservano contratti e verifiche storiche.
+Il backlog attivo di prodotto e' `03-research-delivery-roadmap.md` e il focus
+breve in `../current-focus.md`. Non aprire nuove slice dal solo fatto che un
+candidato tecnico e' descritto qui. Development Mode richiede richiesta tecnica
+esplicita o gap del launcher riprodotto su caso di ricerca, gate e ritorno al caso.
+T41 OCR e T27/T28 pCloud sospesi; niente refactoring generale o nuova golden run.
+Il planner del 4 dicembre conserva completed/passed su fixture; non promuovere
+fixture a esiti storici. Le sezioni sotto sono snapshot e contratti storici.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 Data di impianto: 2026-07-12; estensione bibliografica progettata il 2026-11-29
 
 ## Digital Library & Historical Source Discovery — T93-T100 (progettati)

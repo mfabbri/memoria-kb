@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .claim_reconciliation_markdown import render_candidate_reconciliation
+
 DEFAULT_SOURCES = ("storia_memoria_bo", "partigiani_italia")
 ARCHIVAL_SOURCES = ("bundesarchiv_invenio",)
 SUPPORTING_MENTION_KINDS = {"formation", "archival_reference", "place", "date"}
@@ -145,6 +147,8 @@ def render_research_feedback_actions_markdown(payload: dict[str, Any]) -> str:
                         f"  - Richiesta del reviewer {decision['reviewer']}: {decision['note']}",
                         f"  - Receipt {review['receipt']['path']}; SHA-256 {review['receipt']['sha256']}",
                     ])
+                    if "candidate_reconciliation" in decision:
+                        lines.extend(render_candidate_reconciliation(decision["candidate_reconciliation"]))
             lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

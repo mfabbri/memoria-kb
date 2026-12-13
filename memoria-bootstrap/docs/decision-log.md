@@ -1,5 +1,46 @@
 # Decision Log
 
+## 2026-12-13 — Consolidamento della sessione Istoreco/Alberghi del 5 dicembre
+
+L'utente ha scelto Gerolamo Andreoli e l'ospedale di Case Cattalini e ha
+confermato in chat la lettura del passaggio Istoreco. La cronologia disponibile
+attesta un'infermeria locale nell'estate 1944. Data di assunzione della
+direzione di Andreoli e rapporto fra infermeria e ospedale restano aperti.
+La conferma è registrata come esito della chat; la receipt formale resta da creare.
+
+SBN ha individuato il contributo di Pietro Alberghi, Civago e il territorio
+circostante durante la Resistenza, 1977, pp. 21–60, e copie in biblioteca.
+Open Library e BnF hanno restituito zero record per le query registrate.
+Internet Archive ha completato cinque query con zero risultati.
+Le tre richieste Google Books hanno ricevuto HTTP 429.
+La copia consultabile resta da individuare e le pagine restano da leggere.
+Report e ledger sono nel data root esterno, con locator nel playbook online.
+
+Su richiesta dell'utente, il parere dell'architetto ha indirizzato lo sviluppo
+verso il riuso dei cataloghi raccolti. Cinque incrementi autorizzati completano
+stop 429 Archive anche sui metadata, ricerca per varianti con provenienza,
+routing multi-snapshot, prova launcher e guida/gate. La verifica registrata
+è tecnica su fixture, 41 test e 15 subtest passati.
+
+Il planner conserva `catalog-federation-five-20261205` completed/passed.
+La direzione research-first del 12 dicembre governa il seguito,
+con R1 prioritario e R2 proponibile su blocker e autorizzazione.
+Questa rilettura documentale conserva gli esiti e lascia i task successivi
+allo stato di candidati. Le autorizzazioni degli attempt eseguiti mantengono
+il loro perimetro originario.
+
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## 2026-12-12 — Direzione research-first post audit
+
+L'utente ha concordato la direzione emersa dall'audit: priorita' alla crescita
+del corpus e della conoscenza storica, con Research Mode come default e
+Development Mode per gap dimostrati. MVP chiuso, OCR/pCloud sospesi. Obiettivi
+quantitativi del ciclo sono proposte operative, non risultati o impegni storici.
+Il piano di prodotto non autorizza ricerche, download, decisioni storiche o
+apply canonico. Conservare storico planner e milestone; nessuna selezione T
+artificiale. Dettagli in `roadmap/03-research-delivery-roadmap.md`.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 ## 2026-11-24 — Bendini: lettura umana del solo recto salvata tramite memoria
 
 L'utente ha autorizzato l'avvio del wizard, fornito la trascrizione del solo

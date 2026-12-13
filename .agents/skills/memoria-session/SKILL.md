@@ -1,59 +1,28 @@
 ---
 name: memoria-session
-description: Open or close a Me.Mo.Ri.A write session with a minimal task envelope.
+description: Apre o chiude lavori sostanziali con envelope minimo e distingue ricerca reale da sviluppo tecnico.
 ---
+# Session envelope — 2026-12-12
 
-# Me.Mo.Ri.A session
-
-Use for write tasks or multi-step implementation. Pure read-only questions do
-not need the full session workflow.
-
-## Minimal input
-
-Read `AGENTS.md`, `docs/current-focus.md` and planner summary, then only the
-current-work/contract sections needed by the task.
-Do not preload all roadmaps or playbooks.
-
-## Task envelope
+Task puntuali/read-only non richiedono planner. Per lavoro roadmap: AGENTS,
+focus vigente, summary; solo contratti pertinenti.
 
 ```yaml
-mode: discovery-lite | scoped-fix | feature-slice | quality-slice | architecture-review
-objective: una frase verificabile
+operating_mode: research | development
+objective: risultato verificabile
 repositories: []
 read_set: []
 write_set: []
+authorization_scope: non concessa dal template
+expected_artifact: ""
 test_command: ""
-documentation_touchpoint: []
 stop_conditions: []
 ```
 
-Keep the read/write set small. Use `$memoria-model-router` once after this
-envelope if the task needs delegation or model routing. Use `$memoria-planner`
-only when persistent work state must change.
-
-## OCR session boundary
-
-For OCR reviews, follow the project procedure in
-`memoria-bootstrap/docs/agent-session-prompt.md` and the document-analysis
-playbook. Keep provisional auto-validation distinct from formal `machine_pass`.
-The T42 provisional tuning is closed only for German / PP-OCRv5 /
-`numbered_report`, with cutoff `1.0`; do not reopen it or extend it to another
-scope without a changed user decision. If manual review exceeds 3% of a batch,
-the CLI fails closed and the batch is blocked; do not describe it as completed
-within the review cap.
-
-## Stop condition
-
-Stop before approving claims, changing canonical verified facts/profiles,
-resolving historical conflicts, publishing records, exposing credentials, or
-starting broad scraping without an explicit authorized increment.
-
-## Close
-
-For a feature slice, close on observable launcher behavior and downstream
-resolution verified with targeted fixtures where appropriate.
-For historical case work, retain the real SourceDocument/claim/review/feedback
-gate. If required authorization or data is missing, report a concrete blocker.
-
-Update only the persistent planner/notes and documentation actually affected by
-the completed work. Report file changes, targeted tests, result and residual risk.
+`operating_mode` e' una scelta operativa, non un nuovo enum nel planner.
+Usa il suo task_envelope.mode esistente (es. feature-slice) secondo schema.
+Research default; se sviluppo richiesta tecnica o gap riprodotto, fixture/test
+e ritorno al caso. Route/delega on demand, planner solo se stato persistente cambia.
+Stop prima di review simulata, apply canonico, risoluzione conflitti, pubblicazione,
+credenziali o rete fuori scope. OCR T41 sospeso; T42 storico, nessuna estensione.
+Chiudi con esito, provenance, test, blocker e autorizzazioni reali.

@@ -1,5 +1,13 @@
 # MVP Roadmap
 
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Aggiornamento — 2026-12-12
+
+MVP concluso: questo documento conserva criteri e milestone storici, non e'
+il backlog attivo. Per uso produttivo seguire `03-research-delivery-roadmap.md`
+e `../current-focus.md`. Nessuna nuova golden run, OCR o pCloud richiesti.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 Data di impianto: 2026-07-18; priorita' post-MVP aggiornata al 2026-11-28
 
 ## Milestone post-MVP T91 — completata il 2026-11-28

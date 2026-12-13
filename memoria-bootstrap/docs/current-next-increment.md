@@ -1,5 +1,20 @@
 # Current Next Increment (entry point storico)
 
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Entry point vigente — 2026-12-12
+
+Non selezionare task da questo storico. Leggere il blocco vigente in
+`current-focus.md` e lanciare `python memoria-bootstrap/planning/current-work-summary.py`.
+Default Research Mode; prossimo candidato R1 (review contenuti Istoreco) solo
+con bersaglio/consenso umano. Se bloccato, dichiarare blocker e proporre R2,
+non sviluppo tecnico sostitutivo. Il planner conserva lo storico; un candidato
+non e' un task avviato. OCR/pCloud sospesi, MVP concluso.
+
+---
+
+Tutto cio' che segue e' storico e non determina le priorita' correnti.
+<!-- memoria-roadmap-source-first-20261212: end -->
+
 ## Stato corrente — 2026-11-24
 
 **Non usare le sezioni storiche sotto per aprire automaticamente un task.**

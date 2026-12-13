@@ -115,10 +115,19 @@ compreso l'eventuale confronto con una trascrizione. Il nome usato nel piano
 proviene dal profilo recuperato tramite il suo ID esatto. La nota resta una
 richiesta di ricerca visibile anche nel triage.
 
+Con una receipt che contiene `candidate_reconciliation`, il Markdown di
+`feedback actions` e di `review memory-view` mostra il confronto lessicale,
+le osservazioni con la relativa provenienza e gli stati di indipendenza e
+identità. Il JSON della vista conserva il confronto completo sotto la
+decisione in `claim_decisions`. Le altre osservazioni restano candidate
+e la decisione riguarda il claim selezionato.
+
 Il riavvio con gli stessi input recupera gli stessi output, action ID, plan ID
 e timestamp del piano. Le pubblicazioni parziali possono essere completate
 con lo stesso comando. Un output con contenuto diverso richiede un nuovo
-percorso. Per queste azioni il planner riverifica la receipt e rifiuta modifiche
+percorso. Per rigenerare un report Markdown del feedback creato prima di questa
+aggiunta, usa un nuovo `--output-md`. Puoi riusare il percorso del JSON.
+Per queste azioni il planner riverifica la receipt e rifiuta modifiche
 a note, fonti o provenance. Receipt diverse rappresentano decisioni distinte;
 le receipt pregresse con note vuote richiedono una nuova review motivata.
 

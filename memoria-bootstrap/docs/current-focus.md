@@ -1,4 +1,168 @@
-# Focus operativo Me.Mo.Ri.A — 2026-12-04
+# Focus operativo Me.Mo.Ri.A — 2026-12-13
+
+<!-- memoria-roadmap-source-first-20261212: begin -->
+## Direzione operativa vigente — 2026-12-12 (source-first)
+
+Decisione utente: usare la capacita' gia' costruita per far crescere la conoscenza
+storica. Il presente blocco prevale sugli snapshot sottostanti e sul candidato
+tecnico non selezionato del planner del 4 dicembre. Nessuna ricerca o review e'
+autorizzata dalla sola modifica di roadmap. MVP T29-T33 chiuso; OCR T41 e
+pCloud T27/T28 sospesi; no nuova golden run o refactor generalizzato.
+
+**Research Mode e' il default** per lavoro guidato dalla roadmap: domanda reale,
+corpus interno e fonti online autorizzate, documento identificabile, candidato
+con provenance, confronto, review umana, feedback. Priorita' alle fonti
+specialistiche territoriali e al materiale gia' digitalizzato con testo.
+**Development Mode** solo su richiesta tecnica esplicita o gap riproducibile
+che blocca un caso reale: comportamento launcher, fixture offline, gate mirato,
+ritorno al caso originario. Nessun hardening sostitutivo di una review mancante.
+
+Stato documentato al 4 dicembre (da verificare sul data root): PDF Istoreco
+`bibliography:istoreco_cne:089fef101b4c282b1290` registrato, 82 pagine con testo,
+review contenuti partial; Gerolamo Andreoli non equivale a Dino; qualificazione
+editoriale aperta. Decisione di acquisizione scade 2026-12-13 23:59 Europe/Rome;
+verificare preflight/scadenza per operazioni che la riusano, senza retrodatare.
+Il catalogo della sessione 3 dicembre aveva 14 documenti e zero claim; non
+estendere il dato a tutti gli store. T100: 31 opere, 5 edizioni candidate nel
+follow-up, zero integrali verificati nella coorte. Confronto multi-fonte e
+feedback verificati su fixture; non sono nuova evidenza storica.
+
+### Raccordo con la sessione del 5 dicembre — riletto 2026-12-13
+
+Il bersaglio R1 è stato scelto dall'utente, Gerolamo Andreoli e il piccolo
+ospedale di Case Cattalini di Civago. L'utente ha confermato in chat la
+lettura del passaggio a pagina PDF 13, stampata 7, offset 44719–44937.
+Il testo attribuisce la direzione ad Andreoli insieme a Pasquale Marconi
+e riferisce all'estate 1944 l'attività di un'infermeria nella località.
+Data di assunzione della direzione e rapporto fra le strutture restano aperti.
+La conferma in chat è documentata; la receipt formale di review resta da creare.
+
+Il seguito ha individuato in SBN il contributo di Pietro Alberghi, 1977,
+pp. 21–60, con copie in biblioteca. Le ricerche registrate non hanno individuato
+una copia digitale consultabile. Cinque query Internet Archive completate
+hanno zero risultati; tre richieste Google Books hanno esito indeterminato
+per HTTP 429. Le pagine richieste restano da esaminare.
+Provenance e locator dei run sono nella sezione di seguito del playbook
+`playbooks/online-source-research-review.md`.
+
+Il parere architetturale ha motivato l'arresto delle prove live ripetitive
+e cinque incrementi tecnici autorizzati, ora completed/passed nel planner.
+Ricerca varianti e routing multi-snapshot sono verificati su fixture,
+con 41 test e 15 subtest registrati nella sessione. R1 resta il prossimo
+candidato operativo, receipt reale o rinvio motivato della review.
+La lettura odierna verifica i report salvati e aggiorna la documentazione;
+lo stato operativo del catalogo reale richiede una verifica distinta.
+
+Ordine proposto e approvato nella direzione, non selezione automatica:
+
+1. R1/P0: chiudere o motivare il rinvio della review Istoreco; bersaglio scelto
+   dallo storico, citazione e riconciliazione se pertinente, receipt reale.
+2. R2/P0: primo corpus di 10 documenti utili, diritti e integrita' verificati;
+   priorita' istituti locali e fonti testuali. Target di discovery 50 non bloccante.
+3. R3/P1: cinque profili Purocielo su 57 seed, scelti per lacune e varietà;
+   ricerca interna/esterna, dossier, review, feedback e esito per profilo.
+4. R4/P1: relazioni candidate persone/luoghi/eventi/formazioni/documenti con
+   ID, conflitti, attribuzione e review; nessun merge automatico.
+5. R5/P1: semplificare workflow dello storico solo su attrito misurato;
+   riusare launcher, nessuna GUI general-purpose ora.
+6. R6/P1: mantenere focus/summary/playbook coerenti, audit costi e risultati.
+
+I dettagli, gate e KPI sono in `roadmap/03-research-delivery-roadmap.md`.
+Il piano dichiarativo `../planning/research-delivery-plan.json` e' backlog
+orientativo, non stato di lavoro. `current-work.json` conserva le sessioni reali;
+non riscriverlo durante l'installazione. Se selected/in_progress verificare
+coerenza con il focus prima di riprendere; se completed/recalculate, proporre R1
+(o blocker documentato e R2 da autorizzare). Nessun task avviato automaticamente.
+
+### Confine di autorizzazione
+
+Autorizzazione preventiva a una campagna circoscritta e' il modello desiderato:
+fonte, query/attempt o regola finita, operazioni, budget, deadline, stop e output
+esterni. Richiede consenso e compatibilita' con i gate esistenti; non abilita
+fetch/download extra, aggiramento di termini/SPID o review automatica. Conservare
+l'eccezione API pubbliche del 29 novembre nel suo scope originale. Tutte le
+review storiche e le scritture canoniche restano decisioni distinte ed esplicite.
+
+---
+
+## Snapshot precedenti (storico, non priorita' attiva)
+<!-- memoria-roadmap-source-first-20261212: end -->
+
+
+## Ricerca offline nei cataloghi raccolti — 2026-12-05
+
+Cinque incrementi autorizzati attuano il parere dell'architetto.
+Lo stop 429 Archive copre ora anche il passaggio dalla ricerca ai metadata
+e l'arresto fra due letture di metadata, conservando l'esito alla ripresa.
+catalog-query cerca nelle varianti di titolo e conserva le asserzioni
+originali, le copie e le divergenze.
+
+bibliography route accetta catalog_paths per interrogare più snapshot
+discovery in una sola richiesta. Conserva gli snapshot separati con percorso,
+digest e hash dei byte. Ogni risultato riporta valore trovato, scheda
+d'origine e istituzioni associate. Il singolo catalog_path resta supportato.
+La normalizzazione dei report SBN grezzi resta una capacità distinta.
+
+La prova dal launcher su due snapshot sintetici trova la variante presente
+solo nel secondo. Restituisce una edizione con due holdings e conflitto
+sul titolo, con la scheda che attesta la variante. Ripetizione byte-identica
+e hash degli input invariati. Evidenza in
+`.tmp-tests/catalog-federation-launcher-h32csfc5/`, fuori Git.
+
+La ricerca Alberghi resta al punto documentale già registrato.
+Le pagine 21-60 attendono una copia consultabile. La lettura Istoreco
+è confermata in chat e la receipt formale resta da creare.
+La selezione delle prossime feature richiede un nuovo gap dimostrato.
+Gate complessivo, 41 test e 15 subtest passati su fixture offline.
+Inclusi i contratti preview/campaign, i runner precedenti, lo stop 429,
+le varianti, i cataloghi legacy e il routing dal launcher. Ruff mirato
+e git diff --check passati. Schema e routing del planner validati.
+
+## Ricerca autonoma per titolo e seguito Alberghi — 2026-12-05
+
+Su richiesta utente, il launcher espone google-books-search e
+archive-title-search senza report Open Library. I comandi riusano
+trasporti e normalizzazione esistenti, con budget, ledger/cache SQLite,
+hash e resume. Internet Archive consente fino a due letture di metadata
+per titoli corrispondenti. L'esito incompleto produce exit code 2.
+Un HTTP 429 arresta le query successive del run.
+
+L'utente ha scelto Gerolamo Andreoli e Case Cattalini e ha confermato
+in chat la lettura del passaggio Istoreco. La receipt formale di review
+resta da creare. La data di assunzione della direzione e il rapporto
+fra infermeria e ospedale restano aperti.
+
+SBN ha individuato Pietro Alberghi, Civago e il territorio circostante
+durante la Resistenza, 1977, pp. 21-60, record IT\\ICCU\\MOD\\1409117.
+Il volume collettivo di 98 pagine presenta varianti in Emilia e in Italia.
+Le successive ricerche Open Library e BnF sono senza record per le query
+registrate. Nuovo run esterno alberghi-autonomous-title-search-20261205,
+cinque ricerche Internet Archive completate con zero risultati.
+Tre richieste Google Books hanno ricevuto HTTP 429, esito indeterminato.
+Il controllo di arresto al primo 429 è stato aggiunto dopo questo attempt.
+Nessuna copia consultabile individuata, pagine 21-60 ancora da esaminare.
+Gate tecnico, 18 test e 8 subtest passati su fixture offline, inclusi
+resume, lock concorrente, cache alterata, interruzione, arresto al 429,
+budget e invocazioni dei due comandi dal launcher. I test includono
+compatibilità con i runner precedenti. Riprese reali con ledger byte-identici.
+Ruff sui file nuovi verde, I001/UP035 preesistenti nella CLI.
+
+## Confronto visibile nella memoria e nel feedback — 2026-12-05
+
+Su fixture offline, `memoria review memory-view` conserva il confronto
+completo della receipt nel JSON, accanto alla decisione che lo documenta.
+Il Markdown della vista e quello di `memoria feedback actions` mostrano
+entrambe le osservazioni, fonte, SourceDocument, metodo, confidence,
+stato di revisione, estratto e riferimento hash-bound alla preview.
+I locator bibliografici compaiono sulle osservazioni che li riportano.
+Il caso con due date candidate conserva una sola decisione. L'indipendenza
+delle fonti resta `unassessed` e la revisione dell'identità `unreviewed`.
+Il launcher ha riusato il JSON del feedback pregresso byte per byte.
+Receipt e catalogo sintetici sono rimasti invariati.
+
+La review Istoreco resta `partial` in attesa del bersaglio umano.
+Il collegamento fra ripristino e indice resta un candidato da rivalutare
+in presenza di un impedimento operativo dimostrato.
 
 ## Sintesi della sessione e priorita confermata — 2026-12-04
 
@@ -28,12 +192,9 @@ la ricontrolla a ogni uso. La review contenuti resta partial, in attesa del
 bersaglio umano. Il passaggio disponibile nomina Gerolamo Andreoli; il legame
 con Dino resta privo di riscontro. Qualificazione editoriale ancora aperta.
 
-Prossimo candidato tecnico non selezionato, esporre il contesto completo del
-confronto nelle viste di memoria e nel feedback leggibile. La receipt e il
-JSON delle azioni conservano candidate_reconciliation. La proiezione degli
-eventi in research_memory_view e il renderer Markdown delle azioni mostrano
-attualmente campi selezionati della decisione. Prima di implementare il
-raccordo, verificarne il comportamento su fixture tramite i consumer esistenti.
+Il 4 dicembre, la priorità tecnica successiva era esporre
+`candidate_reconciliation` nelle viste di memoria e nel feedback leggibile.
+L'esito della verifica sui consumer è riportato nella sezione di apertura.
 
 ## Candidati bibliografici confrontati con altre fonti — 2026-12-04
 

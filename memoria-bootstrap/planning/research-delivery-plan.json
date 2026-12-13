@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "kind": "research_delivery_priority",
+  "updated_at": "2026-12-12",
+  "default_mode": "research",
+  "status": "proposed_not_selected",
+  "next_candidate": "R1",
+  "fallback_candidate": "R2",
+  "authority": "memoria-bootstrap/docs/current-focus.md",
+  "roadmap": "memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md",
+  "candidates": [
+    {
+      "id": "R1",
+      "priority": "P0",
+      "title": "Review contenuti Istoreco: bersaglio umano e decisione distinta",
+      "state": "not_selected"
+    },
+    {
+      "id": "R2",
+      "priority": "P0",
+      "title": "Corpus digitale pertinente: campagna da autorizzare",
+      "state": "not_selected"
+    },
+    {
+      "id": "R3",
+      "priority": "P1",
+      "title": "Cinque profili Purocielo: dossier e feedback",
+      "state": "not_selected"
+    },
+    {
+      "id": "R4",
+      "priority": "P1",
+      "title": "Relazioni candidate tra entita storiche",
+      "state": "not_selected"
+    },
+    {
+      "id": "R5",
+      "priority": "P1",
+      "title": "Riduzione attrito operativo misurato",
+      "state": "not_selected"
+    },
+    {
+      "id": "R6",
+      "priority": "P1",
+      "title": "Governance e KPI",
+      "state": "not_selected"
+    }
+  ],
+  "authorization_granted": false,
+  "canonical_apply_allowed": false,
+  "suspended": [
+    "T41",
+    "T27",
+    "T28"
+  ],
+  "closed": [
+    "T29-T33"
+  ]
+}

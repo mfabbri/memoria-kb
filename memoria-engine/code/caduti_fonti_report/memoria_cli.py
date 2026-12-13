@@ -3979,6 +3979,17 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
             report = run_edition_campaign(payload, args.run_dir)
             result = {"report": str(args.run_dir / "edition-report.json"),
                       "metrics": report["metrics"], "evaluation": report["evaluation"]}
+        elif args.bibliography_command in ("google-books-search", "archive-title-search"):
+            from caduti_fonti_report.document_analysis.bibliographic_title_search import run_title_search
+
+            expected_source = "google_books" if args.bibliography_command == "google-books-search" else "internet_archive"
+            if payload.get("source_id") != expected_source:
+                raise ValueError("Source differs from the selected title search command")
+            report = run_title_search(payload, args.run_dir)
+            result = {"report": str(args.run_dir / "title-search-report.json"),
+                      "status": report["status"],
+                      "metrics": report["metrics"], "search_outcomes": report["search_outcomes"],
+                      "metadata_outcomes": report["metadata_outcomes"]}
         elif args.bibliography_command == "cross-catalog-run":
             report = run_cross_catalog(payload, args.run_dir)
             result = {"report": str(args.run_dir / "cross-catalog-report.json"),
@@ -4050,6 +4061,8 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if args.bibliography_command in ("z3950-search", "bnf-search") and result["status"] == "failed":
         return 2
+    if args.bibliography_command in ("google-books-search", "archive-title-search") and result["status"] != "completed":
+        return 2
     return 0
 
 
@@ -4062,7 +4075,7 @@ def build_parser() -> argparse.ArgumentParser:
     bibliography_preview = bibliography_subparsers.add_parser("preview", help="Normalizza record bibliografici JSON senza rete o DB.")
     bibliography_preview.add_argument("--input", required=True, type=Path, help="Fixture JSON di record bibliografici.")
     bibliography_preview.set_defaults(handler=_command_bibliography_preview)
-    for name in ("dossier-register", "dossier-list", "dossier-show", "decision-archive-check", "decision-archive-restore", "decision-archive", "decision-archive-audit", "dossier-prepare", "dossier-audit", "review-wizard", "bnf-search", "bnf-audit", "adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search", "z3950-inspect", "z3950-istoreco-compare", "z3950-coverage", "z3950-runs-compare", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "independent-catalog-audit", "independent-edition-record", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
+    for name in ("dossier-register", "dossier-list", "dossier-show", "decision-archive-check", "decision-archive-restore", "decision-archive", "decision-archive-audit", "dossier-prepare", "dossier-audit", "review-wizard", "bnf-search", "bnf-audit", "google-books-search", "archive-title-search", "adapter-preview", "federate", "availability", "rank", "campaign", "campaign-status", "campaign-plan", "campaign-request", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search", "z3950-inspect", "z3950-istoreco-compare", "z3950-coverage", "z3950-runs-compare", "asset-probe", "catalog-query", "acquire-text", "acquire-pdf", "acquire-epub", "acquisition-draft", "publication-audit", "publication-pages", "publication-dossier", "institutional-evidence", "publication-source-packet", "review-handoff", "review-preflight", "independent-catalog-audit", "independent-edition-record", "pdf-coverage", "retrieve-text", "retrieve-matches", "search-corpus", "read-pdf-pages", "citation-packet", "route", "pilot-evaluate", "edition-resolve", "edition-availability"):
         help_text = {
             "dossier-register": "Registra un archivio verificato nell indice dei dossier.",
             "dossier-list": "Elenca i dossier registrati, filtrando per asset_id esatto.",
@@ -4074,6 +4087,8 @@ def build_parser() -> argparse.ArgumentParser:
             "dossier-prepare": "Conserva gli input del dossier in una nuova directory persistente.",
             "dossier-audit": "Verifica inventario, hash e binding di un dossier conservato.",
             "review-wizard": "Raccoglie una decisione umana sul dossier bibliografico e salva una ricevuta.",
+            "google-books-search": "Cerca titoli autonomamente su Google Books con budget e ledger.",
+            "archive-title-search": "Cerca titoli autonomamente su Internet Archive e ispeziona metadata limitati.",
             "bnf-search": "Recherche BnF SRU limitee a une requete et dix notices.",
             "bnf-audit": "Verifica offline ledger, XML e titoli BnF contro il packet editoriale.",
             "acquire-text": "Acquisisce un TXT locale approvato nel catalogo probatorio.",
@@ -4146,7 +4161,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "publication-dossier":
             command.add_argument("--index-pages", nargs="+", type=int, default=[3, 4, 5, 6])
             command.add_argument("--credits-page", type=int, default=2)
-        if name in ("decision-archive-restore", "decision-archive", "dossier-prepare", "bnf-search", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search"):
+        if name in ("google-books-search", "archive-title-search", "decision-archive-restore", "decision-archive", "dossier-prepare", "bnf-search", "campaign-run", "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search"):
             command.add_argument("--run-dir", required=True, type=Path)
         if name in ("availability", "catalog-query"):
             command.add_argument("--catalog", type=Path, help="Nuovo snapshot JSON separato dal DB probatorio.")

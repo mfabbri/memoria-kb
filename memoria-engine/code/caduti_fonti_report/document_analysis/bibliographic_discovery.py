@@ -327,10 +327,37 @@ def reserve_campaign_request(db_path: Path, campaign_id: str, attempt_id: str,
 
 
 def catalog_query(path: Path, term: str) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not term.strip() or data.get("snapshot_sha256") != _digest({"preview": data.get("preview"), "assets": data.get("assets")}):
+    path = path.resolve(strict=True)
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    if (not isinstance(term, str) or not term.strip() or not isinstance(data, dict)
+            or data.get("snapshot_sha256") != _digest({"preview": data.get("preview"), "assets": data.get("assets")})):
         raise ValueError("Invalid query or discovery snapshot")
-    matches = [edition for edition in data["preview"]["editions"]
-               if term.casefold() in str(edition.get("title", "")).casefold()]
-    return {"query": term, "editions": matches, "source": "external_catalog",
+    preview = data["preview"]
+    if not isinstance(preview, dict):
+        raise ValueError("Invalid discovery preview")
+    editions = preview.get("editions")
+    assertions = preview.get("metadata_assertions", [])
+    holdings = preview.get("holdings", [])
+    for rows in (editions, assertions, holdings):
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError("Invalid discovery preview records")
+    snapshot = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
+                "snapshot_sha256": data["snapshot_sha256"]}
+    matches = []
+    for edition in editions:
+        edition_id = edition["edition_id"]
+        title_assertions = [row for row in assertions
+                            if row.get("edition_id") == edition_id and row.get("field") == "title"]
+        titles = [edition.get("title", "")] + [row.get("value", "") for row in title_assertions]
+        matched_titles = [
+            {"value": title, "assertions": [row for row in title_assertions if row.get("value") == title]}
+            for title in dict.fromkeys(title for title in titles if isinstance(title, str))
+            if term.casefold() in title.casefold()
+        ]
+        if matched_titles:
+            matches.append({"edition": edition, "matched_titles": matched_titles,
+                            "holdings": [row for row in holdings if row.get("edition_id") == edition_id]})
+    return {"query": term, "editions": [row["edition"] for row in matches],
+            "matches": matches, "snapshot": snapshot, "source": "external_catalog",
             "claim_eligible": False, "network_used": False}

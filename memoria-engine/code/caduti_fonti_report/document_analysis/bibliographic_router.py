@@ -19,6 +19,7 @@ def route_research(request: dict, *, live_runner: Callable = run_campaign) -> di
         raise ValueError("Explicit mode and nonempty query required")
     results, warnings = [], []
     corpus_reference = None
+    catalog_references = []
     if mode in {"internal", "hybrid"}:
         if "corpus_manifest" in request or "corpus_manifest_path" in request:
             if request.get("internal"):
@@ -54,13 +55,31 @@ def route_research(request: dict, *, live_runner: Callable = run_campaign) -> di
                                 "passage": hit["passage"], "locator": hit["locator"],
                                 "original_sha256": hit["original_sha256"], "review_status": "unreviewed"})
     if mode in {"external_catalog", "hybrid"}:
-        catalog = request.get("catalog_path")
-        if catalog:
-            matches = catalog_query(Path(catalog), query)
-            results.extend({"kind": "external_metadata", "edition_id": row["edition_id"],
-                            "source": "external_catalog", "title": row.get("title"),
-                            "claim_eligible": False, "acquired": False}
-                           for row in matches["editions"])
+        if "catalog_paths" in request and "catalog_path" in request:
+            raise ValueError("Select catalog_path or catalog_paths")
+        catalogs = request.get("catalog_paths")
+        if "catalog_paths" in request:
+            if (not isinstance(catalogs, list) or not catalogs
+                    or any(not isinstance(path, str) or not path.strip() for path in catalogs)):
+                raise ValueError("catalog_paths must contain explicit nonempty paths")
+        else:
+            catalog = request.get("catalog_path")
+            catalogs = [catalog] if catalog else []
+        paths = [Path(path).resolve(strict=True) for path in catalogs]
+        if len(set(paths)) != len(paths):
+            raise ValueError("Select each catalog path once")
+        if paths:
+            for path in paths:
+                matches = catalog_query(path, query)
+                catalog_references.append(matches["snapshot"])
+                for match in matches["matches"]:
+                    row = match["edition"]
+                    results.append({"kind": "external_metadata", "edition_id": row["edition_id"],
+                                    "source": "external_catalog", "title": row.get("title"),
+                                    "matched_titles": match["matched_titles"], "holdings": match["holdings"],
+                                    "metadata_conflicts": row.get("metadata_conflicts", []),
+                                    "snapshot": matches["snapshot"], "review_status": "unreviewed",
+                                    "claim_eligible": False, "acquired": False})
         else:
             warnings.append("catalog_unavailable")
     if mode in {"external_live", "hybrid"}:
@@ -84,6 +103,7 @@ def route_research(request: dict, *, live_runner: Callable = run_campaign) -> di
     if not results and mode in {"internal", "hybrid"} and not request.get("execute_live"):
         warnings.append("internal_insufficient_live_plan_available")
     return {"mode": mode, "query": query, "results": results, "warnings": sorted(set(warnings)),
+            **({"catalogs": catalog_references} if catalog_references else {}),
             **({"corpus_manifest": corpus_reference} if corpus_reference else {}),
             "live_executed": mode in {"external_live", "hybrid"} and bool(request.get("execute_live") and request.get("live_authorized")),
             "historical_claims_verified": 0}

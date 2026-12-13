@@ -1,5 +1,99 @@
 # Ricerca online e review candidate da CLI
 
+## Ricerca offline in più cataloghi salvati — 2026-12-05
+
+`memoria bibliography route` accetta `catalog_paths` per interrogare
+snapshot discovery già raccolti. La richiesta mantiene i percorsi espliciti.
+
+```json
+{
+  "mode": "external_catalog",
+  "query": "variante del titolo",
+  "catalog_paths": [
+    "P:/.../prima-campagna/catalog.json",
+    "P:/.../seconda-campagna/catalog.json"
+  ]
+}
+```
+
+```powershell
+memoria bibliography route --input <richiesta.json>
+```
+
+Il singolo `catalog_path` resta supportato. Selezionare una sola forma
+di input. Liste vuote, percorsi ripetuti o mancanti e snapshot con digest
+incoerente vengono rifiutati. I cataloghi sono gli snapshot discovery JSON
+generati dai consumer esistenti, con preview, assets e snapshot_sha256.
+I report grezzi SBN richiedono un distinto percorso di normalizzazione.
+
+La query cerca per sottostringa, ignorando maiuscole e minuscole, nel titolo
+principale e nelle asserzioni di titolo associate allo stesso edition_id.
+Ogni risultato conserva `matched_titles`, con valore e asserzioni
+originali, `holdings`, con fonte, record, URL e istituzione, e
+`metadata_conflicts`. Le asserzioni conservano metodo, confidence
+e review status presenti nello snapshot. Gli snapshot legacy privi di
+asserzioni restituiscono il titolo principale con `assertions: []`.
+
+`catalogs` elenca gli snapshot consultati, anche quelli senza risultati.
+Ogni risultato conserva in `snapshot` percorso assoluto, SHA-256 dei byte
+letti e digest del contenuto. I risultati restano distinti per snapshot
+consultato, nell'ordine dei percorsi indicati. Un edition_id uguale in
+snapshot diversi conserva risultati distinti. Le copie e le divergenze
+restano disponibili per la valutazione umana.
+
+Anche `bibliography catalog-query` espone `matches` e `snapshot`,
+preservando la lista `editions` già supportata.
+La ricerca `external_catalog` è offline. Lo stato dei risultati è
+`unreviewed`, con `claim_eligible=false` e `acquired=false`.
+Il modo `hybrid` mantiene gli ulteriori gate di autorizzazione live.
+
+## Ricerca autonoma per titolo — 2026-12-05
+
+`memoria bibliography google-books-search` e
+`memoria bibliography archive-title-search` accettano titoli espliciti.
+La configurazione JSON contiene `authorized: true`, `source_id`
+(`google_books` o `internet_archive`), `titles` con uno fino a cinque
+titoli distinti e `max_requests` da numero di titoli fino a sette.
+Internet Archive accetta anche `max_metadata_requests` da zero a due.
+Le letture di metadata consumano lo stesso budget totale delle ricerche.
+Titoli per fixture, esempio di configurazione Google Books
+
+```json
+{
+  "authorized": true,
+  "source_id": "google_books",
+  "titles": ["Titolo sintetico"],
+  "max_requests": 1
+}
+```
+
+```powershell
+memoria bibliography google-books-search --input <config.json> --run-dir <run-esterno>
+memoria bibliography archive-title-search --input <config-archive.json> --run-dir <altro-run-esterno>
+```
+
+Il runner usa endpoint, trasporto e normalizzazione dei connettori esistenti.
+Ogni ricerca restituisce fino a cinque candidati. Internet Archive legge i
+metadata solo per corrispondenze normalizzate del titolo, entro il limite
+esplicito. `title-search.sqlite` conserva configurazione immutabile,
+richieste prenotate prima del dispatch, cache e hash delle risposte.
+`title-search-report.json` conserva query, timestamp, esiti e candidati.
+Una ripresa riverifica gli hash della cache e riusa anche gli errori salvati.
+Un 429 arresta tutte le richieste successive di quel run, comprese le
+letture di metadata Archive. L'arresto rimane efficace alla ripresa.
+Il CLI restituisce exit
+code 2 per esito incompleto. I comandi di follow-up da edizioni Open Library
+mantengono il proprio contratto.
+
+Il lock esclusivo rifiuta avvii concorrenti. Dopo arresto forzato del processo,
+verificare che il processo sia terminato prima di rimuovere il solo
+`.title-search.lock` del run. Le richieste prenotate prive di esito restano
+`interrupted` e vengono conservate alla ripresa.
+Le disponibilità dichiarate dal provider restano da verificare.
+Titoli, file elencati e accessInfo mantengono stato `unreviewed`,
+`claim_eligible=false` e `full_text_verified=false`.
+Un documento consultabile segue poi il percorso acquisizione, citazione e review.
+
 ## Percorso operativo consolidato — 2026-12-04
 
 Partire da domanda storica e soggetto scelti esplicitamente. Su un documento
@@ -28,8 +122,9 @@ Per dati reali conservare input e output nel data root esterno.
 
 Gli schemi degli input e i comandi completi sono nelle sezioni seguenti.
 Le prove del percorso citazione-confronto-feedback di questa sessione usano
-fixture sintetiche. Sul caso reale Istoreco restano aperte scelta del bersaglio,
-pertinenza del passaggio e qualificazione editoriale. I reviewer fixture e le
+fixture sintetiche. Il seguito reale Istoreco su Gerolamo Andreoli è descritto
+più avanti; receipt formale e qualificazione editoriale restano aperte.
+I reviewer fixture e le
 receipt di test sono conservati nelle directory ignorate indicate dalle note.
 
 Per riusare l autorizzazione di acquisizione del dossier reale, consultare
@@ -118,7 +213,8 @@ anche una sessione del launcher in terminale con reviewer fixture e decisione
 di test needs_more_evidence. Il feedback contiene una azione offline con due
 osservazioni conservate ed execution_allowed=false, catalogo byte-identico.
 Percorsi della fixture in `.tmp-tests/reconciliation-launcher-demo.json`, fuori
-da Git. La review storica reale Istoreco attende ancora il bersaglio umano.
+da Git. Il seguito reale Istoreco su Gerolamo Andreoli mantiene la conferma
+in chat e la receipt formale ancora da creare.
 
 ## Dalla citazione a un nuovo candidato esplicito — 2026-12-04
 
@@ -126,8 +222,8 @@ da Git. La review storica reale Istoreco attende ancora il bersaglio umano.
 proposta esplicita collegata a una citazione di un documento acquisito e
 registrato. Richiede il catalogo esistente e una sola citazione per proposta.
 Per dati reali conservare output, ricevuta di acquisizione, originale e indice
-nel data root esterno. Il caso Istoreco attende ancora la scelta del bersaglio
-storico da parte dell utente.
+nel data root esterno. Sul caso Istoreco il bersaglio scelto è Gerolamo
+Andreoli e Case Cattalini, come documentato nel seguito del 5 dicembre.
 
 ```powershell
 memoria review citation-prepare --input <proposal.json> --source-documents-db <catalog.sqlite> --output-dir <nuovo-run-persistente>
@@ -527,9 +623,37 @@ stampata 7, offset 44719–44937. Il collegamento con Dino Andreoli resta
 privo di riscontro. Gli esiti valgono per la ricerca testuale eseguita.
 Artifact in `risultati/runs/istoreco-content-review-20261203/`, con
 `matches-Andreoli.json`, `matches-Purocielo.json`, `page-13.json`,
-`citation-selection.json` e `citation-packet.json`. La review attende
-la scelta del bersaglio da parte dell'utente; nessuna decisione sui contenuti
-è stata accettata.
+`citation-selection.json` e `citation-packet.json`.
+
+### Seguito Istoreco/Alberghi del 5 dicembre — consolidato 2026-12-13
+
+L'utente ha scelto Gerolamo Andreoli e Case Cattalini e ha confermato in chat
+la lettura del passaggio. Il riferimento all'estate 1944 riguarda l'attività
+dell'infermeria nella località. Data di assunzione della direzione e rapporto
+fra infermeria e ospedale richiedono riscontro. La receipt formale di review
+resta da creare tramite il percorso di dominio, conservando identità e
+indipendenza delle fonti da accertare.
+
+Il data root esterno conserva questi run sotto `risultati/runs/`.
+
+- `gerolamo-andreoli-cattalini-20261205/`, piano, report Open Library e
+  SBN, ispezione e research-outcome. SBN individua Pietro Alberghi,
+  Civago e il territorio circostante durante la Resistenza, 1977,
+  pp. 21–60, record `IT\\ICCU\\MOD\\1409117`. Localizzazioni della scheda
+  `MO0155 – MODSR`, `MO0215 – MODCC` e `RE0111 – RE2IS`.
+- `alberghi-civago-copy-20261205/`, ricerche Open Library e schede SBN
+  del volume collettivo di 98 pagine, con varianti di titolo in Emilia/in Italia.
+- `alberghi-other-sources-20261205/`, due ricerche BnF completate con
+  zero record e audit offline di ledger e risposte.
+- `alberghi-autonomous-title-search-20261205/`, cinque ricerche Archive
+  completate con zero risultati e tre richieste Google Books HTTP 429.
+  research-outcome conserva l'esito indeterminato Google e zero pagine esaminate.
+
+La consultazione delle pp. 21–60 richiede ancora una copia accessibile.
+R1 può proseguire con una receipt reale o un rinvio motivato della review.
+Nuove ricerche o acquisizioni seguono i gate vigenti. I comandi per titolo
+e la ricerca offline multi-snapshot sono descritti in apertura; i relativi
+gate su fixture mantengono il proprio valore tecnico.
 
 ## Catalogue general BnF SRU — 2026-12-03
 

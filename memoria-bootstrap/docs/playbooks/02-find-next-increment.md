@@ -1,12 +1,7 @@
-# 02 Find Next Increment — source-first 2026-11-21
+# 02 Find Next Increment — 2026-12-12
 
-1. Leggi `docs/current-focus.md` e usa `current-work-summary.py`.
-2. Se il planner e' completato (T84 nello snapshot), scegli la prima slice
-   T85-T89 che avanza un caso storico, non un'altra micro-feature.
-3. T85 riallinea la procedura; T86 produce dossier reale; T87 integra entita';
-   T88 chiude feedback reale; T89 ripete su piccolo campione misurato.
-4. Verifica accessi, provenienza, fonte, tentativi autorizzati e review umana.
-5. Registra la slice nel planner solo quando parte; se bloccata, esplicita
-   il prerequisito senza avviare una corsia tecnica sostitutiva.
-
-T29-T84 storici; T41 OCR e T27/T28 pCloud sospesi.
+Leggi focus vigente e summary. Se task attivo verificare coerenza; se completed
+proporre R1 (Istoreco), o blocker e R2 (corpus) da autorizzare. R3-R6 seguono
+in base a evidenze e bisogno. Non riaprire T storici, OCR/pCloud o golden run.
+Registra selezione solo all'avvio reale; se gap tecnico riprodotto, Development
+Mode con test e ritorno al caso. Nessuna ricerca/review autorizzata dal selector.

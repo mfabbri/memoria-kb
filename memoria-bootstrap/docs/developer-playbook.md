@@ -1,84 +1,36 @@
-# Developer Playbook
+# Developer Playbook — 2026-12-12
 
-Entry point di sviluppo assistito per la workspace multi-repo Me.Mo.Ri.A.
+## Entry point
 
-**Stato 2026-11-01:** MVP chiuso; priorita' T45-T49. Per i task brevi il
-parent Luna/low procede direttamente, senza obbligo di delega. Vedi policy v3.1.
+La roadmap di prodotto e' `current-focus.md` / `roadmap/03-research-delivery-roadmap.md`.
+Research Mode default. Development Mode su richiesta tecnica esplicita o gap
+riprodotto del launcher che blocca un caso reale. Per fix puntuale non aprire
+planner/roadmap inutilmente. Per task guidati: AGENTS, focus, summary.
 
 ## Repository map
 
-- `memoria-bootstrap`: roadmap, decisioni, procedure e agent workflow;
-- `memoria-engine`: Python package, CLI, pipeline, store, report e test;
-- `memoria-workspace`: descriptor del workspace; dati reali esterni;
-- `memoria-knowledge`: conoscenza storica, terminologia e modelli;
-- `memoria-rules`: regole deterministiche, validazione e contratti LLM;
-- `memoria-sources`: registry, strategie e logiche source-specific.
-
-Workspace operativo reale: `P:\Comune\Me.Mo.Ri.a`.
-
-## Start of session
-
-Non usare una lista fissa di documenti da leggere.
-
-1. Codex applica `AGENTS.md`.
-2. Leggi `memoria-bootstrap/planning/current-work.json` per sapere se esiste un
-   lavoro persistente da riprendere.
-3. Apri roadmap, decision log, golden-path contract o playbook solo quando lo
-   scope corrente ne dipende.
-4. Prima del write definisci objective, repository, write set, test minimo e
-   stop condition.
-
-Per selezionare un nuovo incremento usa `$memoria-roadmap-selector`, che deve
-cercare sezioni pertinenti invece di caricare roadmap complete.
-
-## Regola di implementazione
-
-Una sessione di modifica completa un solo micro-incremento verificabile. Un
-incremento valido ha un confine esplicito, pochi file, un test/controllo mirato,
-un touchpoint documentale solo se necessario e una stop condition.
-
-## Repository selection
-
-| Change type | Repository |
+| Area | Responsabilita' |
 |---|---|
-| CLI, Python package, tests, parsers, store, reports | `memoria-engine` |
-| roadmap, decisions, agent workflow, demo contract | `memoria-bootstrap` |
-| workspace manifest and provider descriptors | `memoria-workspace` |
-| domain knowledge and terminology | `memoria-knowledge` |
-| merge/provenance/review rules and LLM contracts | `memoria-rules` |
-| source registry, strategy and source-specific logic | `memoria-sources` |
+| memoria-bootstrap | roadmap, planner, contratti, playbook |
+| memoria-engine | Python, CLI, pipeline, store, test |
+| memoria-workspace | descriptor/provider, dati reali esterni |
+| memoria-knowledge | conoscenza di dominio e terminologia |
+| memoria-rules | provenance, merge, review, contratti LLM |
+| memoria-sources | registry a quattro livelli e strategie |
 
-## Standard workflow
+Data root compatibile `P:\Comune\Me.Mo.Ri.a`, non obbligo architetturale.
+Registry dichiarativo source of truth; separare ricerca live e parsing offline.
 
-1. **Analyze**: conferma scope e repository; apri solo contratti pertinenti.
-2. **Implement**: modifica il minimo e riusa contratti/pipeline esistenti.
-3. **Test**: test offline mirato prima; regressione ampia solo se il rischio lo richiede.
-4. **Document**: aggiorna planner/guide solo se il comportamento o il workflow cambia.
-5. **Review**: verifica provenance, assenza di dati reali in Git e nessuna promozione automatica.
+## Workflow sviluppo
 
-## Routing Codex
+Riprodurre gap e comportamento osservabile, definire write set minimo,
+riusare componenti e launcher, test offline mirato e regressione se motivata.
+Documentare solo touchpoint cambiati, verificare provenance e gate preview/apply,
+ritornare al caso reale. Nessuna riscrittura estesa, niente nuovo connettore legacy.
+Policy modelli canonica `model-routing-policy.md` v3.2; delega on demand.
 
-La policy attiva vive in `docs/model-routing-policy.md`:
+## Safety
 
-```text
-focused/docs       GPT-6 Luna / low
-implementation     GPT-6.1 Sol / medium
-quality review     GPT-6.1 Sol / medium
-architecture       GPT-6 Astra / low
-```
-
-Gli agent sono opzionali: per discovery, docs o micro-fix non delegare per
-principio. Nuovi route nel planner usano policy 3.1, lasciando intatto lo
-storico. Non aumentare reasoning preventivamente. Se un task diventa ambiguo o
-architetturale, fai escalation di tier invece di trasformare ogni review in una
-sessione high-reasoning.
-
-## Safety constraints
-
-- Non copiare dati reali nei repository Git.
-- Scritture sui dati reali solo nell'incremento esplicitamente autorizzato, con
-  backup/audit quando il contratto lo richiede.
-- Non salvare credenziali o segreti.
-- Non fare scraping aggressivo, merge automatici o pubblicazione automatica.
-- `no_results` non dimostra l'inesistenza di un fatto storico.
-- Refactor ampi richiedono una decisione dedicata.
+Corpus/segreti fuori Git; scritture reali solo autorizzate con audit/backup
+pertinenti. No scraping aggressivo, no review simulata o merge/pubblicazione
+impliciti. `no_results` non prova assenza storica. OCR e pCloud sospesi.
