@@ -1,5 +1,32 @@
 # Focus operativo Me.Mo.Ri.A — 2026-12-13
 
+<!-- memoria-r2-progress-20261213: begin -->
+## Stato operativo vigente — 2026-12-13 (R2b, proposta non autorizzata)
+
+Questo blocco prevale sugli snapshot precedenti, incluso il blocco AgentOps v2.5
+sulla review R1. Research Mode resta il default. Il planner locale ha chiuso
+`r1-istoreco-human-review-20261213` con `completed/passed` e R2 e' il prossimo
+candidato non selezionato. Due `accept_candidate` nel wizard CLI, con hash dei
+manifest e dei claim conformi secondo i controlli dell'operatore; nessuna
+promozione, risoluzione di identita' o scrittura canonica. Non ripetere R1;
+feedback o rinvio motivato R1 restano aperti, separati dal piano R2.
+
+R2a: ricognizione preliminare completata; conteggio dei SourceDocument unici,
+duplicati, copertura testuale e review per fonte non ancora determinati. Non
+ripetere le esplorazioni manuali di directory. La baseline, la proposta R2b e
+i gap misurati G1-G8 sono nella `roadmap/03-research-delivery-roadmap.md`.
+Prossima azione: preparare un piano bounded R2b con query finite, gate, budget,
+ledger e condizioni di arresto; chiedere approvazione specifica prima della
+rete. R2c acquisizione e R2d retrieval/review sono passaggi distinti.
+
+Operazioni archivistiche solo tramite `./memoria.ps1` o launcher `memoria`;
+provider locale (`$env:MEMORIA_WORKSPACE_PROVIDER = 'local'`), run esterni al
+repository. ChatGPT per strategia e pertinenza; Codex solo per gap reale e
+intervento tecnico autorizzato. AgentOps v2.5 consolidato in `9998749`, routing
+e monitor verificati ma budget startup superato. Nessun nuovo hardening,
+OCR, pCloud o golden run automatici. Nessun consenso implicito nel planner.
+<!-- memoria-r2-progress-20261213: end -->
+
 <!-- memoria-agentops-v2.5-20261213: begin -->
 ## Handoff R1 — 2026-12-13 (precedenza sullo snapshot seguente)
 
