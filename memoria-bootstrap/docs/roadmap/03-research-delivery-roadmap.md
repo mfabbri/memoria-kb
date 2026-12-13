@@ -8,8 +8,8 @@ selezionato automaticamente; nessun consenso deriva dalla roadmap.
 | Workstream | Risultato atteso | Stato |
 |---|---|---|
 | R1 Istoreco | Passaggi, claim, review, feedback o rinvio motivato | Incremento review concluso; feedback residuo aperto |
-| R2 corpus | 10 nuovi SourceDocument utili con retrieval verificato; tre famiglie indipendenti come target | Inventario preliminare eseguito; prima acquisizione utile da conseguire |
-| R3 Purocielo | Cinque profili, dossier, lacune, review e feedback | Usare anche corpus già disponibile; non attendere una quota arbitraria R2 |
+| R2 corpus | 10 nuovi SourceDocument utili con retrieval verificato; tre famiglie indipendenti come target | Primo dossier testuale preparato da DOCX locale; provenienza e registrazione SourceDocument ancora aperte |
+| R3 Purocielo | Cinque profili, dossier, lacune, review e feedback | Dossier preliminare su ottobre 1944 prodotto; fonti originali Galassi/Montevecchi e review restano aperte |
 | R4 entità | Relazioni candidate persone/luoghi/eventi/formazioni/documenti | Dopo primi dossier, provenance e divergenze preservate |
 | R5 workflow | Eliminare il gap dominante osservato su casi reali | Nessun nuovo framework preventivo |
 | R6 governance | KPI per documento utile, claim revisionato e dossier | Misure osservate, nessuna riscrittura dello storico |
@@ -33,6 +33,20 @@ per fonte: unknown. Partigiani d'Italia, documenti militari tedeschi, Ca' di
 Malanca, Istoreco, Lemmes, dataset Storia e Memoria Bologna e dossier Andreoli/
 Balboni già individuati per nome; non assumere contenuto, indipendenza o
 registrazione. Dati riportati dall'operatore, non audit diretto del corpus.
+
+R2/R3 sessione 2026-12-13: run e artifact esterni sono documentati in
+`../current-next-increment.md` sotto «Esito verificabile della sessione».
+Una copia hash-identica del DOCX locale è stata estratta in run isolato e
+indicizzata in un dossier preliminare con cinque locator verificati; resta
+`unreviewed`, non eleggibile a claim e con provenienza originaria ignota.
+La discovery per Galassi ha trovato record Open Library e una scheda SBN
+concordanti su autore, titolo e ISBN (SBN `IT\\ICCU\\RAV\\0327893`), senza
+verifica del testo o della disponibilità. Internet Archive ha restituito zero
+record per i due titoli esatti; Google Books ha risposto 429 e il consumer ha
+fermato quel run. Il titolo Montevecchi resta senza copia identificata.
+Nessun SourceDocument operativo, claim, decisione di review, feedback o
+modifica canonica è stato creato. Prossimo: verificare accesso locale a Galassi,
+poi definire eventuale query mirata per Montevecchi con consenso specifico.
 
 R2b precedente: proposta offline 7 query, 3 fonti (memorie_locali, atlante_stragi,
 storia_memoria_bo), 60 tentativi, 10 MiB, 10 candidati, 1800 s, zero retry.
