@@ -1,5 +1,19 @@
 # Current Next Increment (entry point storico)
 
+<!-- memoria-r2-progress-20261213: begin -->
+## Entry point vigente — 2026-12-13
+
+Leggere il blocco vigente in `current-focus.md`. Per la ripresa, usare la
+sezione R2b e i gap G1-G8 in `roadmap/03-research-delivery-roadmap.md`.
+R1 incremento review concluso; feedback residuo da valutare senza ripetere
+le decisioni. R2a inventario preliminare concluso; prossimo candidato R2b,
+preparazione del piano bounded, non avvio live. Usare la CLI archivistica
+nel terminale ordinario; nessun Codex necessario per la sola ripresa.
+R2 non selezionato ne' autorizzato. Il planner conserva lo storico, le
+decisioni umane e le scritture canoniche restano gate distinti. OCR/pCloud
+sospesi, MVP concluso. Le sezioni seguenti sono snapshot storici.
+<!-- memoria-r2-progress-20261213: end -->
+
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Entry point vigente — 2026-12-12
 

@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
   "kind": "research_delivery_priority",
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-13",
   "default_mode": "research",
   "status": "proposed_not_selected",
-  "next_candidate": "R1",
-  "fallback_candidate": "R2",
+  "next_candidate": "R2",
+  "fallback_candidate": "R1",
   "authority": "memoria-bootstrap/docs/current-focus.md",
   "roadmap": "memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md",
   "candidates": [

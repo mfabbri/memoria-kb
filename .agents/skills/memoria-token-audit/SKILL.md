@@ -1,12 +1,10 @@
 ---
 name: memoria-token-audit
-description: Misura uso token e costo per esito su sessioni comparabili quando richiesto; non leggere log grezzi nel contesto.
+description: Audit automatico esterno v2.5; mai un turno LLM per i token.
 ---
-# Audit usage
-
-Esegui `python memoria-bootstrap/tools/agentops/usage.py <session.jsonl>`
-su file locale esplicitamente selezionato. Il tool legge solo contatori
-cumulativi token_count; non stampa prompt, risposte, path o segreti.
-Se il formato non corrisponde, riportare unavailable. Non inferire prezzi,
-modello o quota. Registra esito/gate, tempo, retry e subagent separatamente.
-Confronta task omogenei; non promettere percentuali di risparmio.
+# Audit usage v2.5
+Usare `./memoria-status.ps1` fuori Codex; il launcher v2.5 correla il log della
+nuova sessione e conserva report. Non leggere log grezzi nel modello. Sessioni
+non v2.5: budget.py/observed.py solo su log espliciti, diagnostica avanzata.
+Modello richiesto != osservato; parent/worker separati; no stime di quota/costo.
+Copertura mancante/ambigua = unavailable; checkpoint cooperativo, non kill.

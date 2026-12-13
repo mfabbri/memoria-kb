@@ -1,5 +1,96 @@
 # Research delivery roadmap — 2026-12-12
 
+<!-- memoria-r2-progress-20261213: begin -->
+## Stato operativo e baseline — 2026-12-13
+
+**Priorita' vigente: R2b, piano bounded da approvare.** Il commit locale
+`9998749` ha consolidato AgentOps v2.5 e la riconciliazione del planner.
+L'incremento `r1-istoreco-human-review-20261213` e' completed/passed. Nel run
+esterno `istoreco-r1-human-review-20261213` sono presenti le receipt
+`receipt-direzione-ospedale.json` e `receipt-attivita-infermeria.json`, entrambe
+`accept_candidate`; review complete, hash manifest/claim conformi e promozione
+/canonical write false secondo gli output dell'operatore. Documento Istoreco
+`bibliography:istoreco_cne:089fef101b4c282b1290`, PDF p. 13 (stampata 7),
+offset 44719-44937. Identita' e indipendenza documentale non risolte; nessun
+collegamento automatico Gerolamo/Dino Andreoli. Data di assunzione della
+direzione e rapporto ospedale/infermeria restano aperti. Il feedback R1 o
+rinvio motivato resta da documentare; non ripetere le due review, non riusare
+implicitamente l'approvazione Istoreco limitata/scaduta. R2 rimane proposta,
+non autorizzata. Non si dichiara completato l'intero workstream R1.
+
+### R2a — inventario preliminare
+
+Ricognizione CLI nel data root locale (P:/Comune/Me.Mo.Ri.a). Catalogo corrente
+`database/evidence.sqlite`, 13.291.520 byte; snapshot e backup esclusi dai
+conteggi. Intake 8 cartelle, processati 30 cartelle; zero file al solo primo
+livello in entrambe le radici. Conteggio SourceDocument unici, copertura
+testuale, duplicati e review per fonte: **unknown**, non zero. Le famiglie
+seguenti sono dedotte dai nomi delle directory/file; non attestano contenuto,
+provenance, stato di registrazione, indipendenza o disponibilita' del testo.
+
+| Materiale gia' individuato | Riscontro preliminare |
+|---|---|
+| Partigiani d'Italia | Due directory di intake verified; processati presenti |
+| Archivi militari tedeschi | RH 26 (4 PDF: 305, 334, 44, 715), RH 20 (2 JPG), German Documents in Russia e RH 20 processati |
+| Ca' di Malanca | 3 JPG Lisa Tozzi, DOCX schede caduti, HTML e DOCX locali |
+| Pubblicazioni | Working Paper Lemmes PDF; Istoreco da precedente acquisizione |
+| Storia e Memoria di Bologna | Dataset Excel nei processati |
+| Dossier personali | Andreoli Dino e Balboni William, directory processate |
+| Legacy/MVP | CSV caduti Purocielo (45.854 byte), DOCX testuali, fonti online, HTML, profili pilota, scansioni |
+
+Intake `documenti`: 11 file complessivi; altre directory non ispezionate in
+profondita'. Non duplicare acquisizioni e non contare materiale gia' posseduto
+nel target di 10 nuovi documenti R2. Priorita' al testo disponibile, OCR sospeso.
+R2a e' concluso come orientamento preliminare, non come inventario archivistico
+completo o nuovo incremento formalmente selezionato nel planner.
+
+### R2b — proposta campagna discovery-only, non autorizzata
+
+Obiettivo: individuare documenti pertinenti a Purocielo, Ca' di Malanca,
+luoghi/eventi, vittime e formazioni, con URL/ID, fonte, query, pertinenza,
+provenance, condizioni di accesso e acquisizione. Registry da verificare
+localmente prima dell'esecuzione:
+
+| Source ID | Scopo proposto | Limiti noti dal registry |
+|---|---|---|
+| `memorie_locali` | Resistenza Mappe: luoghi ed eventi | Pubblico manuale; automazione limitata; no estrazione massiva |
+| `atlante_stragi` | Eventi, vittime, riferimenti archivistici/bibliografici | Ricerca avanzata; automazione limitata; no estrazione massiva |
+| `storia_memoria_bo` | Schede personali e formazioni; evitare duplicati | Playwright; automazione limitata; no estrazione massiva |
+
+Perimetro proposto: massimo 5 ricerche/fonte (15), 60 tentativi HTTP complessivi
+inclusi retry, 10 documenti candidati, 30 minuti. Prima fase solo discovery,
+nessun download integrale, OCR o modifica canonica. Prima del consenso:
+definire query finite, byte budget, regole cache/retry/deadline/stop, diritti,
+ledger e output esterno, verificare gate e strategy esistenti. Se i limiti
+non sono imponibili, ridurre lo scope o usare un percorso manuale esplicito;
+non aggirare i gate. Non presumere tre famiglie indipendenti da tre portali.
+Eventuale secondo ciclo Ravenna e Forli'-Cesena, pubblicazioni digitalizzate,
+da censire e approvare separatamente. R2c acquisizione autorizzata e R2d
+retrieval/pertinenza sono separati; target R2: 10 nuovi SourceDocument utili,
+non quota obbligatoria. Nessuna autorizzazione di rete derivante da questo testo.
+
+### R5/R6 — backlog di gap misurati (non selezionato)
+
+| ID | Gap ed evidenza | Trattamento / criterio di accettazione |
+|---|---|---|
+| G1 | Nessun inventario generale SourceDocument trovato nella CLI esaminata; listing superficiale richiede molti passi | R5: inventario read-only, ID unici per fonte/tipo/review, disponibilita' testo, duplicati distinti, unknown esplicito; report persistibile. Verificare capacita' esistenti prima di implementare |
+| G2 | `--data-root` non forza locale; pCloud listfolder 2095 | Workaround sessione: `MEMORIA_WORKSPACE_PROVIDER=local`. In futuro scelta provider esplicita, fail-closed, test offline, nessuna rete implicita; pCloud sospeso |
+| G3 | Due startup Luna Low: input non cached 19.916/22.356 vs 10.000, 81.190 token complessivi, zero worker, nessuna nuova evidenza | Misurare e ridurre contesto iniziale e costo per risultato; non alzare soglie per mascherare il problema. Checkpoint cooperativo, non hard limit |
+| G4 | Codex ha suggerito help generico e inizialmente path errato/attesa di review gia' effettuata | CLI deterministica fuori AI; comandi esatti, path/receipt verificati, operatore solo per decisione/consenso; verifiche idempotenti |
+| G5 | Planner R1 rimasto blocked dopo review CLI, poi riallineato manualmente | Riconciliazione esplicita review-planner, storico e receipt preservati, nessuna chiusura automatica del workstream o promozione |
+| G6 | Sandbox WindowsApps pwsh WinError 5; PowerShell portabile PASS | Workaround PATH temporaneo committato; preflight esterno non attesta accesso interno al P:. Verificare prerequisito portabile solo se necessario, non indebolire sandbox |
+| G7 | Sette runtime AgentOps inizialmente ignorati, poi versionati; untracked logs/secure/tmp/backup | Eccezione Git mirata gia' corretta. Staging selettivo sempre; valutare ignore mirati senza leggere segreti o cancellare corpus |
+| G8 | Budget trasversale e condizioni di acquisizione delle tre fonti R2 non attestati | Verifica al piano R2b; gate espliciti, nessuna rete senza consenso/controllo adeguato; niente connettori preventivi |
+
+Nessun gap selezionato come task tecnico automatico; R5/R6 solo per attrito
+misurato e blocker reale o richiesta esplicita. AgentOps v2.5 routing e monitor
+verificati (exact_user_marker, Luna Low); avvio corretto provato con PATH
+portabile temporaneo, non rieseguito end-to-end dopo il commit. Nessun nuovo
+hardening. Le operazioni CLI di R2a non hanno usato Codex. Evidenze di questa
+sezione: output CLI, Git, receipt e controlli riportati dall'operatore nella
+sessione del 13 dicembre; ChatGPT non ha letto direttamente il data root.
+<!-- memoria-r2-progress-20261213: end -->
+
 ## Obiettivo
 
 Trasformare le capacita' post-MVP in risultati storici documentati, revisionabili

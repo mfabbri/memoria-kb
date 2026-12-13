@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "warning_fraction": 0.8,
+  "tiers": {
+    "economy": {"input_tokens": 100000, "uncached_input_tokens": 10000, "output_tokens": 2000, "usage_updates": 10, "workers": 0},
+    "standard": {"input_tokens": 500000, "uncached_input_tokens": 40000, "output_tokens": 8000, "usage_updates": 20, "workers": 1},
+    "expert": {"input_tokens": 1000000, "uncached_input_tokens": 100000, "output_tokens": 20000, "usage_updates": 40, "workers": 2}
+  }
+}

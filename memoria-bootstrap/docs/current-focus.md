@@ -1,5 +1,52 @@
 # Focus operativo Me.Mo.Ri.A — 2026-12-13
 
+<!-- memoria-r2-progress-20261213: begin -->
+## Stato operativo vigente — 2026-12-13 (R2b, proposta non autorizzata)
+
+Questo blocco prevale sugli snapshot precedenti, incluso il blocco AgentOps v2.5
+sulla review R1. Research Mode resta il default. Il planner locale ha chiuso
+`r1-istoreco-human-review-20261213` con `completed/passed` e R2 e' il prossimo
+candidato non selezionato. Due `accept_candidate` nel wizard CLI, con hash dei
+manifest e dei claim conformi secondo i controlli dell'operatore; nessuna
+promozione, risoluzione di identita' o scrittura canonica. Non ripetere R1;
+feedback o rinvio motivato R1 restano aperti, separati dal piano R2.
+
+R2a: ricognizione preliminare completata; conteggio dei SourceDocument unici,
+duplicati, copertura testuale e review per fonte non ancora determinati. Non
+ripetere le esplorazioni manuali di directory. La baseline, la proposta R2b e
+i gap misurati G1-G8 sono nella `roadmap/03-research-delivery-roadmap.md`.
+Prossima azione: preparare un piano bounded R2b con query finite, gate, budget,
+ledger e condizioni di arresto; chiedere approvazione specifica prima della
+rete. R2c acquisizione e R2d retrieval/review sono passaggi distinti.
+
+Operazioni archivistiche solo tramite `./memoria.ps1` o launcher `memoria`;
+provider locale (`$env:MEMORIA_WORKSPACE_PROVIDER = 'local'`), run esterni al
+repository. ChatGPT per strategia e pertinenza; Codex solo per gap reale e
+intervento tecnico autorizzato. AgentOps v2.5 consolidato in `9998749`, routing
+e monitor verificati ma budget startup superato. Nessun nuovo hardening,
+OCR, pCloud o golden run automatici. Nessun consenso implicito nel planner.
+<!-- memoria-r2-progress-20261213: end -->
+
+<!-- memoria-agentops-v2.5-20261213: begin -->
+## Handoff R1 — 2026-12-13 (precedenza sullo snapshot seguente)
+
+L'operatore ha riportato due decisioni umane `accept_candidate` completate dal
+wizard CLI per `istoreco-r1-human-review-20261213`: direzione ospedale e attivita'
+infermeria. Prima receipt letta in chat, seconda confermata dall'output CLI;
+nessuna promozione, risoluzione di identita' o modifica canonica. Le receipt
+sono `receipt-direzione-ospedale.json` e `receipt-attivita-infermeria.json`
+nel run esterno. Non ripetere le due review. La nota registra un esito riportato,
+non una nuova validazione degli hash o chiusura del planner. Il testo sottostante
+che dice che la receipt resta da creare e' uno snapshot precedente.
+
+Verificare il DoD R1 residuo (feedback o rinvio motivato, esito persistito) con
+la CLI esistente; nessun accesso raw in sostituzione della CLI. Se il data root
+non e' accessibile da Codex, consegnare il comando all'operatore e fermarsi.
+R2 solo piano bounded su fonti territoriali, da autorizzare separatamente;
+nessun avvio live implicito. OCR/pCloud sospesi, nessun altro hardening automatico.
+<!-- memoria-agentops-v2.5-20261213: end -->
+
+
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Direzione operativa vigente — 2026-12-12 (source-first)
 

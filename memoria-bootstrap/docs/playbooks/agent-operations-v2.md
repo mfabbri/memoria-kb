@@ -23,5 +23,11 @@ Il contatore puo' essere incompleto e non prova costo effettivo. Non copiare
 log runtime in Git. Confrontare 3-5 task simili con esiti verificabili.
 
 Preflight: `python memoria-bootstrap/tools/agentops/preflight.py --repo-root .`.
-Nessuno script seleziona modelli, abilita hook, invoca rete o modifica il planner.
+Il launcher route.py seleziona il modello e avvia Codex solo con --run; non abilita hook né modifica il planner.
 Per configurazione, vedere `.codex/README.md` e verificare `/model` sul client.
+
+## AgentOps v2.3
+Routing vigente: `memoria-bootstrap/docs/model-routing-policy.md`.
+Gli agenti mmr_* esistenti implementano i tier nativi; non aggiungere alias
+che rompano il validator. Per task nuovi usare `python memoria-bootstrap/tools/agentops/route.py --task "..."` (preview), poi `--run` dopo verifica /model.
+Per avvio roadmap usare `--kind startup`. Vedi runbook `agent-operations-v23.md`.
