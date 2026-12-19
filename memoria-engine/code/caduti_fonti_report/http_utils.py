@@ -1,17 +1,26 @@
 from __future__ import annotations
 
+import email.utils
 import html
 import json
 import re
+import socket
+import ssl
+import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
 
 from .models import SearchHit
 
-
 USER_AGENT = "Mozilla/5.0 (compatible; CaDiMalancaResearchBot/1.0)"
 DEFAULT_TIMEOUT = 20
+DEFAULT_MAX_429_RETRIES = 0
+DEFAULT_MAX_RETRY_AFTER_SECONDS = 300
 COMMON_NAV_TEXTS = {
     "home",
     "chi siamo",
@@ -26,16 +35,208 @@ COMMON_NAV_TEXTS = {
 }
 
 
+class TransportAwareJson(dict):
+    def __init__(self, value: dict, attempts: int) -> None:
+        super().__init__(value)
+        self.transport_attempts = attempts
+
+
+class TransportFailure(urllib.error.URLError):
+    """Classified transport failure with a path-free, secret-safe stack summary."""
+
+    def __init__(
+        self,
+        failure_class: str,
+        phase: str,
+        cause: BaseException,
+        *,
+        status_code: int | None = None,
+        retry_after_seconds: float | None = None,
+        attempts: int = 1,
+        stack_trace: list[dict[str, str | int]] | None = None,
+    ) -> None:
+        self.failure_class = failure_class
+        self.phase = phase
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+        self.attempts = attempts
+        self.exception_type = type(cause).__name__
+        self.safe_message = _safe_exception_message(cause)
+        self.stack_trace = stack_trace if stack_trace is not None else _safe_stack(cause)
+        super().__init__(self.safe_message)
+
+    def diagnostic(self) -> dict:
+        return {
+            "failure_class": self.failure_class,
+            "error_phase": self.phase,
+            "exception_type": self.exception_type,
+            "error_message": self.safe_message,
+            "http_status": self.status_code,
+            "retry_after_seconds": self.retry_after_seconds,
+            "transport_attempts": self.attempts,
+            "stack_trace": self.stack_trace,
+        }
+
+
+def _safe_exception_message(exc: BaseException) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP response {exc.code}"
+    message = str(exc)
+    if "aswMonFltProxy" in message:
+        return f"{type(exc).__name__} while accessing TLS key-log device (device identifier redacted)"
+    message = re.sub(
+        r"(?i)\b(authorization|access[_-]?token|api[_-]?key|password)([=: ]+)[^&\s,'\"]+",
+        r"\1\2[redacted]",
+        message,
+    )
+    message = re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]+", r"\1?[redacted]", message)
+    return message[:500]
+
+
+def _safe_stack(exc: BaseException) -> list[dict[str, str | int]]:
+    return [
+        {"file": Path(frame.filename).name, "line": frame.lineno, "function": frame.name}
+        for frame in traceback.extract_tb(exc.__traceback__)
+    ]
+
+
+def create_client_ssl_context() -> ssl.SSLContext:
+    """Build a verifying client context without consuming SSLKEYLOGFILE."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs(ssl.Purpose.SERVER_AUTH)
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    return context
+
+
+def build_secure_opener(*handlers) -> urllib.request.OpenerDirector:
+    """Create a urllib opener with system roots and TLS hostname verification."""
+    if any(isinstance(handler, urllib.request.HTTPSHandler) for handler in handlers):
+        raise ValueError("Pass protocol handlers only; HTTPS is configured centrally")
+    try:
+        context = create_client_ssl_context()
+    except (OSError, ssl.SSLError, ValueError) as exc:
+        failure = TransportFailure("local_tls_error", "tls_context", exc)
+        raise failure from exc
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), *handlers)
+
+
+def retry_after_seconds(value: str | None, *, now: datetime | None = None) -> float | None:
+    """Parse either Retry-After delta-seconds or its HTTP-date form."""
+    if value is None:
+        return None
+    stripped = value.strip()
+    if stripped.isdecimal():
+        return float(stripped)
+    try:
+        target = email.utils.parsedate_to_datetime(stripped)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if target is None:
+        return None
+    if target.tzinfo is None:
+        target = target.replace(tzinfo=UTC)
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=UTC)
+    return max(0.0, (target - current).total_seconds())
+
+
+def secure_urlopen(
+    request,
+    *,
+    timeout: int = DEFAULT_TIMEOUT,
+    opener: urllib.request.OpenerDirector | None = None,
+    max_429_retries: int = DEFAULT_MAX_429_RETRIES,
+    max_retry_after_seconds: int = DEFAULT_MAX_RETRY_AFTER_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+):
+    """Open a request with the shared verified TLS context and bounded GET retries."""
+    if type(max_429_retries) is not int or not 0 <= max_429_retries <= 1:
+        raise ValueError("max_429_retries must be zero or one")
+    if type(max_retry_after_seconds) is not int or not 0 <= max_retry_after_seconds <= 3600:
+        raise ValueError("max_retry_after_seconds must be between zero and 3600")
+    active_opener = opener or build_secure_opener()
+    method = request.get_method().upper() if hasattr(request, "get_method") else "GET"
+    attempts = 0
+    while True:
+        attempts += 1
+        try:
+            response = active_opener.open(request, timeout=timeout)
+            try:
+                response.memoria_transport_attempts = attempts
+            except (AttributeError, TypeError):
+                pass
+            return response
+        except urllib.error.HTTPError as exc:
+            header = exc.headers.get("Retry-After") if exc.headers else None
+            delay = retry_after_seconds(header)
+            exc.memoria_transport_attempts = attempts
+            exc.memoria_retry_after_seconds = delay
+            can_retry = (
+                exc.code == 429
+                and method in {"GET", "HEAD"}
+                and attempts <= max_429_retries
+                and delay is not None
+                and delay <= max_retry_after_seconds
+            )
+            if not can_retry:
+                raise
+            exc.close()
+            sleep(delay)
+
+
+def transport_diagnostic(exc: BaseException, *, phase: str = "request") -> dict:
+    """Classify a transport exception without exposing URLs, tokens, or local paths."""
+    if isinstance(exc, TransportFailure):
+        return exc.diagnostic()
+    status_code = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+    if status_code == 429:
+        failure_class = "http_429"
+        phase = "http_response"
+    elif status_code is not None:
+        failure_class = "http_error"
+        phase = "http_response"
+    elif isinstance(exc, ssl.SSLError):
+        failure_class = "tls_error"
+        phase = "tls_handshake"
+    elif isinstance(exc, urllib.error.URLError):
+        failure_class = "tls_error" if isinstance(exc.reason, ssl.SSLError) else "network_error"
+    elif isinstance(exc, (socket.timeout, TimeoutError, socket.gaierror, ConnectionError)):
+        failure_class = "network_error"
+    elif isinstance(exc, (ValueError, KeyError, TypeError, json.JSONDecodeError)):
+        failure_class = "response_error"
+        phase = "response_validation"
+    elif isinstance(exc, OSError) and phase == "tls_context":
+        failure_class = "local_tls_error"
+    elif isinstance(exc, OSError):
+        failure_class = "network_error"
+    else:
+        failure_class = "transport_error"
+    headers = getattr(exc, "headers", None)
+    retry_after = retry_after_seconds(headers.get("Retry-After")) if headers else None
+    return {
+        "failure_class": failure_class,
+        "error_phase": phase,
+        "exception_type": type(exc).__name__,
+        "error_message": _safe_exception_message(exc),
+        "http_status": status_code,
+        "retry_after_seconds": retry_after,
+        "transport_attempts": getattr(exc, "memoria_transport_attempts", 1),
+        "stack_trace": _safe_stack(exc),
+    }
+
+
 def fetch_text(url: str, timeout: int = DEFAULT_TIMEOUT) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with secure_urlopen(request, timeout=timeout) as response:
         charset = response.headers.get_content_charset() or "utf-8"
         return response.read().decode(charset, errors="ignore")
 
 
 def fetch_text_with_opener(opener: urllib.request.OpenerDirector, url: str, timeout: int = DEFAULT_TIMEOUT) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with opener.open(request, timeout=timeout) as response:
+    with secure_urlopen(request, timeout=timeout, opener=opener) as response:
         charset = response.headers.get_content_charset() or "utf-8"
         return response.read().decode(charset, errors="ignore")
 
@@ -55,7 +256,7 @@ def post_form_with_opener(
             "Content-Type": "application/x-www-form-urlencoded",
         },
     )
-    with opener.open(request, timeout=timeout) as response:
+    with secure_urlopen(request, timeout=timeout, opener=opener) as response:
         charset = response.headers.get_content_charset() or "utf-8"
         return response.geturl(), response.read().decode(charset, errors="ignore")
 

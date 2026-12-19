@@ -8,11 +8,12 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlencode
-from urllib.request import Request, build_opener
+from urllib.request import Request
 from xml.etree import ElementTree as ET
 
 import yaml
 
+from ..http_utils import build_secure_opener, secure_urlopen
 from .bibliographic_campaign import NoRedirect
 from .bibliographic_institutional_evidence import publication_source_packet
 from .bibliographic_publication_audit import _words
@@ -50,7 +51,7 @@ def _validate(config: dict) -> str:
 def _fetch(url: str, timeout: int) -> bytes:
     request = Request(url, headers={"User-Agent": "Memoria/0.1 bibliographic-discovery",
                                    "Accept": "application/xml, text/xml"})
-    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+    with secure_urlopen(request, timeout=timeout, opener=build_secure_opener(NoRedirect())) as response:
         if response.headers.get_content_type() not in {"application/xml", "text/xml"}:
             raise ValueError("Expected BnF XML metadata")
         raw = response.read(MAX_BYTES + 1)

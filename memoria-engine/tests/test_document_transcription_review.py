@@ -91,6 +91,9 @@ class TranscriptionWizardTests(unittest.TestCase):
         before = {path: digest(path) for path in inputs}
         result = self.run_cli(self.answers())
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Ambito da trascrivere (indica quali campi o righe", result.stdout)
+        self.assertIn("Copertura [p] solo la parte indicata / [f] tutto il testo leggibile", result.stdout)
+        self.assertIn("Scrivi qui la trascrizione esatta dell'ambito indicato", result.stdout)
         self.assertEqual(before, {path: digest(path) for path in inputs})
         manifest = json.loads((self.output / "transcription-manifest.json").read_text(encoding="utf-8"))
         receipt = json.loads((self.output / "transcription-review-receipt.json").read_text(encoding="utf-8"))

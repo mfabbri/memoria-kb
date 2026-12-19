@@ -248,12 +248,21 @@ def run_document_transcription_wizard(
             output_fn(f"SHA-256: {image['image']['sha256']}")
             if open_images:
                 (open_image_fn or _open_image)(Path(image["image"]["path"]))
-            scope = answer("Porzione/campo trascritto (non inferire campi assenti): ", required=True)
+            scope = answer(
+                "Ambito da trascrivere (indica quali campi o righe, per esempio date di nascita e morte): ",
+                required=True,
+            )
             while True:
-                coverage = answer("Copertura [p] parziale / [f] intera immagine: ").lower()
+                coverage = answer(
+                    "Copertura [p] solo la parte indicata / [f] tutto il testo leggibile dell'immagine: "
+                ).lower()
                 if coverage in {"p", "f"}:
                     break
-            text = answer("Testo manuale su una riga ([i] illeggibile): ", required=True)
+            text = answer(
+                "Scrivi qui la trascrizione esatta dell'ambito indicato, su una riga "
+                "([i] presente ma illeggibile): ",
+                required=True,
+            )
             illegible = text.lower() == "i"
             drafts.append({"source_document_id": image["source_document_id"],
                            "scope": scope, "coverage": "partial" if coverage == "p" else "full",

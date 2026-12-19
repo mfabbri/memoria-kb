@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 
 import yaml
 
+from ..http_utils import transport_diagnostic
 from .bibliographic_archive_campaign import archive_json, inspect_item, item_candidates, search_query
 from .bibliographic_cross_catalog import google_books_json, query_for_edition, volume_candidates
 from .bibliographic_discovery import _digest
@@ -25,12 +26,16 @@ def _validate(config: dict) -> None:
     titles = config.get("titles")
     budget = config.get("max_requests")
     metadata = config.get("max_metadata_requests", 0)
+    max_429_retries = config.get("max_429_retries", 0)
+    max_retry_after_seconds = config.get("max_retry_after_seconds", 300)
     if (config.get("authorized") is not True or source not in {"google_books", "internet_archive"}
             or not isinstance(titles, list) or not 1 <= len(titles) <= 5
             or any(not isinstance(title, str) or title != title.strip() for title in titles)
             or len(set(titles)) != len(titles)
             or type(budget) is not int or not len(titles) <= budget <= 7
             or type(metadata) is not int or not 0 <= metadata <= 2
+            or type(max_429_retries) is not int or not 0 <= max_429_retries <= 1
+            or type(max_retry_after_seconds) is not int or not 0 <= max_retry_after_seconds <= 3600
             or (source == "google_books" and metadata != 0)):
         raise ValueError("Select one to five distinct titles, explicit authorization and a bounded request budget")
     for title in titles:
@@ -68,7 +73,23 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
     """Reserve each dispatch durably. Pending and failed attempts are never retried."""
     _validate(config)
     source = config["source_id"]
-    fetch = fetch or (google_books_json if source == "google_books" else archive_json)
+    if fetch is None:
+        if source == "google_books":
+            def fetch(url):
+                return google_books_json(
+                    url,
+                    max_429_retries=config.get("max_429_retries", 0),
+                    max_retry_after_seconds=config.get("max_retry_after_seconds", 300),
+                    sleep=pause,
+                )
+        else:
+            def fetch(url):
+                return archive_json(
+                    url,
+                    max_429_retries=config.get("max_429_retries", 0),
+                    max_retry_after_seconds=config.get("max_retry_after_seconds", 300),
+                    sleep=pause,
+                )
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
     lock = root / ".title-search.lock"
@@ -113,11 +134,23 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
                         raise ValueError("Expected JSON metadata object")
                     digest = _digest(body)
                     db.execute("INSERT INTO cache VALUES (?,?,?)", (key, json.dumps(body), digest))
-                    outcome.update(transform(body, at), status="completed", response_sha256=digest)
+                    result = transform(body, at)
+                    result_classification = (
+                        "no_results" if result.get("provider_num_found") == 0
+                        else "candidate_results" if result.get("candidates")
+                        else "unmatched_results"
+                    )
+                    outcome.update(
+                        result,
+                        status="completed",
+                        outcome_classification=result_classification,
+                        transport_attempts=getattr(body, "transport_attempts", 1),
+                        response_sha256=digest,
+                    )
                 except HTTPError as exc:
-                    outcome.update(status="failed", http_status=exc.code, reason=str(exc))
+                    outcome.update(status="failed", **transport_diagnostic(exc, phase="http_response"))
                 except (OSError, ValueError, KeyError, TypeError) as exc:
-                    outcome.update(status="failed", reason=f"{type(exc).__name__}: {exc}")
+                    outcome.update(status="failed", **transport_diagnostic(exc, phase="request"))
                 db.execute("UPDATE calls SET outcome=? WHERE key=?", (json.dumps(outcome), key))
                 return outcome
 
@@ -152,11 +185,16 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
                     if result.get("http_status") == 429:
                         break
             requests = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
+            completed_outcomes = db.execute("SELECT outcome FROM calls WHERE outcome IS NOT NULL").fetchall()
+            transport_attempts = sum(
+                json.loads(row[0]).get("transport_attempts", 1) for row in completed_outcomes
+            )
             report = {
                 "type": "BibliographicTitleSearchReport", "schema_version": "1.0", "source_id": source,
                 "config": config, "config_sha256": _digest(config),
                 "search_outcomes": searches, "metadata_outcomes": metadata,
-                "metrics": {"requests": requests, "max_requests": config["max_requests"]},
+                "metrics": {"requests": requests, "transport_attempts": transport_attempts,
+                            "max_requests": config["max_requests"]},
                 "source_document_id": None, "review_status": "unreviewed", "claim_eligible": False,
                 "full_text_verified": False, "download_permission": "UNKNOWN",
                 "status": "completed" if len(searches) == len(config["titles"])

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import urllib.parse
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from ..http_utils import (
+    build_secure_opener,
     extract_hidden_inputs,
     fetch_text_with_opener,
     parse_search_page,
@@ -37,7 +38,7 @@ def build_form_submission_note(source: Source, query: str, search_url: str) -> s
 
 
 def run_search_form_post(source: Source, query: str, search_url: str) -> SourceResult:
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    opener = build_secure_opener(urllib.request.HTTPCookieProcessor())
     form_data = {key: value for key, value in source.form.items() if key not in {"method", "action", "query_field", "query_label", "dynamic_hidden_fields"}}
     query_field = source.form.get("query_field", "")
     if query_field:
@@ -77,7 +78,7 @@ def run_search_form_post(source: Source, query: str, search_url: str) -> SourceR
 
 
 def run_search_form_aspnet(source: Source, query: str, search_url: str) -> SourceResult:
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    opener = build_secure_opener(urllib.request.HTTPCookieProcessor())
     try:
         initial_html = fetch_text_with_opener(opener, search_url, timeout=source.timeout)
         form_data = extract_hidden_inputs(initial_html)

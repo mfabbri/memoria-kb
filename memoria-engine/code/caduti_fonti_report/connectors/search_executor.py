@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Protocol
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
+from ..http_utils import secure_urlopen
 from ..models import Source
 from .search_strategy import SearchAttempt
 
@@ -81,7 +82,7 @@ class PostFormSearchExecutor:
                 "Content-Type": "application/x-www-form-urlencoded",
             },
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with secure_urlopen(request, timeout=timeout) as response:
             charset = response.headers.get_content_charset() or "utf-8"
             return response.geturl(), response.read().decode(charset, errors="ignore")
 

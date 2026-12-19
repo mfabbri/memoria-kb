@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import ipaddress
 import io
+import ipaddress
 import json
 import math
 import re
@@ -27,6 +27,7 @@ from typing import Any
 
 from PIL import Image
 
+from ..http_utils import secure_urlopen
 
 _COHORT_TYPE = "OcrVlmCropEvaluationCohort"
 _PROMPT = (
@@ -378,7 +379,7 @@ def _default_wsl_ollama_transport(
 
     parsed = urllib.parse.urlsplit(url)
     try:
-        with urllib.request.urlopen(
+        with secure_urlopen(
             urllib.request.Request(
                 url,
                 data=json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None,

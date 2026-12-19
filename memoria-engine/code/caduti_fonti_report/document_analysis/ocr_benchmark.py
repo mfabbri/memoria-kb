@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from ..http_utils import secure_urlopen
 
 NORMALIZATION_ID = "nfkc-casefold-unicode-token-v1"
 _TOKEN_PATTERN = re.compile(r"[^\W_]+", flags=re.UNICODE)
@@ -304,7 +305,7 @@ def _default_ollama_transport(url: str, payload: Mapping[str, Any], timeout_seco
     data = None if url.endswith("/api/version") or url.endswith("/api/tags") else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url, data=data, headers={"Accept": "application/json", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        with secure_urlopen(request, timeout=timeout_seconds) as response:
             decoded = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace").strip()
@@ -830,7 +831,7 @@ def _paddle_ocr_optional_region_field(payload: Mapping[str, Any], field: str, co
 def _ocr_region_evidence(
     page_id: str, index: int, text: str, score: Any, polygon: Any, box: Any
 ) -> dict[str, Any]:
-    region_id = hashlib.sha256(f"{page_id}\x1f{index}".encode("utf-8")).hexdigest()[:24]
+    region_id = hashlib.sha256(f"{page_id}\x1f{index}".encode()).hexdigest()[:24]
     normalized_polygon = _ocr_json_value(polygon) if polygon is not None else None
     normalized_box = _ocr_json_value(box) if box is not None else None
     region: dict[str, Any] = {
@@ -937,7 +938,7 @@ def evaluate_ocr_benchmark(*, manifest_path: Path, ocr_outputs: Mapping[str, str
     fixture_ids = {fixture["fixture_id"] for fixture in manifest["cases"]}
     unknown_output_ids = set(ocr_outputs).difference(fixture_ids)
     if unknown_output_ids:
-        labels = ", ".join(sorted((str(value) for value in unknown_output_ids)))
+        labels = ", ".join(sorted(str(value) for value in unknown_output_ids))
         raise ValueError(f"Output OCR per fixture sconosciuta: {labels}.")
     cases: list[dict[str, Any]] = []
     total = _Counts()
@@ -1017,7 +1018,7 @@ class _Counts:
         self.omissions = omissions
         self.additions = additions
 
-    def __iadd__(self, other: "_Counts") -> "_Counts":
+    def __iadd__(self, other: _Counts) -> _Counts:
         self.reference += other.reference
         self.output += other.output
         self.matches += other.matches
