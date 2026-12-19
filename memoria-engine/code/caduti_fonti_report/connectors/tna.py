@@ -8,9 +8,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..http_utils import NoRedirectHandler, extract_hidden_inputs, fetch_text_with_opener, post_form_with_opener
+from ..http_utils import (
+    NoRedirectHandler,
+    build_secure_opener,
+    extract_hidden_inputs,
+    fetch_text_with_opener,
+    post_form_with_opener,
+)
 from ..models import Caduto, SearchHit, Source, SourceResult
-
 
 ITALIAN_TO_ENGLISH_PHRASES = {
     "u.r.s.s.": "soviet union",
@@ -401,7 +406,7 @@ def _login_tna_via_urllib(source: Source) -> tuple[bool, str]:
 
     try:
         cookie_jar = http.cookiejar.CookieJar()
-        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+        opener = build_secure_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
 
         login_page_html = fetch_text_with_opener(opener, login_page_url, timeout=source.timeout)
         form_action_match = re.search(r'<form action="([^"]+)" method="post">', login_page_html, flags=re.I)
@@ -414,7 +419,7 @@ def _login_tna_via_urllib(source: Source) -> tuple[bool, str]:
         form_data[password_field] = password
         form_data.setdefault("PostBack", "True")
 
-        post_opener = urllib.request.build_opener(
+        post_opener = build_secure_opener(
             urllib.request.HTTPCookieProcessor(cookie_jar),
             NoRedirectHandler(),
         )

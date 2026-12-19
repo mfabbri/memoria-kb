@@ -11,10 +11,11 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
-from urllib.request import Request, build_opener
+from urllib.request import Request
 
 import yaml
 
+from ..http_utils import TransportAwareJson, build_secure_opener, secure_urlopen
 from .bibliographic_campaign import NoRedirect
 from .bibliographic_discovery import _digest
 
@@ -22,7 +23,13 @@ ISBN = re.compile(r"[0-9Xx-]{10,17}\Z")
 VOLUME_ID = re.compile(r"[A-Za-z0-9_-]{1,80}\Z")
 
 
-def google_books_json(url: str) -> dict:
+def google_books_json(
+    url: str,
+    *,
+    max_429_retries: int = 0,
+    max_retry_after_seconds: int = 300,
+    sleep=time.sleep,
+) -> dict:
     parsed = urlparse(url)
     params = parse_qs(parsed.query)
     if (parsed.scheme != "https" or parsed.netloc != "www.googleapis.com"
@@ -31,13 +38,21 @@ def google_books_json(url: str) -> dict:
         raise ValueError("Google Books endpoint not allowed")
     request = Request(url, headers={"User-Agent": "Memoria/0.1 bibliographic-discovery",
                                     "Accept": "application/json"})
-    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+    opener = build_secure_opener(NoRedirect())
+    with secure_urlopen(request, timeout=20, opener=opener,
+                        max_429_retries=max_429_retries,
+                        max_retry_after_seconds=max_retry_after_seconds,
+                        sleep=sleep) as response:
+        attempts = getattr(response, "memoria_transport_attempts", 1)
         if response.headers.get_content_type() != "application/json":
             raise ValueError("Expected JSON metadata")
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError("Metadata response exceeds byte limit")
-    return json.loads(raw)
+    body = json.loads(raw)
+    if not isinstance(body, dict):
+        raise ValueError("Expected JSON metadata object")
+    return TransportAwareJson(body, attempts)
 
 
 def query_for_edition(edition: dict) -> tuple[str, str]:

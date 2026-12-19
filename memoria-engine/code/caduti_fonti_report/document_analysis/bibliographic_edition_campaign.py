@@ -10,8 +10,9 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.request import Request, build_opener
+from urllib.request import Request
 
+from ..http_utils import build_secure_opener, secure_urlopen
 from .bibliographic_campaign import NoRedirect
 from .bibliographic_discovery import _digest
 from .bibliographic_edition_resolution import resolve_editions
@@ -25,7 +26,7 @@ def fetch_editions(url: str) -> dict:
         raise ValueError("Edition endpoint not allowed")
     request = Request(url, headers={"User-Agent": "Memoria/0.1 bibliographic-discovery",
                                     "Accept": "application/json"})
-    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+    with secure_urlopen(request, timeout=20, opener=build_secure_opener(NoRedirect())) as response:
         if response.headers.get_content_type() != "application/json":
             raise ValueError("Expected JSON metadata")
         raw = response.read(2_000_001)

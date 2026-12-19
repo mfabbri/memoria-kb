@@ -1,16 +1,18 @@
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Callable
 import json
+import os
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import yaml
 
 from caduti_fonti_report.config import load_nearest_env_file
+from caduti_fonti_report.http_utils import secure_urlopen
 from caduti_fonti_report.workspace_storage import LocalWorkspaceStorage, PCloudWorkspaceStorage, WorkspaceStorage
 
 
@@ -299,5 +301,5 @@ def _default_http_json_get(url: str, params: dict[str, str], timeout: int) -> di
         f"{url}?{urllib.parse.urlencode(params)}",
         headers={"User-Agent": "memoria-pcloud-oauth/0.1"},
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+    with secure_urlopen(request, timeout=timeout) as response:  # noqa: S310
         return json.loads(response.read().decode("utf-8"))

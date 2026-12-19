@@ -94,6 +94,17 @@ Titoli, file elencati e accessInfo mantengono stato `unreviewed`,
 `claim_eligible=false` e `full_text_verified=false`.
 Un documento consultabile segue poi il percorso acquisizione, citazione e review.
 
+Il trasporto HTTP condiviso usa un `SSLContext` applicativo TLS client con
+certificati di sistema, verifica del certificato e hostname attive. I runner
+possono impostare `max_429_retries` (0 o 1, default 0) e
+`max_retry_after_seconds` (default 300, massimo 3600). Il retry è limitato a
+GET/HEAD, avviene solo se il 429 include un `Retry-After` valido entro il
+limite e non si applica ai POST o alla ripresa di run già registrati. I report
+distinguono errore TLS locale, errore TLS remoto, rete, HTTP 429, altri errori
+HTTP e risposta non valida. `no_results` si registra solo dopo una risposta
+riuscita con zero risultati. La diagnostica conserva fase e stack sintetico
+sanificato senza query URL, credenziali o identificativi del dispositivo.
+
 ## Percorso operativo consolidato — 2026-12-04
 
 Partire da domanda storica e soggetto scelti esplicitamente. Su un documento

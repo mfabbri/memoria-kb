@@ -4,9 +4,9 @@ import html
 import re
 import unicodedata
 from collections.abc import Callable
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import urlencode, urljoin
 
-from ..http_utils import page_title, strip_tags
+from ..http_utils import page_title, secure_urlopen, strip_tags
 from ..models import Source
 from .search_executor import SearchExecutionResult
 from .search_strategy import SearchAttempt
@@ -505,7 +505,7 @@ def fetch_storia_memoria_bo_detail_html(
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with secure_urlopen(request, timeout=timeout) as response:
             charset = response.headers.get_content_charset() or "utf-8"
             return _clean_person_detail_html(response.read().decode(charset, errors="ignore"))
     except Exception as http_exc:  # noqa: BLE001

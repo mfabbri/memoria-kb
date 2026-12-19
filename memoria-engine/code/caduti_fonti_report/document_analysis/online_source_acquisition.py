@@ -8,10 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 import yaml
 
+from ..http_utils import secure_urlopen
 from ..models import SourceDocument
 from ..renderers import slugify
 
@@ -315,7 +316,7 @@ def _default_image_fetcher(url: str) -> tuple[bytes, str]:
             "Accept": "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
         },
     )
-    with urlopen(request, timeout=30) as response:  # noqa: S310 - URL comes from reviewed source detail metadata
+    with secure_urlopen(request, timeout=30) as response:  # noqa: S310 - URL comes from reviewed source detail metadata
         content_type = response.headers.get_content_type() if response.headers else ""
         return response.read(), content_type
 

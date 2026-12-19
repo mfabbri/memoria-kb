@@ -16,3 +16,7 @@ La classificazione T9 e' documentata in
 `memoria-bootstrap/docs/knowledge-residuals-classification.md`. La migrazione
 minima T10 ha portato qui i seed versionabili; la rimozione dei fallback legacy
 in `memoria-engine/ricerche` resta in un incremento dedicato.
+
+## Note tecniche
+
+- [Trasporto HTTP/TLS e diagnosi Google Books](engineering/http-tls-transport.md)

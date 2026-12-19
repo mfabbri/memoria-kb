@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Callable, Protocol
 import json
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from .http_utils import secure_urlopen
 
 
 @dataclass(frozen=True)
@@ -278,11 +281,11 @@ def _optional_int(value: object) -> int | None:
 def _default_http_json_get(url: str, params: dict[str, str], timeout: int) -> dict[str, Any]:
     query = urllib.parse.urlencode(params)
     request = urllib.request.Request(f"{url}?{query}", headers={"User-Agent": "memoria-pcloud-storage/0.1"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+    with secure_urlopen(request, timeout=timeout) as response:  # noqa: S310
         return json.loads(response.read().decode("utf-8"))
 
 
 def _default_http_bytes_get(url: str, timeout: int) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "memoria-pcloud-storage/0.1"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+    with secure_urlopen(request, timeout=timeout) as response:  # noqa: S310
         return response.read()

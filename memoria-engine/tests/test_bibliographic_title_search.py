@@ -44,6 +44,14 @@ class TitleSearchTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(raw, (self.root / "title-search-report.json").read_bytes())
 
+    def test_completed_zero_results_is_not_a_transport_failure(self):
+        report = run_title_search(self.config, self.root / "no-results", fetch=lambda _: {"totalItems": 0})
+        outcome = report["search_outcomes"][0]
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(outcome["outcome_classification"], "no_results")
+        self.assertNotIn("failure_class", outcome)
+        self.assertEqual(report["metrics"]["transport_attempts"], 1)
+
     def test_archive_single_title_metadata_and_budget(self):
         config = {**self.config, "source_id": "internet_archive", "max_requests": 2,
                   "max_metadata_requests": 1}
@@ -118,6 +126,9 @@ class TitleSearchTests(unittest.TestCase):
             report = run_title_search(config, self.root, fetch=fetch)
             self.assertEqual(report["status"], "incomplete")
             self.assertEqual(report["metrics"]["requests"], 1)
+            self.assertEqual(report["search_outcomes"][0]["failure_class"], "http_429")
+            self.assertEqual(report["search_outcomes"][0]["error_phase"], "http_response")
+            self.assertNotIn("outcome_classification", report["search_outcomes"][0])
             self.assertEqual(len(report["search_outcomes"]), 1)
         self.assertEqual(len(calls), 1)
         path = self.root / "config.json"

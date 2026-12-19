@@ -10,12 +10,11 @@ from pathlib import Path
 
 from .config import load_caduti, load_source_registry
 from .connectors.registry import create_source_connector
-from .connectors.base import run_source
 from .connectors.search_executor import SearchExecutionResult
 from .connectors.uniform_source_connector import UniformSourceConnector
-from .models import Caduto, PersonQuery, SearchHit, Source, SourceResult, person_query_from_caduto
+from .http_utils import secure_urlopen
+from .models import Caduto, Source, SourceResult, person_query_from_caduto
 from .renderers import slugify
-
 
 LIVE_SOURCE_IDS = {"cwgc", "partigiani_italia", "storia_memoria_bo"}
 
@@ -177,7 +176,7 @@ def _live_html_provider(*, timeout: int):
             execution_result.url,
             headers={"User-Agent": "Mozilla/5.0"},
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with secure_urlopen(request, timeout=timeout) as response:  # noqa: S310
             raw_content = response.read()
         return raw_content.decode("utf-8", errors="replace")
 

@@ -12,10 +12,11 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
-from urllib.request import Request, build_opener
+from urllib.request import Request
 
 import yaml
 
+from ..http_utils import TransportAwareJson, build_secure_opener, secure_urlopen
 from .bibliographic_campaign import NoRedirect
 from .bibliographic_discovery import _digest
 
@@ -23,7 +24,13 @@ ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
 ASSET_SUFFIXES = (".pdf", ".epub", ".txt")
 
 
-def archive_json(url: str) -> dict:
+def archive_json(
+    url: str,
+    *,
+    max_429_retries: int = 0,
+    max_retry_after_seconds: int = 300,
+    sleep=time.sleep,
+) -> dict:
     parsed = urlparse(url)
     params = parse_qs(parsed.query)
     search = (parsed.scheme == "https" and parsed.netloc == "archive.org"
@@ -38,7 +45,12 @@ def archive_json(url: str) -> dict:
         raise ValueError("Internet Archive endpoint not allowed")
     request = Request(url, headers={"User-Agent": "Memoria/0.1 bibliographic-discovery",
                                     "Accept": "application/json"})
-    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+    opener = build_secure_opener(NoRedirect())
+    with secure_urlopen(request, timeout=20, opener=opener,
+                        max_429_retries=max_429_retries,
+                        max_retry_after_seconds=max_retry_after_seconds,
+                        sleep=sleep) as response:
+        attempts = getattr(response, "memoria_transport_attempts", 1)
         if response.headers.get_content_type() != "application/json":
             raise ValueError("Expected JSON metadata")
         raw = response.read(2_000_001)
@@ -47,7 +59,7 @@ def archive_json(url: str) -> dict:
     body = json.loads(raw)
     if not isinstance(body, dict):
         raise ValueError("Invalid JSON metadata object")
-    return body
+    return TransportAwareJson(body, attempts)
 
 
 def normalized_title(value: str) -> str:

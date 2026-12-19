@@ -8,8 +8,8 @@ selezionato automaticamente; nessun consenso deriva dalla roadmap.
 | Workstream | Risultato atteso | Stato |
 |---|---|---|
 | R1 Istoreco | Passaggi, claim, review, feedback o rinvio motivato | Incremento review concluso; feedback residuo aperto |
-| R2 corpus | 10 nuovi SourceDocument utili con retrieval verificato; tre famiglie indipendenti come target | Primo dossier testuale preparato da DOCX locale; provenienza e registrazione SourceDocument ancora aperte |
-| R3 Purocielo | Cinque profili, dossier, lacune, review e feedback | Dossier preliminare su ottobre 1944 prodotto; fonti originali Galassi/Montevecchi e review restano aperte |
+| R2 corpus | 10 nuovi SourceDocument utili con retrieval verificato; tre famiglie indipendenti come target | Dossier incrementato con passaggi del DOCX locale e lettura preliminare di una scheda Partigiani d'Italia già registrata; review della scheda e segnatura originaria aperte |
+| R3 Purocielo | Cinque profili, dossier, lacune, review e feedback | Dossier ampliato; trascrizione manuale parziale della scheda Andreoli accettata via CLI, senza claim o promozione; segnatura/fondo, divergenze ed edizioni originali ancora da verificare |
 | R4 entità | Relazioni candidate persone/luoghi/eventi/formazioni/documenti | Dopo primi dossier, provenance e divergenze preservate |
 | R5 workflow | Eliminare il gap dominante osservato su casi reali | Nessun nuovo framework preventivo |
 | R6 governance | KPI per documento utile, claim revisionato e dossier | Misure osservate, nessuna riscrittura dello storico |
@@ -48,6 +48,108 @@ Nessun SourceDocument operativo, claim, decisione di review, feedback o
 modifica canonica è stato creato. Prossimo: verificare accesso locale a Galassi,
 poi definire eventuale query mirata per Montevecchi con consenso specifico.
 
+Verifica e ricerca richiesta 2026-12-16 — Galassi, ISBN `88-86946-18-X`,
+localizzazioni SBN `MO0155` e `RE0111`. Il riuso è stato verificato
+staticamente tramite il launcher `memoria` e il codice esistente.
+`memoria sources online run` usa `profiles_runner.py` e connettori per i
+profili archivistici; `playwright_form_executor.py` e
+`authenticated_session.py` sono integrati nel connettore uniforme, non nel
+sottosistema bibliografico Z39.50. `memoria bibliography z3950-search` è la
+route già implementata per OPAC SBN, con host/database vincolati a
+`opac.sbn.it`/`nopac`, una Search per run e Present limitato da `max_records`.
+Il registry non dichiara profili per i cataloghi locali MO0155/RE0111.
+
+Verifica interattiva read-only dei cataloghi pubblici, query ISBN esatta:
+
+- BiblioMo ha restituito la scheda `MOD00329265`, *Partigiani nella linea
+  gotica*, Nazario Galassi, University Press Bologna, 1998. Nella scheda,
+  selezionando `MODENA-Istituto Storico Resistenza` (MO0155), sono comparsi due
+  esemplari entrambi `Documento disponibile`: inventari `10430` e `15600`,
+  collocazioni rispettivamente `945.091 6 GALA 23` e `945.091 6 GALA`.
+- La pagina ufficiale della Biblioteca Istoreco rimanda al catalogo del
+  Sistema Bibliotecario Reggiano. Una prima verifica sul vecchio host
+  `opacrea.bsre.it` non era conclusiva: il suo selettore non esponeva Istoreco.
+  Ripresa la ricerca sul catalogo corretto `opac.provincia.re.it`, l'ISBN ha
+  aperto la scheda `RE202245900`, *Partigiani nella linea gotica*, Galassi,
+  University Press Bologna, 1998. La localizzazione è “REGGIO EMILIA,
+  BIBLIOTECA ISTORECO”; la pagina mostra 1 copia per prestito, 1 disponibile,
+  inventario `1098`, collocazione `RES-IT GALASSI 1998`, nota `1 v.`.
+
+Esito: ricerca del posseduto completata per entrambe le localizzazioni. MO0155
+ha due copie disponibili (inventari `10430`, `15600`); RE0111 ha una copia
+disponibile (inventario `1098`). La precedente dicitura di blocker per RE0111
+derivava dall'uso del vecchio endpoint ed è superata dal controllo nel catalogo
+corretto. La route browser bibliografica esistente non è integrata nella CLI
+`memoria`; per questa verifica limitata è stata usata la navigazione read-only.
+Non è stato eseguito un nuovo attempt Z39.50; nessun componente nuovo, download,
+SourceDocument o claim prodotto.
+
+Aggiornamento ricerca R2/R3 2026-12-16: il dossier incrementale è in
+`../reports/r2-r3-purocielo-increment-2026-12-16.md`; l'obiettivo corrente è
+descritto in `../current-next-increment.md`. `memoria documents text-extract`
+ha riletto il testo del DOCX nel run esterno del 13 dicembre e confermato ID,
+lunghezza 122.056 e digest testo già registrati. `memoria documents
+mention-preview` ha prodotto 30 chunk e 679 segmenti, claim extraction
+disabilitata. Sono stati individuati passaggi attribuiti a Galassi p. 336,
+Montevecchi pp. 34 e 55, p. 361 con attribuzione da verificare, Galassi p. 364
+e Montevecchi p. 76, con locator e divergenze registrati nel dossier. Sono
+citazioni di una rielaborazione locale, non evidenze indipendenti delle opere.
+`register-local-source` in preview ha restituito `WinError 5 Access denied`
+sull'input DOCX; nessuna registrazione o claim è stata applicata. I report
+Open Library/Internet Archive/Google Books autorizzati sono stati consultati
+senza nuove query. Google Books si era arrestato a HTTP 429 prima della query
+Montevecchi. Nessuna nuova fonte primaria, review o decisione canonica. Galassi
+resta dipendenza esterna per consultazione/riproduzione delle pagine; bozza
+indirizzata alla Biblioteca Istoreco preparata ma non inviata.
+
+Continuazione R2/R3 offline: la preview CLI della route `mvp_purocielo` ha
+identificato sei immagini di profili Partigiani d'Italia per Andreoli Dino e
+Balboni William, tutte senza testo processato. OCR T41 resta sospeso e non è
+stato eseguito. Una nuova `documents mention-preview` sul testo DOCX esistente
+ha individuato ulteriori passaggi attribuiti a Montevecchi pp. 39–40 e 49
+(Ca' di Gostino e Ca' di Marcone, 11 ottobre), riportati nel dossier
+incrementale con locator. `retrieve-matches` ha raggiunto il JSON corretto ma
+si è fermato perché la receipt non è indicizzata nel catalogo. Il dossier
+resta un insieme di citazioni da rielaborazione locale non indipendente;
+nessun nuovo SourceDocument o claim è stato registrato. È stata predisposta
+una proposta di un solo attempt Google Books su Montevecchi, non eseguita in
+attesa di autorizzazione specifica.
+
+Aggiornamento 2026-12-19: il nuovo attempt Google Books autorizzato per il
+titolo Montevecchi ha consumato una richiesta e fallito con PermissionError
+locale del proxy, senza risposta HTTP; nessun retry. Su autorizzazione
+condizionale dell'utente, il batch OCR CLI ha processato sei immagini
+Andreoli/Balboni, zero errori tecnici; i sei testi automatici sono tutti
+low_confidence. La lettura visiva preliminare di una scheda per Dino Andreoli
+riporta caduta il 12-10-1944 a Cà di Malanca in combattimento. È un nuovo
+passaggio documentario attribuito a una scheda Partigiani d'Italia già stored
+ma unreviewed; il documento immagine derivato ha claim_eligible=false. Non è
+stato creato EvidenceClaim. Dossier incrementale aggiornato con hash e ID,
+dipendenza dalla review umana e ricerca della segnatura originaria.
+
+Aggiornamento tecnico e bibliografico 2026-12-19: documentata in
+`memoria-knowledge/engineering/http-tls-transport.md` la root cause del
+fallimento TLS locale. Verificato l'helper HTTP condiviso e centralizzato il
+trasporto urllib con SSLContext client applicativo, certificati di sistema,
+hostname e certificato verificati, diagnostica fase/stack sanificata e retry
+429 opt-in limitato a un solo GET/HEAD con `Retry-After`. I test mirati
+passano (18 test e 10 subtest). La suite completa non raccoglie 17 moduli per
+import tra test non risolti e Pillow privo di `_imaging`; questi errori di
+ambiente sono fuori dal perimetro dei test di trasporto.
+
+Come fallback bibliografico già previsto, una sola query OPAC SBN Z39.50
+`ti="La battaglia di Purocielo"` ha completato il run
+`P:\Comune\Me.Mo.Ri.a\risultati\r2-r3-titolo-montevecchi-sbn-20261219`.
+Un record trovato su cinque, tre letti: ristampa 1993 identificativo ICCU
+CFI 0261559, edizione 1987 identificativo CFI 0106963 e record 2025 RAV
+2202563. I record del 1993 e 1987 riportano 109 pagine e quattro tavole; il
+primo attribuisce il volume a Ferruccio Montevecchi e cita il Centro
+residenziale Ca' di Malanca. La trascrizione SUTRS presenta artefatti di
+codifica nei caratteri accentati e nell'iniziale del titolo. Le localizzazioni
+sono metadati di catalogo, non prova di disponibilità o accesso al testo.
+Run e ispezione restano unreviewed e `claim_eligible=false`; nessun documento
+o claim creato. Google Books e le ricerche esatte IA/Open Library non sono
+state ripetute.
 R2b precedente: proposta offline 7 query, 3 fonti (memorie_locali, atlante_stragi,
 storia_memoria_bo), 60 tentativi, 10 MiB, 10 candidati, 1800 s, zero retry.
 Windows ha validato il piano a zero invocazioni AI/rete. Nessun enforcement
@@ -86,3 +188,17 @@ unknown non equivale a zero. Misurare costo per risultato reale, non PR.
 
 Lo storico integrale, inclusi i piani e la diagnostica AgentOps, resta in
 Git: https://github.com/mfabbri/memoria-kb/tree/d59641208512d4e068c5e216a269a68ec68451cf/memoria-bootstrap. Le roadmap 00–02 sono storico tecnico.
+
+Stato R2/R3 al 2026-12-19: dossier aggiornato con fallback SBN e bozza non inviata al Centro Ca' di Malanca. Il confronto offline ha stabilito che le edizioni SBN 1987 e 1993 sono entrambe compatibili con le pagine citate e non individua quale sia nel DOCX. Prossimo gate: verifica umana dell'edizione (frontespizio/colophon), dei passaggi citati e accesso alle pagine originali; nessun claim è stato registrato.
+
+Incremento R2/R3 successivo: svolti cinque controlli visivi sugli artifact immagine già acquisiti, registrati nel dossier incrementale. La scheda digitale Andreoli riporta chiaramente 12-10-1944 a Cà di Malanca in combattimento; gli altri controlli non producono nuovi passaggi sull'evento. OCR resta low_confidence, immagini unreviewed, nessun claim. Il prossimo gate è review umana e reperimento della segnatura/fondo, oltre all'accesso alle pagine originali.
+
+Incremento offline successivo: estratte via CLI quattro righe Storia e Memoria già incluse nella route locale. La riga Andreoli Bologna 336 riporta 13-10-1944 a Brisighella, in divergenza dalla scheda manoscritta che riporta 12-10 a Ca' di Malanca. Una riga Andreoli Ravenna 178 ha nascita e formazione discordanti e va trattata come possibile omonimia. La riga Balboni Ferrara 149 riporta disperso dopo combattimento a Puro Cielo presso Brisighella, in coerenza parziale con la scheda che reca “Disperso”; l'indipendenza delle fonti non è accertata. CLI mention-preview: 4 documenti, 7 segmenti, 13 menzioni; claim extraction disabilitata. Nessun claim o promozione.
+
+Aggiornamento R2/R3 2026-12-19: individuato il report d'acquisizione originale nel run `andreoli-partigiani-cognome-nome-20261128`; l'utente ha completato il transcription-wizard per la prima immagine Andreoli. Receipt review-only accettata, parziale e con identità non autenticate; claim e scrittura canonica restano disabilitati. La trascrizione ripete il dato del 12-10-44 a Cà di Malanca della medesima scheda, quindi non aggiunge una fonte indipendente. La receipt riporta un ambito più ristretto del testo prodotto e richiede cautela interpretativa. I prompt CLI sono stati chiariti e coperti da test offline. Nessun SourceDocument/EvidenceClaim aggiunto; segnatura/fondo e divergenze storiche restano aperti.
+Incremento R2/R3: confronto CLI offline di quattro righe Storia e Memoria e schede digitali. Dossier ora distingue la divergenza Andreoli (12-10 Ca' di Malanca contro 13-10 Brisighella), possibile omonimia nella riga Ravenna, assenza di dettagli evento nella riga Bologna Balboni e attestazione di Balboni disperso dopo combattimento a Puro Cielo nella riga Ferrara, confrontata con la scheda visiva “Disperso”. Provenienza e indipendenza restano non verificate. `documents mention-preview` 4 documenti, 7 segmenti, 13 menzioni, claim extraction disabilitata. `text-extract` del CSV legacy si arresta su `raw_file_missing`; il file esiste, ma il sidecar non lega `raw_file` e il CSV è seed legacy non eleggibile a claim. Nessun SourceDocument o claim aggiunto. Serve decisione umana e accesso alle fonti originarie.
+Esito dei primi tentativi CLI, poi superati: `pilot_documents.json` era un elenco pilot senza `acquired_documents_summary.items`. La lettura sandbox del percorso `P:` falliva con `WinError 5`; l'esecuzione autorizzata superava il problema di accesso e mostrava il successivo errore di formato. Una ricerca mirata iniziale nei soli run di processing non aveva trovato il report. La ricerca estesa per ID immagine nel workspace ha individuato il report conforme `risultati\runs\andreoli-partigiani-cognome-nome-20261128\run.json`; l'utente ha poi completato il wizard. Sono due condizioni distinte, accesso al percorso e input scelto. Nessuna configurazione di sicurezza è stata modificata.
+
+Follow-up R2/R3 2026-12-19: l'utente ha completato una seconda receipt CLI, parziale e review-only, per il ciclo operativo, con testo `dal 18-6-44 al 12-10-44`. La prima receipt resta immutata. L'utente conferma la qualifica iniziale `31-6-44`, da conservare letteralmente e annotare come data calendariamente impossibile. Procedura e semantica dei prompt sono documentate nel dossier; il test offline `test_document_transcription_review.py` ha superato 12 casi. Nessun claim o nuovo SourceDocument.
+
+Aggiornamento R2/R3 2026-12-19: individuato il report d'acquisizione originale nel run `andreoli-partigiani-cognome-nome-20261128`; l'utente ha completato il transcription-wizard per la prima immagine Andreoli. Receipt review-only accettata, parziale e con identità non autenticate; claim e scrittura canonica restano disabilitati. Il confronto visivo orientativo mostra leggibili nascita 17-5-1920, morte 12-10-44 e Cà di Malanca. La receipt iniziale conteneva errori nelle date del ciclo operativo, poi corrette in una seconda receipt parziale e separata. L'utente conferma chiaramente 31-6-44 per la data iniziale della qualifica, da conservare letteralmente pur essendo impossibile nel calendario. Nessun SourceDocument/EvidenceClaim aggiunto; segnatura/fondo e divergenze storiche restano aperti.

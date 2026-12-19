@@ -11,10 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request
 
 import yaml
 
+from ..http_utils import build_secure_opener, secure_urlopen
 from .bibliographic_discovery import _digest, catalog_snapshot, open_library_search, probe_asset, rank_editions
 from .bibliographic_preview import build_bibliographic_preview
 
@@ -28,7 +29,7 @@ def http_json(url: str) -> dict:
     if not url.startswith("https://openlibrary.org/search.json?"):
         raise ValueError("Endpoint not allowed")
     request = Request(url, headers={"User-Agent": "Memoria/0.1 bibliographic-discovery", "Accept": "application/json"})
-    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+    with secure_urlopen(request, timeout=20, opener=build_secure_opener(NoRedirect())) as response:
         if response.headers.get_content_type() != "application/json":
             raise ValueError("Expected JSON metadata")
         raw = response.read(2_000_001)
@@ -41,7 +42,7 @@ def check_asset_url(url: str) -> dict:
     """A bounded prefix check of public provider hosts, never a full acquisition."""
     def transport(target: str) -> dict:
         request = Request(target, headers={"User-Agent": "Memoria/0.1 bibliographic-discovery", "Range": "bytes=0-1023"})
-        with build_opener(NoRedirect()).open(request, timeout=20) as response:
+        with secure_urlopen(request, timeout=20, opener=build_secure_opener(NoRedirect())) as response:
             return {"status_code": response.status, "final_url": response.url,
                     "content_type": response.headers.get_content_type(), "prefix": response.read(1024)}
     return probe_asset(url, transport, allowed_hosts={"archive.org", "openlibrary.org"},
