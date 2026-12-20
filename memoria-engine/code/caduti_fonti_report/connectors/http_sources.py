@@ -12,6 +12,7 @@ from ..http_utils import (
     parse_search_page_html,
     parse_wp_json_search,
     post_form_with_opener,
+    transport_diagnostic,
 )
 from ..models import Caduto, Source, SourceResult
 
@@ -74,6 +75,7 @@ def run_search_form_post(source: Source, query: str, search_url: str) -> SourceR
             note=f"{build_form_submission_note(source, query, search_url)} Errore durante il submit del form: {exc}.",
             query=query,
             search_url=post_url,
+            transport_diagnostic=transport_diagnostic(exc),
         )
 
 
@@ -135,6 +137,7 @@ def run_search_form_aspnet(source: Source, query: str, search_url: str) -> Sourc
             note=f"{build_form_submission_note(source, query, search_url)} Errore durante il submit ASP.NET: {exc}.",
             query=query,
             search_url=search_url,
+            transport_diagnostic=transport_diagnostic(exc),
         )
 
 
@@ -197,6 +200,7 @@ def run_search_form_get_name(source: Source, query: str, search_url: str) -> Sou
             note=f"{source.note} Errore durante la richiesta GET della form: {exc}.",
             query=query,
             search_url=result_url,
+            transport_diagnostic=transport_diagnostic(exc),
         )
 
 

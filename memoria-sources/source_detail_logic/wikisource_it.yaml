@@ -1,0 +1,5 @@
+detail_logic:
+  source_id: wikisource_it
+  engine: public_reference_manual_review
+  detail_level: manual_review_only
+  field_patterns: []

@@ -1,0 +1,7 @@
+result_logic:
+  source_id: ci_portano_via
+  engine: public_direct_url
+  candidate_limit: 0
+  rules: []
+  review_notes:
+    - Consultazione di URL espliciti autorizzati. Nessuna ricerca automatica.

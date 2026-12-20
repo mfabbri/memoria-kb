@@ -1,0 +1,5 @@
+detail_logic:
+  source_id: ci_portano_via
+  engine: public_reference_manual_review
+  detail_level: manual_review_only
+  field_patterns: []

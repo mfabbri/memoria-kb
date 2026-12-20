@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..http_utils import transport_diagnostic
 from ..models import Source
 from .search_executor import SearchExecutionResult
 from .search_strategy import SearchAttempt
@@ -42,7 +43,7 @@ class PlaywrightFormSearchExecutor:
                     title=attempt.label,
                     url=advanced_search_url,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}"},
+                    payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc, phase="browser_setup")},
                 )
             ]
 
@@ -71,7 +72,7 @@ class PlaywrightFormSearchExecutor:
                     title=attempt.label,
                     url=advanced_search_url,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}"},
+                    payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc, phase="browser")},
                 )
             ]
 

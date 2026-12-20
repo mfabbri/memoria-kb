@@ -6,7 +6,7 @@ import unicodedata
 from collections.abc import Callable
 from urllib.parse import urlencode, urljoin
 
-from ..http_utils import page_title, secure_urlopen, strip_tags
+from ..http_utils import page_title, secure_urlopen, strip_tags, transport_diagnostic
 from ..models import Source
 from .search_executor import SearchExecutionResult
 from .search_strategy import SearchAttempt
@@ -72,7 +72,7 @@ class StoriaMemoriaBoSearchExecutor:
                     title=attempt.label,
                     url=advanced_search_url,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}"},
+                    payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc)},
                 )
             ]
 
@@ -152,7 +152,7 @@ class StoriaMemoriaBoSearchExecutor:
                     title=attempt.label,
                     url=advanced_search_url,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}"},
+                    payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc)},
                 )
             ]
 
@@ -508,7 +508,10 @@ def fetch_storia_memoria_bo_detail_html(
         with secure_urlopen(request, timeout=timeout) as response:
             charset = response.headers.get_content_charset() or "utf-8"
             return _clean_person_detail_html(response.read().decode(charset, errors="ignore"))
-    except Exception as http_exc:  # noqa: BLE001
+    except (OSError, ValueError) as http_exc:
+        diagnostic = transport_diagnostic(http_exc)
+        if diagnostic["failure_class"] not in {"network_error", "tls_error", "local_tls_error"}:
+            raise
         try:
             factory = playwright_factory or _get_playwright_factory()
         except Exception as pw_import_exc:  # noqa: BLE001

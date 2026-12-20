@@ -4,7 +4,7 @@ import urllib.error
 import urllib.parse
 from collections.abc import Callable
 
-from ..http_utils import fetch_text
+from ..http_utils import fetch_text, transport_diagnostic
 from ..models import Source
 from .search_executor import SearchExecutionResult
 from .search_strategy import SearchAttempt
@@ -28,7 +28,7 @@ class HttpGetFormSearchExecutor:
                     title=attempt.label,
                     url=result_url,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}"},
+                    payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc)},
                 )
             ]
 
