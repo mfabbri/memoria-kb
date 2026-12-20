@@ -1,7 +1,5 @@
 # Ricerca online e review candidate da CLI
 
-## Tentativi HTTP e German Docs
-
 ## Confronto guidato delle trascrizioni
 
 `memoria review claims-reconcile` accetta selezioni ripetute con
