@@ -2,6 +2,15 @@
 
 ## Tentativi HTTP e German Docs
 
+## Confronto guidato delle trascrizioni
+
+`memoria review claims-reconcile` accetta selezioni ripetute con
+`--candidate CLAIMS QUOTES`, `--profile-id ID` e, per trascrizioni esplicite,
+`--comparison CLAIMS CLAIM RECEIPT IMAGE REPORT PROFILE PARENT`. Usare `-`
+per una verifica citazioni assente. Il confronto resta una preview da rivedere.
+
+## Tentativi HTTP e German Docs
+
 Le ricerche bibliografiche per titolo riservano ogni tentativo HTTP nel ledger
 prima del dispatch, inclusi i retry consentiti. Il budget `max_requests` conta
 anche i tentativi di trasporto. Le diagnostiche di eccezione omettono i dettagli
