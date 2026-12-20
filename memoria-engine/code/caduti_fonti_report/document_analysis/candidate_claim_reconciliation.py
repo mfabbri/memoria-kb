@@ -25,6 +25,71 @@ def _absolute_path(value: object) -> Path:
     return Path(value).resolve(strict=True)
 
 
+def _transcription_comparisons(selections, queue, reference, database):
+    """Bind each manual receipt to its own selected claim and capture chain."""
+    from .document_transcription_review import load_reviewed_manual_transcription
+    from .online_capture_binding import load_online_image_capture, load_online_text_capture
+    from .online_capture_review_handoff import _require_registered_capture
+
+    if not isinstance(selections, list) or not selections:
+        raise ValueError("Select explicit transcription comparisons")
+    result = []
+    seen = set()
+    for selection in selections:
+        if (not isinstance(selection, dict) or set(selection) - {"capture"} !=
+                {"claim_id", "transcription_receipt", "transcription_document_id"}):
+            raise ValueError("Comparison requires claim ID, receipt and image ID")
+        claim_id, image_id = selection["claim_id"], selection["transcription_document_id"]
+        if not all(isinstance(v, str) and v.strip() for v in (claim_id, image_id)):
+            raise ValueError("Comparison IDs must be explicit")
+        matches = [item for item in queue["items"] if item["claim_id"] == claim_id]
+        if len(matches) != 1 or matches[0].get("evidence_quote_status") != "exact_match":
+            raise ValueError("Comparison requires an exactly verified claim in this input")
+        item = matches[0]
+        capture = selection.get("capture")
+        if capture is None:
+            report_ref = reference.get("source_report")
+            _checked_reference(report_ref, "source report")
+            capture_profile, capture_parent = item["profile_id"], item["source_document_id"]
+        else:
+            if (not isinstance(capture, dict) or set(capture) != {"source_report", "profile_id", "source_document_id"}
+                    or not all(isinstance(v, str) and v.strip() for v in capture.values())):
+                raise ValueError("Explicit capture requires report, profile and parent document")
+            report_path = _absolute_path(capture["source_report"])
+            report_ref = {"path": str(report_path), "sha256": _digest(report_path.read_bytes())}
+            capture_profile, capture_parent = capture["profile_id"], capture["source_document_id"]
+        report = Path(report_ref["path"])
+        receipt_path = _absolute_path(selection["transcription_receipt"])
+        key = (claim_id, image_id, receipt_path)
+        if key in seen:
+            raise ValueError("Duplicate transcription comparison")
+        seen.add(key)
+        parent = load_online_text_capture(source_report=report, profile_id=capture_profile,
+                                          document_id=capture_parent)
+        image_parent, image = load_online_image_capture(source_report=report, profile_id=capture_profile,
+                                                        image_id=image_id)
+        if image_parent != parent:
+            raise ValueError("Transcription image belongs to another parent")
+        parent_catalog = _require_registered_capture(database, parent)
+        image_catalog = _require_registered_capture(database, image)
+        if (parent_catalog["sha256"] != image_catalog["sha256"]
+                or parent_catalog["sha256"] != queue["source_documents_catalog"]["sha256"]):
+            raise ValueError("Catalog changed during transcription comparison")
+        reviewed = load_reviewed_manual_transcription(receipt_path=receipt_path, document_id=image_id)
+        if (reviewed["parent_source_document_id"] != parent.document_id
+                or reviewed["source_report"] != report_ref
+                or _digest(report.read_bytes()) != report_ref["sha256"]):
+            raise ValueError("Transcription receipt belongs to another capture")
+        result.append({"claim_id": claim_id, "profile_id": item["profile_id"],
+                       "capture_profile_id": capture_profile, "source_document_id": parent.document_id,
+                       "image_id": image_id, "identity_review_status": "unreviewed",
+                       "source_report": report_ref, "receipt": reviewed["receipt"],
+                       "manifest": reviewed["manifest"], "processed_text": reviewed["processed_text"],
+                       "scope": reviewed["scope"], "coverage": reviewed["coverage"],
+                       "text": reviewed["text"], "claim_eligible": False})
+    return result
+
+
 def _reconciliation(request_path: Path, database: Path) -> dict:
     raw = request_path.read_bytes()
     request = json.loads(raw)
@@ -40,8 +105,8 @@ def _reconciliation(request_path: Path, database: Path) -> dict:
     seen_paths = set()
     references = []
     for selected in inputs:
-        if not isinstance(selected, dict) or set(selected) - {"quote_verification"} != {"claims_json"}:
-            raise ValueError("Each input needs claims_json and optional quote_verification")
+        if not isinstance(selected, dict) or set(selected) - {"quote_verification", "transcription_comparisons"} != {"claims_json"}:
+            raise ValueError("Each input needs claims_json and optional quote verification or transcriptions")
         path = _absolute_path(selected["claims_json"])
         if path in seen_paths:
             raise ValueError("Select each candidate input once")
@@ -59,6 +124,9 @@ def _reconciliation(request_path: Path, database: Path) -> dict:
             reference["source_report"] = payload["source_report"]
         if quote_path is not None:
             reference["quote_verification"] = queue["quote_verification"]
+        if "transcription_comparisons" in selected:
+            reference["transcription_comparisons"] = _transcription_comparisons(
+                selected["transcription_comparisons"], queue, reference, database)
         references.append(reference)
         queues.append(queue)
     document_ids = {item["source_document_id"] for queue in queues for item in queue["items"]}
@@ -68,7 +136,7 @@ def _reconciliation(request_path: Path, database: Path) -> dict:
     observations = {}
     excluded = 0
     found = set()
-    for queue in queues:
+    for queue, reference in zip(queues, references, strict=True):
         if any(queue["source_documents_catalog"][key] != catalog[key]
                for key in ("path", "sha256", "database_sha256", "wal_sha256")):
             raise ValueError("SourceDocument catalog changed during reconciliation")
@@ -88,6 +156,11 @@ def _reconciliation(request_path: Path, database: Path) -> dict:
                 existing["input_references"].append(queue["claims_input"])
             else:
                 observations[item["claim_id"]] = {"item": item, "input_references": [queue["claims_input"]]}
+            for comparison in reference.get("transcription_comparisons", []):
+                if comparison["claim_id"] == item["claim_id"]:
+                    row = observations[item["claim_id"]].setdefault("transcription_comparisons", [])
+                    if comparison not in row:
+                        row.append(comparison)
     if found != set(profiles):
         raise ValueError("Every selected profile ID must occur exactly in the candidate inputs")
     grouped = defaultdict(list)
@@ -140,6 +213,9 @@ def _markdown(payload: dict) -> bytes:
             lines += [f"- Claim `{item['claim_id']}` con valore `{item['candidate']['value']}`",
                       f"- Fonte `{item['source_id']}` e documento `{item['source_document_id']}`", "",
                       item["evidence_span"] or item["context"], ""]
+            for comparison in observation.get("transcription_comparisons", []):
+                lines += [f"Trascrizione `{comparison['image_id']}` · {comparison['scope']} ({comparison['coverage']})",
+                          comparison["text"], f"Receipt SHA-256: {comparison['receipt']['sha256']}", ""]
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 

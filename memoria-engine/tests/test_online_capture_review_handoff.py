@@ -277,6 +277,83 @@ class OnlineCaptureReviewHandoffTests(unittest.TestCase):
         self._run([*self._prepare_args(invalid), *comparison], success=False)
         self.assertFalse(invalid.exists())
 
+    def test_t97_independent_comparison_binds_each_receipt_and_rechecks_wizard(self) -> None:
+        self._register_selected()
+        first_id = "partigiani_italia:detail:1"
+        self._run(["documents", "register-online-source", "--database", str(self.database),
+                   "--sources-registry", str(self.registry), "--source-report", str(self.report),
+                   "--profile-id", self.profile_id, "--document-id", first_id,
+                   "--include-related-images", "--apply"])
+        inputs = []
+        for index, document in enumerate((first_id, self.document_id), start=1):
+            output = self.root / f"prepared-{index}"
+            self._run(["review", "claims-prepare", "--report-json", str(self.report),
+                       "--profile-id", self.profile_id, "--source-document-id", document,
+                       "--source-documents-db", str(self.database), "--output-dir", str(output), "--quote-check"])
+            handoff = json.loads((output / "review-handoff.json").read_bytes())
+            image = self.acquired[index - 1]["related_documents"][0]["source_document_id"]
+            answers = iter(["fixture-transcriber", f"Scope {index}", "p", f"Reading {index}",
+                            "fixture-reviewer", "a", "", "s"])
+            directory = self.root / f"reading-{index}"
+            run_document_transcription_wizard(source_report=self.report, document_ids=[image], output_dir=directory,
+                                              input_fn=lambda _, answers=answers: next(answers), output_fn=lambda _: None)
+            inputs.append({"claims_json": handoff["candidate_claims"]["path"],
+                           "quote_verification": handoff["quote_verification"]["path"],
+                           "transcription_comparisons": [{"claim_id": f"claim:synthetic:{index}:birth",
+                               "transcription_document_id": image,
+                               "transcription_receipt": str(directory / "transcription-review-receipt.json")}]})
+        request = self.root / "compare.json"
+        request.write_text(json.dumps({"profile_ids": [self.profile_id], "inputs": inputs}), encoding="utf-8")
+        output = self.root / "comparison"
+        args = ["review", "claims-reconcile", "--input", str(request), "--source-documents-db", str(self.database),
+                "--output-dir", str(output)]
+        self._run(args)
+        preview = output / "claim-reconciliation.json"
+        payload = json.loads(preview.read_bytes())
+        readings = [r for g in payload["groups"] for o in g["observations"]
+                    for r in o.get("transcription_comparisons", [])]
+        self.assertEqual({r["scope"] for r in readings}, {"Scope 1", "Scope 2"})
+        self.assertTrue(all(not r["claim_eligible"] for r in readings))
+        review = self.root / "review"
+        self._run(["review", "claims-preview", "--claims-json", inputs[0]["claims_json"],
+                   "--source-documents-db", str(self.database), "--reconciliation", str(preview),
+                   "--output-dir", str(review)])
+        messages = []
+        answers = iter(["fixture-reviewer", "e", "Need independent source", "s"])
+        manifest = review / "candidate_claim_review_manifest.json"
+        run_candidate_evidence_claim_review_wizard(
+            manifest_json=manifest, input_fn=lambda _: next(answers), output_fn=messages.append)
+        self.assertIn("Scope 2", "\n".join(messages))
+        bad = json.loads(request.read_bytes())
+        bad["inputs"][0]["transcription_comparisons"][0]["transcription_receipt"] = (
+            bad["inputs"][1]["transcription_comparisons"][0]["transcription_receipt"])
+        bad["inputs"][0]["transcription_comparisons"][0]["transcription_document_id"] = (
+            bad["inputs"][1]["transcription_comparisons"][0]["transcription_document_id"])
+        request.write_text(json.dumps(bad), encoding="utf-8")
+        self._run([*args[:-1], str(self.root / "wrong")], success=False)
+        self.assertFalse((self.root / "wrong").exists())
+        # An explicit comparison to a separately bound capture is allowed,
+        # without asserting parentage or identity of the two sources.
+        bad["inputs"][0]["transcription_comparisons"][0]["capture"] = {
+            "source_report": str(self.report), "profile_id": self.profile_id,
+            "source_document_id": self.document_id}
+        request.write_text(json.dumps(bad), encoding="utf-8")
+        cross = self.root / "cross"
+        self._run([*args[:-1], str(cross)])
+        cross_payload = json.loads((cross / "claim-reconciliation.json").read_bytes())
+        cross_readings = [r for g in cross_payload["groups"] for o in g["observations"]
+                          for r in o.get("transcription_comparisons", [])]
+        self.assertTrue(all(r["identity_review_status"] == "unreviewed" for r in cross_readings))
+        self.assertTrue(any(r["claim_id"] == "claim:synthetic:1:birth"
+                            and r["source_document_id"] == self.document_id for r in cross_readings))
+        receipt = Path(inputs[1]["transcription_comparisons"][0]["transcription_receipt"])
+        receipt.write_bytes(receipt.read_bytes() + b" ")
+        prompts = []
+        with self.assertRaises(ValueError):
+            run_candidate_evidence_claim_review_wizard(manifest_json=manifest,
+                input_fn=lambda prompt: prompts.append(prompt), output_fn=lambda _: None)
+        self.assertFalse(prompts)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,15 @@
 # Ricerca online e review candidate da CLI
 
+## Confronto di trascrizioni con richiesta esplicita
+
+Usare `memoria review claims-reconcile --input <request.json> --source-documents-db <catalog> --output-dir <dir>`.
+La richiesta contiene `profile_ids` esatti e almeno due `inputs`. Ogni input
+indica `claims_json`, l'eventuale `quote_verification` e, se necessario,
+`transcription_comparisons` con `claim_id`, `transcription_document_id` e
+`transcription_receipt`. Per una cattura distinta specificare anche `capture`
+con `source_report`, `profile_id` e `source_document_id`. La preview conserva
+provenienza e hash. L'identità resta da verificare.
+
 ## Tentativi HTTP e German Docs
 
 Le ricerche bibliografiche per titolo riservano ogni tentativo HTTP nel ledger

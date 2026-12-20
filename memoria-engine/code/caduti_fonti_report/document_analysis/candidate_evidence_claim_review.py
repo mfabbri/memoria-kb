@@ -570,6 +570,18 @@ def _reconciliation_lines(item: dict[str, Any]) -> list[str]:
              f"Esito lessicale {comparison['status']}", "Indipendenza delle fonti da verificare."]
     for row in comparison["observations"]:
         peer = row["item"]
+        provenance = peer["source_claim"].get("provenance")
+        if isinstance(provenance, dict) and isinstance(provenance.get("locator"), str):
+            lines.append(f"Locator {peer['claim_id']}: {provenance['locator']}")
+        for reading in row.get("transcription_comparisons", []):
+            lines += [f"Trascrizione {reading['image_id']} per {peer['claim_id']}",
+                      f"Documento padre {reading['source_document_id']}; profilo {reading['capture_profile_id']}",
+                      f"Report {reading['source_report']['path']}; SHA-256 {reading['source_report']['sha256']}",
+                      "Identità da verificare.",
+                      f"Ambito {reading['scope']}; copertura {reading['coverage']}",
+                      "Lettura: " + reading["text"],
+                      f"Receipt {reading['receipt']['path']}; SHA-256 {reading['receipt']['sha256']}",
+                      "La trascrizione non costituisce una fonte indipendente."]
         if peer["claim_id"] == item["claim_id"]:
             continue
         lines += [f"Altro claim {peer['claim_id']} con valore {peer['candidate']['value']}",
