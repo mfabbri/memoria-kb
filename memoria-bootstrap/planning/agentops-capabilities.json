@@ -1,0 +1,24 @@
+{
+  "version": "2.7",
+  "operational_baseline": "2.7.1",
+  "source": "Agent Operations V2.7 §§2, 3.3, 3.4, 6, 8",
+  "historical_reference": "d59641208512d4e068c5e216a269a68ec68451cf",
+  "roles": {
+    "mmr_scanner": {"file": "mmr-scanner.toml", "model": "gpt-6-luna", "effort": "low", "scope": "inventory read-only"},
+    "mmr_docs_reviewer": {"file": "mmr-docs-reviewer.toml", "model": "gpt-6-luna", "effort": "low", "scope": "document review read-only"},
+    "mmr_docs_editor": {"file": "mmr-docs-editor.toml", "model": "gpt-6-luna", "effort": "low", "scope": "bounded documentation edits"},
+    "mmr_implementer": {"file": "mmr-implementer.toml", "model": "gpt-6.2-sol", "effort": "medium", "scope": "bounded implementation"},
+    "mmr_test_reviewer": {"file": "mmr-test-reviewer.toml", "model": "gpt-6.2-sol", "effort": "medium", "scope": "independent test review"},
+    "mmr_architect": {"file": "mmr-architect.toml", "model": "gpt-6.2-astra", "effort": "medium", "scope": "architecture analysis read-only"}
+  },
+  "capabilities": [
+    {"id": "native-roles", "verification": "test_agentops_routing", "status": "configured", "risk": "Host discovery and model availability require separate verification"},
+    {"id": "runtime-receipts", "verification": "test_agentops_ops; host evidence required", "status": "partial", "risk": "Configuration cannot prove invocation"},
+    {"id": "protected-close", "verification": "test_agentops_session", "status": "implemented_local", "risk": "Preserve dirty tree and protected policy"},
+    {"id": "product-cli-independence", "verification": "existing product tests; WP27-05", "status": "preserved", "risk": "No mandatory AI dependency"},
+    {"id": "capability-governance", "verification": "test_agentops_integrity", "status": "implemented_local", "risk": "External enforcement remains unverified"},
+    {"id": "deterministic-operations", "verification": "test_agentops_ops; CLI smoke", "status": "implemented_local", "risk": "No model, network or corpus access for status"},
+    {"id": "budget-telemetry", "verification": "existing budget.py and observed.py; WP27-03", "status": "preserved", "risk": "Observed usage is not billing or a hard limit"},
+    {"id": "archival-review-gates", "verification": "existing product tests", "status": "preserved", "risk": "No implicit identity resolution or promotion"}
+  ]
+}

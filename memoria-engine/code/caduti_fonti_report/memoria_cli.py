@@ -4069,6 +4069,8 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="memoria", description="Me.Mo.Ri.A diagnostic CLI.")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    from caduti_fonti_report.memoria_cli_ops_group import register_ops_group
+    register_ops_group(subparsers)
 
     bibliography = subparsers.add_parser("bibliography", help="Preview bibliografica da metadati offline.")
     bibliography_subparsers = bibliography.add_subparsers(dest="bibliography_command", required=True)

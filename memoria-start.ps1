@@ -1,15 +1,36 @@
-# Development only. Research uses .\memoria.ps1, independently of Codex.
+# Local operations use the existing product CLI. No implicit Codex launch.
+param(
+    [ValidateSet('status','start','resume','check')]
+    [string] $Mode = 'status',
+    [ValidateSet('economy','standard','expert')]
+    [string] $Tier = 'economy',
+    [string] $Task,
+    [string] $Reason,
+    [string] $SessionId,
+    [switch] $Check,
+    [string[]] $RequireFile = @()
+)
 $ErrorActionPreference = 'Stop'
-if ($args.Count -ne 0) { throw 'Development launcher: no custom routing options. Use Codex native controls explicitly if needed.' }
-$oldPath = $env:Path
-Push-Location $PSScriptRoot
-try {
-    $portable = Join-Path $PSScriptRoot 'memoria-engine\tools\pwsh'
-    if (Test-Path (Join-Path $portable 'pwsh.exe')) { $env:Path = "$portable;$oldPath" }
-    & codex 'Leggi AGENTS.md e memoria-bootstrap/docs/current-next-increment.md. Esegui solo il lavoro autorizzato; non aprire un nuovo sviluppo se il prossimo obiettivo e di ricerca. Fermati a risultato verificabile o gate umano.'
-    $code = $LASTEXITCODE
-} finally {
-    $env:Path = $oldPath
-    Pop-Location
+foreach ($file in $RequireFile) {
+    $resolved = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $file))
+    $root = [System.IO.Path]::GetFullPath($PSScriptRoot) + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $resolved.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) -or
+        -not (Test-Path -LiteralPath $resolved -PathType Leaf)) {
+        throw "Required repository file unavailable: $file"
+    }
 }
-exit $code
+$cliArgs = @('ops', '--root', $PSScriptRoot)
+if ($Check -or $Mode -eq 'check') {
+    $cliArgs += 'doctor'
+} elseif ($Mode -eq 'start') {
+    $cliArgs += @('session', 'start', '--tier', $Tier)
+    if ($Task) { $cliArgs += @('--task', $Task) }
+    if ($Reason) { $cliArgs += @('--reason', $Reason) }
+} elseif ($Mode -eq 'resume') {
+    if (-not $SessionId) { throw 'SessionId is required for resume.' }
+    $cliArgs += @('session', 'resume', $SessionId)
+} else {
+    $cliArgs += 'status'
+}
+& (Join-Path $PSScriptRoot 'memoria.ps1') @cliArgs
+exit $LASTEXITCODE

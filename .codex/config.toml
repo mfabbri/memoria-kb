@@ -9,4 +9,29 @@ approval_policy = "on-request"
 max_context_tokens = 2000
 
 [agents]
-enabled = false
+enabled = true
+max_concurrent_threads_per_session = 2
+
+[agents.mmr_architect]
+description = 'Trade-off complessi fra repository e contratti storici.'
+config_file = 'agents/mmr-architect.toml'
+
+[agents.mmr_scanner]
+description = 'Discovery read-only mirata.'
+config_file = 'agents/mmr-scanner.toml'
+
+[agents.mmr_docs_reviewer]
+description = 'Review documentale read-only.'
+config_file = 'agents/mmr-docs-reviewer.toml'
+
+[agents.mmr_docs_editor]
+description = 'Editing documentale circoscritto.'
+config_file = 'agents/mmr-docs-editor.toml'
+
+[agents.mmr_implementer]
+description = 'Implementazione di una slice delimitata.'
+config_file = 'agents/mmr-implementer.toml'
+
+[agents.mmr_test_reviewer]
+description = 'Review indipendente dei test.'
+config_file = 'agents/mmr-test-reviewer.toml'

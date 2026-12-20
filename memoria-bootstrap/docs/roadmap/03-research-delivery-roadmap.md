@@ -1,5 +1,43 @@
 # Research delivery roadmap — consolidamento 2026-12-13
 
+<!-- memoria-ops:status:start -->
+<!-- memoria-ops:status:end -->
+
+## Stato operativo e attività
+
+Agent Operations V2.7.1 è la baseline operativa locale consolidata.
+Restano verifiche di selezione di attività alternative, runtime degli altri
+profili nativi, concorrenza effettiva, governance e CI remota, e overhead
+in condizioni operative reali. Queste verifiche non selezionano attività
+automaticamente e non cambiano la priorità di ricerca R2/R3.
+
+Il registro seguente ordina le attività per priorità. Solo uno stato
+`executable` con autorizzazione esplicita, gate aperto e dipendenze completate
+è selezionabile. Il mandato della conversazione resta necessario.
+
+<!-- memoria-ops:work:start -->
+```json
+{
+  "project_status": "R1 review conclusa con feedback residuo; R2/R3 aperti, R4–R6 successivi. MVP T29–T33 chiuso.",
+  "current_focus": "R2/R3 Purocielo",
+  "tasks": [
+    {"id":"AO-270","state":"completed","gate":"closed","action":"V2.7 WP27-00–05 implementati localmente; UAT iniziale eseguito"},
+    {"id":"AO-271","state":"completed","gate":"closed","authorization":"Mandato utente V2.7.1","action":"Continuità, selezione e contratti corretti; 33 test AgentOps, uno saltato per symlink Windows. Consulto architect 3a6680df49be44b9957c6f50a7b18d53"},
+    {"id":"R1-feedback","state":"external","gate":"human","action":"Feedback o rinvio motivato dopo review Istoreco"},
+    {"id":"R2-R3-review","state":"external","gate":"human","action":"Review storica delle divergenze Andreoli e Balboni e della provenienza"},
+    {"id":"R2-R3-volumi","state":"external","gate":"access","action":"Consultazione delle pagine originali Galassi e Montevecchi"},
+    {"id":"T41","state":"suspended","gate":"consent","action":"OCR"},
+    {"id":"T27-T28","state":"suspended","gate":"consent","action":"pCloud"},
+    {"id":"AO-runtime","state":"verification","gate":"host","action":"Verificare gli altri profili nativi su task autorizzati"},
+    {"id":"AO-governance","state":"verification","gate":"maintainer","action":"Verificare protezioni remote e CI dalla base protetta"},
+    {"id":"AO-selection","state":"verification","gate":"authorized_task","action":"Verificare selezione di attività alternative dalla roadmap"},
+    {"id":"AO-concurrency","state":"verification","gate":"host","action":"Misurare la concorrenza effettiva su lavoro autorizzato"},
+    {"id":"AO-overhead","state":"verification","gate":"operational_evidence","action":"Misurare overhead in condizioni operative reali"}
+  ]
+}
+```
+<!-- memoria-ops:work:end -->
+
 Priorità: documenti reali, claim con provenance, riconciliazione, review umana
 e feedback. MVP T29-T33 chiuso; T41 OCR e T27/T28 pCloud sospesi.
 Il solo obiettivo corrente è `../current-next-increment.md`. Nessun task è

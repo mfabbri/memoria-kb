@@ -26,7 +26,23 @@ corrente; per task puntuali leggere i soli target e contratti necessari.
 attiva di prodotto. Il planner JSON precedente è storico, non un dispatcher.
 Un obiettivo concreto per sessione; autonomia nei passaggi tecnici interni,
 non micro-approvazioni. Riutilizzare CLI e componenti esistenti, test offline
-positivi e negativi, diff minimo; non aprire altri obiettivi o AgentOps.
+positivi e negativi, diff minimo. Per il recupero AgentOps V2.7 autorizzato
+consultare `memoria-bootstrap/planning/agentops-wp27-recovery.md`.
+La guida CLI corrente è `memoria-bootstrap/docs/agentops-quickstart.md`.
+Per stato e ripresa usare `./memoria.ps1 ops status` e
+`./memoria.ps1 ops session resume ID`. Per richieste di architect usare
+`ops agents plan/invoke` con envelope delimitato e il tool nativo dell'host
+se disponibile. Per la chiusura usare `ops session checkpoint/close` con
+summary strutturata fornita dall'host. La chiusura non autorizza modifiche
+di policy, codice o configurazione.
+Per «Riprendiamo» consulta status e usa `ops session resume` senza ID.
+La CLI riusa la sessione pertinente o ne crea una collegata all'ultimo
+checkpoint chiuso. Senza checkpoint usa la roadmap corrente.
+Per «A che punto siamo?» usa status. Per «Chiudi la sessione» prepara una
+summary con evidenze e limiti, poi checkpoint/close per l'ID corrente.
+Per «Chiedi all'architetto» delimita il task, usa invoke e passa il handoff
+al tool nativo se disponibile. Registra solo evidenza effettivamente osservata.
+Non aprire altri obiettivi senza mandato esplicito.
 Luna/low è il default nativo, nessuna delega o cambio modello automatici.
 Non aprire Codex per parsing, test, hash, inventory o altre operazioni deterministiche.
 Fermarsi a risultato verificabile, decisione umana, blocker reale o esaurimento
