@@ -1,5 +1,25 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+## Aggiornamento documentale — 2026-12-20
+
+Le [tre verifiche successive](reports/r2-r3-purocielo-tre-verifiche-2026-12-20.md) aggiungono il calendario ANPI, la trascrizione del monumento e una ricerca testuale nel volume IV di *La Resistenza a Bologna*. L’attribuzione resta controversa e le pagine di Cenni e Galassi restano da consultare.
+
+I [due incrementi su date e fondi](reports/r2-r3-purocielo-date-fondi-2026-12-20.md) rilevano una discordanza 18/28 ottobre nell’indice di Ci portano via e identificano il fondo Galassi presso CIDRA. Restano da consultare le pagine originali di Cenni e Galassi.
+
+Il [riscontro pubblico di Montevecchi](reports/r2-r3-purocielo-montevecchi-fonte-pubblica-2026-12-20.md) riproduce il passo del DOCX sui soli nomi Dino e Gianni, sulla cattura da parte di militi fascisti e sul campo a sud di Imola. Restano da verificare identità, data e responsabilità della fucilazione. La ricerca catalografica German Docs sul gruppo d’armate C non ha trovato un inventario corrispondente alla query. Nessuna promozione canonica.
+
+**Verifica successiva** — I [tre incrementi German Docs](reports/r2-r3-german-docs-verifica-2026-12-20.md) hanno aggiunto ricerca solo catalografica e selezione delle pagine. La lettura del fascicolo 191 conferma la carta Bologna–Imola e rileva una discordanza fra l’intestazione della copia e la 14ª armata indicata dal catalogo. Il fascicolo 30 riguarda agosto. Nessun riscontro diretto su via Lasie.
+
+**Esito successivo** — I [due incrementi German Docs](reports/r2-r3-german-docs-increments-2026-12-20.md) hanno aggiunto ricerca gerarchica e acquisizione circoscritta dalla CLI. La prova live ha acquisito una pagina del Delo 191, descritto come carta dell’area di Imola del 16 dicembre 1944. Hash verificato, lettura e pertinenza storica ancora da verificare. Nessuna attribuzione su via Lasie. La prova iniziale riportata sotto documenta il limite precedente.
+
+La [prova live German Docs](reports/r2-r3-german-docs-qualification-2026-12-20.md) ha acquisito 25 descrizioni gerarchiche e zero immagini. Non ha identificato un fascicolo pertinente a Purocielo. Il connettore richiede un incremento per selezionare e acquisire autonomamente documenti pertinenti dalla CLI. Il relativo intervento tecnico resta da autorizzare.
+
+La [ricerca live sulle testimonianze](reports/r2-r3-purocielo-testimonianze-2026-12-20.md) ha raggiunto il volume V di *La Resistenza a Bologna*, le schede museali originali di Bassi e Boschi e la trascrizione del monumento di Ca’ di Malanca. Il racconto di Ghioiev associa Andreoli e Torreggiani a Ca’ di Gostino senza precisare la data individuale. Le fonti divergono su data e luogo. Per Balboni è emerso un candidato William, ancora da identificare. Restano aperte la responsabilità per via Lasie e la verifica delle pagine di Cenni e Galassi. Nessuna evidenza è stata promossa a dato canonico.
+
+Il [confronto delle attribuzioni](reports/r2-r3-purocielo-confronto-attribuzioni-2026-12-20.md) e la [verifica delle schede acquisite](reports/r2-r3-purocielo-schede-2026-12-20.md) distinguono i dati di Storia e Memoria dalla rielaborazione locale. Il [tentativo autorizzato sull’Atlante](reports/r2-r3-purocielo-atlante-via-lasie-2026-12-20.md) ha consentito la lettura del PDF Via Lasie, con bibliografia e divergenza sulle responsabilità. La scheda non risolve Andreoli e Balboni e non costituisce un verbale coevo.
+
+Restano aperte la verifica delle pagine originali, la provenienza del DOCX e la review storica. La CLI non seleziona un incremento eseguibile; le bozze restano non inviate. Nessun claim è stato promosso.
+
 <!-- memoria-ops:status:start -->
 <!-- memoria-ops:status:end -->
 
