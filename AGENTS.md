@@ -10,7 +10,9 @@ segreti, corpus e run fuori Git; Obsidian non è database canonico.
 Registry `memoria-sources/registry/camalanca_fonti.yaml` e quattro livelli
 (source_profiles, source_strategies, source_result_logic, source_detail_logic).
 Operazioni archivistiche solo tramite CLI `memoria` / `./memoria.ps1`, senza
-SQL, moduli Python o accesso raw sostitutivo. Wizard umani fuori Codex.
+SQL, moduli Python o accesso raw sostitutivo. La consultazione pubblica autorizzata
+segue piano e ledger del playbook online. Consultare non autorizza acquisizione,
+registrazione o promozione. Wizard umani fuori Codex.
 Per rete/dati reali leggere soltanto il contratto pertinente in
 `memoria-bootstrap/docs/playbooks/online-source-research-review.md`:
 consenso specifico fonte/query/attempt/operazioni/limiti/stop; rispettare diritti,
