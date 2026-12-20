@@ -38,6 +38,20 @@ def register_sources_group(
     add_profiles_report_arguments(online_run)
     online_run.set_defaults(handler=run_profiles_report_from_args)
 
+    from .german_docs_research import run_cli as german_docs_run
+
+    german_docs = sources_subparsers.add_parser("german-docs-research", help="Ricerca gerarchica pubblica circoscritta.")
+    scope = german_docs.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--inventory", default="", help="Numero dell'inventario nel fondo 500.")
+    scope.add_argument("--collection-term", default="", help="Termine nel titolo degli inventari, massimo tre candidati.")
+    german_docs.add_argument("--term", action="append", required=True, help="Termine nel titolo del fascicolo, ripetibile.")
+    german_docs.add_argument("--max-pages", type=int, default=1)
+    german_docs.add_argument("--start-page", type=int, default=1, help="Prima pagina digitale del fascicolo.")
+    german_docs.add_argument("--catalog-only", action="store_true", help="Restituisce i titoli corrispondenti senza scaricare pagine.")
+    german_docs.add_argument("--output", required=True, help="Nuova directory esterna al repository per il run.")
+    german_docs.add_argument("--execute", action="store_true", help="Autorizza le richieste pubbliche circoscritte.")
+    german_docs.set_defaults(handler=german_docs_run)
+
     sources_offline = sources_subparsers.add_parser("offline", help="Orientamento read-only sulle fonti offline.")
     sources_offline_subparsers = sources_offline.add_subparsers(dest="sources_offline_command", required=True)
     for command_name, command_help, handler in (
