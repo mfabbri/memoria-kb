@@ -19,3 +19,6 @@ La lista risultati può produrre soltanto stati/candidati. `SourceDocument` ed
 identificabile. Aggiungi fixture offline e test deterministici; i test live sono
 opzionali. Fonti autenticate o dinamiche restano `manual_review` o sessioni
 assistite, senza automazione incontrollata.
+
+Per URL pubblici espliciti usare il contratto `sources online consult` nel
+playbook online. Il ledger di consultazione non registra documenti o claim.
