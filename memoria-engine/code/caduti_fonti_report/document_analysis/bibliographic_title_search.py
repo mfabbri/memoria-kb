@@ -73,22 +73,25 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
     """Reserve each dispatch durably. Pending and failed attempts are never retried."""
     _validate(config)
     source = config["source_id"]
+    injected_fetch = fetch is not None
     if fetch is None:
         if source == "google_books":
-            def fetch(url):
+            def fetch(url, reserve_attempt):
                 return google_books_json(
                     url,
                     max_429_retries=config.get("max_429_retries", 0),
                     max_retry_after_seconds=config.get("max_retry_after_seconds", 300),
                     sleep=pause,
+                    reserve_attempt=reserve_attempt,
                 )
         else:
-            def fetch(url):
+            def fetch(url, reserve_attempt):
                 return archive_json(
                     url,
                     max_429_retries=config.get("max_429_retries", 0),
                     max_retry_after_seconds=config.get("max_retry_after_seconds", 300),
                     sleep=pause,
+                    reserve_attempt=reserve_attempt,
                 )
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -104,7 +107,21 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
                 "CREATE TABLE IF NOT EXISTS config (body TEXT NOT NULL);"
                 "CREATE TABLE IF NOT EXISTS calls (key TEXT PRIMARY KEY, url TEXT, at REAL, outcome TEXT);"
                 "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT, sha256 TEXT);"
+                "CREATE TABLE IF NOT EXISTS attempts (id INTEGER PRIMARY KEY, key TEXT NOT NULL, at REAL NOT NULL);"
             )
+            # Migrate legacy calls without losing recorded retries. An interrupted
+            # call with unknown outcome consumes at least the maximum old retry count.
+            for key, at, raw in db.execute("SELECT key,at,outcome FROM calls").fetchall():
+                try:
+                    old = json.loads(raw) if raw else {}
+                    recorded = old.get("transport_attempts")
+                except (ValueError, AttributeError, TypeError):
+                    recorded = None
+                needed = recorded if type(recorded) is int and recorded > 0 else (
+                    1 + config.get("max_429_retries", 0))
+                existing = db.execute("SELECT COUNT(*) FROM attempts WHERE key=?", (key,)).fetchone()[0]
+                for _ in range(max(0, needed - existing)):
+                    db.execute("INSERT INTO attempts(key,at) VALUES (?,?)", (key, at))
             saved = db.execute("SELECT body FROM config").fetchone()
             if saved and json.loads(saved[0]) != config:
                 raise ValueError("Immutable title search configuration changed")
@@ -121,15 +138,25 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
                                 or cached[1] != cached_outcome["response_sha256"]):
                             raise ValueError("Cached response differs from the recorded digest")
                     return cached_outcome
-                count, last = db.execute("SELECT COUNT(*), MAX(at) FROM calls").fetchone()
+                count, last = db.execute("SELECT COUNT(*), MAX(at) FROM attempts").fetchone()
                 if count >= config["max_requests"]:
                     return {"status": "budget_exhausted", "request_key": key}
-                pause(max(0, 1 - (time.time() - last)) if last else 0)
                 at = datetime.now(UTC).isoformat()
                 db.execute("INSERT INTO calls VALUES (?,?,?,NULL)", (key, url, time.time()))
+                def reserve():
+                    count, last = db.execute("SELECT COUNT(*), MAX(at) FROM attempts").fetchone()
+                    if count >= config["max_requests"]:
+                        raise ValueError("Transport attempt budget exhausted")
+                    if last is not None:
+                        pause(max(0, 1 - (time.time() - last)))
+                    db.execute("INSERT INTO attempts(key,at) VALUES (?,?)", (key, time.time()))
                 outcome = {"request_key": key, "request_url": url, "observed_at": at}
                 try:
-                    body = fetch(url)
+                    if injected_fetch:
+                        reserve()
+                        body = fetch(url)
+                    else:
+                        body = fetch(url, reserve)
                     if not isinstance(body, dict):
                         raise ValueError("Expected JSON metadata object")
                     digest = _digest(body)
@@ -151,6 +178,8 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
                     outcome.update(status="failed", **transport_diagnostic(exc, phase="http_response"))
                 except (OSError, ValueError, KeyError, TypeError) as exc:
                     outcome.update(status="failed", **transport_diagnostic(exc, phase="request"))
+                outcome["transport_attempts"] = db.execute(
+                    "SELECT COUNT(*) FROM attempts WHERE key=?", (key,)).fetchone()[0]
                 db.execute("UPDATE calls SET outcome=? WHERE key=?", (json.dumps(outcome), key))
                 return outcome
 
@@ -185,10 +214,7 @@ def run_title_search(config: dict, root: Path, *, fetch=None, pause=time.sleep) 
                     if result.get("http_status") == 429:
                         break
             requests = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
-            completed_outcomes = db.execute("SELECT outcome FROM calls WHERE outcome IS NOT NULL").fetchall()
-            transport_attempts = sum(
-                json.loads(row[0]).get("transport_attempts", 1) for row in completed_outcomes
-            )
+            transport_attempts = db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
             report = {
                 "type": "BibliographicTitleSearchReport", "schema_version": "1.0", "source_id": source,
                 "config": config, "config_sha256": _digest(config),

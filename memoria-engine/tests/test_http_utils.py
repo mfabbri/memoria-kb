@@ -29,6 +29,30 @@ class _Response:
 
 
 class HttpUtilsTests(unittest.TestCase):
+    def test_retry_reserves_before_dispatch_and_counts_network_error(self):
+        limited = HTTPError("https://example.test", 429, "limited", {"Retry-After": "0"}, io.BytesIO())
+        opener = Mock()
+        opener.open.side_effect = [limited, OSError(r"C:\\private\\secret token=abc")]
+        reservations = []
+        with self.assertRaises(OSError) as raised:
+            secure_urlopen(Request("https://example.test"), opener=opener, max_429_retries=1,
+                           sleep=lambda _: None, reserve_attempt=lambda: reservations.append(True))
+        diagnostic = transport_diagnostic(raised.exception)
+        self.assertEqual(len(reservations), 2)
+        self.assertEqual(diagnostic["transport_attempts"], 2)
+        self.assertNotIn("secret", str(diagnostic))
+        self.assertNotIn("private", str(diagnostic))
+
+    def test_reservation_blocks_retry_before_open(self):
+        limited = HTTPError("https://example.test", 429, "limited", {"Retry-After": "0"}, io.BytesIO())
+        opener = Mock()
+        opener.open.side_effect = limited
+        reserve = Mock(side_effect=[None, ValueError("budget")])
+        with self.assertRaisesRegex(ValueError, "budget"):
+            secure_urlopen(Request("https://example.test"), opener=opener, max_429_retries=1,
+                           sleep=lambda _: None, reserve_attempt=reserve)
+        self.assertEqual(opener.open.call_count, 1)
+
     def test_explicit_client_context_loads_system_roots_and_keeps_verification(self):
         context = create_client_ssl_context()
         self.assertEqual(context.protocol, ssl.PROTOCOL_TLS_CLIENT)

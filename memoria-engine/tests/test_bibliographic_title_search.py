@@ -16,6 +16,32 @@ LAUNCHER = ROOT / ".venv/Scripts/memoria.exe"
 
 
 class TitleSearchTests(unittest.TestCase):
+    def test_legacy_interrupted_retry_consumes_budget(self):
+        config = {**self.config, "titles": ["Libro", "Altro"], "max_requests": 2, "max_429_retries": 1}
+        run_title_search(config, self.root, fetch=lambda _: {"totalItems": 0}, pause=lambda _: None)
+        with closing(sqlite3.connect(self.root / "title-search.sqlite")) as db:
+            db.execute("DROP TABLE attempts")
+            db.execute("DELETE FROM calls WHERE key=?", ("search:Altro",))
+            db.execute("UPDATE calls SET outcome=NULL WHERE key=?", ("search:Libro",))
+            db.commit()
+        calls = []
+        report = run_title_search(config, self.root, fetch=lambda url: calls.append(url), pause=lambda _: None)
+        self.assertEqual(calls, [])
+        self.assertEqual(report["metrics"]["transport_attempts"], 2)
+        self.assertEqual(report["search_outcomes"][1]["status"], "budget_exhausted")
+
+    def test_retry_cannot_exceed_persisted_budget(self):
+        def fake_google(url, *, reserve_attempt, **kwargs):
+            reserve_attempt()
+            reserve_attempt()
+            self.fail("Retry should be blocked before dispatch")
+
+        with patch("caduti_fonti_report.document_analysis.bibliographic_title_search.google_books_json",
+                   side_effect=fake_google):
+            report = run_title_search({**self.config, "max_429_retries": 1}, self.root, pause=lambda _: None)
+        self.assertEqual(report["metrics"]["transport_attempts"], 1)
+        self.assertEqual(report["search_outcomes"][0]["status"], "failed")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT / ".tmp-tests")
         self.addCleanup(self.temp.cleanup)
