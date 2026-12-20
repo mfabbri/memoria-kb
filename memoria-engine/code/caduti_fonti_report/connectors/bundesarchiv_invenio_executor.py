@@ -1,29 +1,38 @@
 ﻿from __future__ import annotations
 
-from datetime import datetime
-from pathlib import Path
 import html
 import json
 import os
 import re
 import time
 import urllib.parse
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from ..authenticated_session import ManualAuthenticatedPlaywrightSession, AuthenticatedSessionState
-from ..http_utils import strip_tags
+from ..authenticated_session import AuthenticatedSessionState, ManualAuthenticatedPlaywrightSession
+from ..http_utils import strip_tags, transport_diagnostic
 from ..models import Source
 from .bundesarchiv_invenio_parsing import (
     InvenioCandidate,
+)
+from .bundesarchiv_invenio_parsing import (
     candidate_stabilization_key as _candidate_stabilization_key,
+)
+from .bundesarchiv_invenio_parsing import (
     deduplicate_invenio_candidates as _deduplicate_invenio_candidates,
+)
+from .bundesarchiv_invenio_parsing import (
     extract_panel_hit_candidates as _parse_panel_hit_candidates,
+)
+from .bundesarchiv_invenio_parsing import (
     extract_tree_node_candidates as _parse_tree_node_candidates,
+)
+from .bundesarchiv_invenio_parsing import (
     parse_attrs as _parse_attrs,
 )
 from .search_executor import SearchExecutionResult
 from .search_strategy import SearchAttempt
-
 
 # Field ids used by memoria-sources/source_strategies/bundesarchiv_invenio.yaml.
 # The html_name values come from memoria-sources/source_profiles/bundesarchiv_invenio.yaml.
@@ -217,7 +226,8 @@ class BundesarchivInvenioPlaywrightExecutor:
                     status="error",
                     payload={
                         "html": error_html,
-                        "error": f"{type(exc).__name__}: {exc}",
+                        "error": type(exc).__name__,
+                        "diagnostic": transport_diagnostic(exc, phase="browser"),
                         "debug_dir": str(debug_dir or ""),
                     },
                 )

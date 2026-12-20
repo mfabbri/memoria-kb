@@ -1,0 +1,6 @@
+search_strategy:
+  source_id: ci_portano_via
+  engine: public_direct_url
+  profile_path: source_profiles/ci_portano_via.yaml
+  max_attempts: 0
+  attempts: []

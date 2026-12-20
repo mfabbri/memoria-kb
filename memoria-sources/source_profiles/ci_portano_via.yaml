@@ -1,0 +1,7 @@
+search_profile:
+  source_id: ci_portano_via
+  engine: public_direct_url
+  discovery:
+    method: manual_only
+    url: https://www.ciportanovia.it/
+  fields: []

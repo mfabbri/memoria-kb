@@ -77,3 +77,9 @@ esatta verificata. Percorsi e catalogo devono essere già autorizzati.
 
 Il wizard richiede un revisore umano fuori da Codex. Il confronto non
 stabilisce identità o indipendenza delle fonti e non promuove claim.
+## Consultazione pubblica
+
+`./memoria.ps1 sources online consult` valida un piano con `--plan` e
+`--ledger`. Aggiungere `--execute` per la consultazione autorizzata. Il contratto
+e gli arresti sono descritti nel playbook online. L’host comunica l’esito reale
+dello strumento e conserva il perimetro del consenso.

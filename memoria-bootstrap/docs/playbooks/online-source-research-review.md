@@ -1,5 +1,53 @@
 # Ricerca online e review candidate da CLI
 
+## Consultazione pubblica circoscritta
+
+La consultazione di URL pubblici esplicitamente autorizzati restituisce testo
+e diagnostica. Acquisizione, registrazione di SourceDocument e promozione di
+claim restano operazioni distinte con i propri gate. Una pagina consultata
+rimane da revisionare. Non avviare ricerche automatiche tramite fonti
+`manual_only`.
+
+Preparare un piano JSON esterno al repository con riferimento al consenso
+effettivo, URL esatti, fonti e budget. Per esempio, con valori da sostituire
+con quelli autorizzati
+
+```json
+{
+  "authorization": "riferimento-al-consenso",
+  "max_requests": 2,
+  "allow_browser": false,
+  "items": [
+    {"source_id": "ci_portano_via", "url": "<URL HTTPS autorizzato>"}
+  ]
+}
+```
+
+```powershell
+./memoria.ps1 sources online consult --plan $plan --ledger $ledger
+./memoria.ps1 sources online consult --plan $plan --ledger $ledger --execute
+```
+
+Il primo comando valida senza rete. Il ledger deve essere esterno al repository
+e condiviso per tutta la campagna. Ogni richiesta viene riservata prima del
+dispatch. Un piano modificato non può riusare il ledger. Un tentativo
+interrotto resta consumato. Un lock residuo richiede verifica manuale.
+Il risultato JSON contiene il testo consultato e il suo hash, mentre il ledger
+conserva esiti e hash senza il testo. Gestire l'output fuori da Git.
+
+Il trasporto HTTPS verifica TLS e non segue redirect. Il browser Playwright
+esistente può essere usato soltanto quando il piano e la fonte lo consentono,
+dopo un errore di rete o TLS e con budget residuo. Non sono ammessi login,
+risorse secondarie o aggiramenti. HTTP 401, 403 e 429 interrompono la fonte.
+Un esito host `tool_error` indica un errore dello strumento senza risposta HTTP
+e consente il passaggio a HTTP sul medesimo URL. Diniego, autenticazione,
+rate limit e arresto esplicito impediscono il passaggio. Il chiamante deve
+riportare l'esito reale e il consenso applicabile.
+
+La roadmap ordina attività tecniche e gate. L'assenza di un candidato tecnico
+non dimostra l'esaurimento delle piste storiche. Verificare separatamente il
+mandato e il budget di ricerca.
+
 ## Confronto di trascrizioni con richiesta esplicita
 
 Usare `memoria review claims-reconcile --input <request.json> --source-documents-db <catalog> --output-dir <dir>`.

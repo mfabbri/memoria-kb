@@ -20,6 +20,41 @@
 - noi_partigiani
 - local_docx
 sources:
+- id: ci_portano_via
+  name: Ci portano via
+  kind: public_reference
+  query_mode: manual_only
+  search_profile_path: source_profiles/ci_portano_via.yaml
+  url_template: https://www.ciportanovia.it/
+  access_type: public_web
+  timeout: 20
+  legal_policy:
+    allow_automated_search: false
+    allow_mass_extraction: false
+    attribution_required: true
+  public_consultation:
+    url_prefixes:
+      - https://www.ciportanovia.it/le-fucilazioni/
+      - https://www.ciportanovia.it/index.php?path=103_108&route=product%2Fcategory
+    browser_fallback: true
+    min_interval_seconds: 1
+- id: wikisource_it
+  name: Wikisource italiano
+  kind: public_reference
+  query_mode: manual_only
+  search_profile_path: source_profiles/wikisource_it.yaml
+  url_template: https://it.wikisource.org/
+  access_type: public_web
+  timeout: 20
+  legal_policy:
+    allow_automated_search: false
+    allow_mass_extraction: false
+    attribution_required: true
+  public_consultation:
+    url_prefixes:
+      - https://it.wikisource.org/wiki/Donne_e_Uomini_della_Resistenza/
+    browser_fallback: true
+    min_interval_seconds: 1
 - id: bnf_catalogue
   name: Bibliotheque nationale de France Catalogue general SRU
   kind: bibliographic_api

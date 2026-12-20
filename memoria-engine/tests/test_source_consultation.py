@@ -1,0 +1,100 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
+
+from caduti_fonti_report.connectors.storia_memoria_bo_executor import fetch_storia_memoria_bo_detail_html
+from caduti_fonti_report.source_consultation import _policies, run_consultation, validate_plan
+
+POLICIES = {"fixture": {"url_prefixes": ["https://example.test/"], "browser_fallback": True,
+                        "min_interval_seconds": 1}}
+
+
+def plan(*paths, budget=4, browser=True):
+    return {"authorization": "offline-fixture", "max_requests": budget, "allow_browser": browser,
+            "items": [{"source_id": "fixture", "url": "https://example.test/" + p} for p in paths]}
+
+
+class ConsultationTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.ledger = Path(self.directory.name) / "ledger.json"
+
+    def run_plan(self, value, **kwargs):
+        return run_consultation(value, self.ledger, policies=POLICIES, sleep=lambda _: None, **kwargs)
+
+    def test_primary_failure_fallback_success_and_shared_ledger(self):
+        http = Mock(side_effect=URLError("offline"))
+        browser = Mock(return_value="document")
+        value = plan("a", budget=2)
+        value["items"][0]["primary"] = "tool_error"
+        result = self.run_plan(value, http=http, browser=browser)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["results"][0]["channel"], "browser")
+        http.assert_called_once_with("https://example.test/a")
+        browser.assert_called_once_with("https://example.test/a")
+        ledger = json.loads(self.ledger.read_text())
+        self.assertEqual([a["channel"] for a in ledger["attempts"]], ["http", "browser"])
+        self.assertEqual(ledger["attempts"][0]["failure_class"], "network_error")
+        self.assertNotIn("content", ledger["attempts"][1])
+        self.assertEqual(self.run_plan(value, http=http, browser=browser)["results"][0]["status"], "already_attempted")
+        self.assertEqual(http.call_count, 1)
+
+    def test_http_denials_and_rate_limit_stop_source(self):
+        for status in (401, 403, 429):
+            with self.subTest(status=status):
+                ledger = self.ledger.with_name(str(status) + ".json")
+                http = Mock(side_effect=HTTPError("https://example.test/a", status, "stop", {}, io.BytesIO()))
+                browser = Mock()
+                result = run_consultation(plan("a", "b"), ledger, policies=POLICIES, http=http, browser=browser)
+                self.assertEqual(result["results"][0]["diagnostic"]["http_status"], status)
+                self.assertEqual(result["results"][1]["status"], "stopped")
+                http.assert_called_once()
+                browser.assert_not_called()
+
+    def test_budget_and_partial_success(self):
+        http = Mock(side_effect=["first", URLError("offline")])
+        browser = Mock()
+        result = self.run_plan(plan("a", "b", "c", budget=2), http=http, browser=browser)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual([r["status"] for r in result["results"]], ["success", "budget_exhausted", "budget_exhausted"])
+        self.assertEqual(result["requests_used"], 2)
+        browser.assert_not_called()
+
+    def test_host_stop_and_browser_permission(self):
+        value = plan("a", browser=False)
+        value["items"][0]["primary"] = "denied"
+        http, browser = Mock(), Mock()
+        self.assertEqual(self.run_plan(value, http=http, browser=browser)["status"], "no_success")
+        http.assert_not_called()
+        value = plan("a", browser=False)
+        result = self.run_plan(value, http=Mock(side_effect=URLError("offline")), browser=browser)
+        self.assertEqual(result["status"], "no_success")
+        browser.assert_not_called()
+
+    def test_scope_and_immutable_plan(self):
+        value = plan("a")
+        self.run_plan(value, http=Mock(return_value="ok"))
+        with self.assertRaises(ValueError):
+            self.run_plan(plan("b"), http=Mock())
+        value["items"][0]["url"] = "https://other.test/a"
+        with self.assertRaises(ValueError):
+            validate_plan(value, POLICIES)
+        self.assertEqual(set(_policies()), {"ci_portano_via", "wikisource_it"})
+
+    def test_success_never_uses_browser(self):
+        browser = Mock()
+        self.run_plan(plan("a"), http=Mock(return_value="ok"), browser=browser)
+        browser.assert_not_called()
+
+    def test_existing_detail_helper_does_not_bypass_http_denial(self):
+        error = HTTPError("https://example.test/a", 403, "denied", {}, io.BytesIO())
+        with patch("caduti_fonti_report.connectors.storia_memoria_bo_executor.secure_urlopen", side_effect=error):
+            with patch("caduti_fonti_report.connectors.storia_memoria_bo_executor._get_playwright_factory") as browser:
+                with self.assertRaises(HTTPError):
+                    fetch_storia_memoria_bo_detail_html("https://example.test/a", timeout=1)
+                browser.assert_not_called()

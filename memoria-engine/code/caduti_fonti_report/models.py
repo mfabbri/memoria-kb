@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime
-from typing import Any, Callable
+from typing import Any
 
 
 @dataclass
@@ -35,6 +36,7 @@ class SourceResult:
     query: str
     search_url: str
     hits: list[SearchHit] = field(default_factory=list)
+    transport_diagnostic: dict = field(default_factory=dict)
 
 
 @dataclass

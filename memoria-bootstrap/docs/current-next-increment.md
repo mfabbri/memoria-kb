@@ -1,5 +1,26 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+## Source Access Resilience
+
+Il [rapporto dell’incremento](reports/source-access-resilience-2026-12-20.md)
+documenta la consultazione pubblica con piano, ledger e budget condiviso nella CLI.
+Ci portano via e Wikisource sono fonti manuali per URL espliciti. Le pagine
+Bassi, Boschi, elenco e Wikisource erano già state consultate nel precedente
+incremento. Nessun nuovo tentativo è stato autorizzato per ripeterle. R2/R3
+resta aperto per le fonti originali e la provenienza del DOCX.
+
+## Ripristino della consultazione
+
+Il [fallback verificato](reports/r2-r3-fallback-consultazione-2026-12-20.md) ha recuperato tramite HTTP le pagine Bassi, Boschi, elenco e Wikisource. Le schede indicano il 18 ottobre, l’elenco il 28. Il comando CLI circoscritto ha incontrato un errore TLS su Wikisource, mentre il client PowerShell ha restituito 200. R2/R3 resta aperto per le pagine originali, la provenienza del DOCX e le segnature individuali. Il runtime esterno resta non verificato.
+
+## Tre verifiche successive
+
+Il [confronto in tre incrementi](reports/r2-r3-purocielo-tre-incrementi-2026-12-20.md) delimita le versioni su Andreoli, i toponimi del monumento e gli identificatori di Balboni. Non risolve le identità o le responsabilità. Nessun connettore estero è stato necessario per queste verifiche. La pista German Docs già percorsa riguarda dicembre e un nuovo tentativo richiede un perimetro specifico. Restano prioritarie le pagine di Cenni e Galassi e le segnature individuali CIDRA/ANPI.
+
+## Verifica dell’opuscolo di Ozzano
+
+La [verifica pubblica](reports/r2-r3-purocielo-ozzano-2026-12-20.md) distingue i dati biografici di Boschi dalla dinamica di via Lasie. La bibliografia generale dell’opuscolo indica l’Archivio ANPI Ozzano, senza una segnatura per la voce. Restano da verificare la provenienza della biografia, le pagine di Cenni e Galassi e la provenienza del DOCX. Nessuna identità o attribuzione è stata risolta automaticamente.
+
 ## Aggiornamento documentale — 2026-12-20
 
 Le [tre verifiche successive](reports/r2-r3-purocielo-tre-verifiche-2026-12-20.md) aggiungono il calendario ANPI, la trascrizione del monumento e una ricerca testuale nel volume IV di *La Resistenza a Bologna*. L’attribuzione resta controversa e le pagine di Cenni e Galassi restano da consultare.

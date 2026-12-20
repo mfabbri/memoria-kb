@@ -190,6 +190,7 @@ class UniformSourceConnector:
                     query=attempt.query_text,
                     search_url=execution_result.url,
                     hits=hits,
+                    transport_diagnostic=execution_result.payload.get("diagnostic", {}),
                 )
                 self._assessment_by_result_key[_result_key(result)] = assessment
                 results.append(result)
@@ -697,12 +698,12 @@ def _detail_document(
 
 
 def _document_id(*, run_id: str, source_id: str, url: str) -> str:
-    digest = hashlib.sha256(f"{run_id}|{source_id}|{url}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(f"{run_id}|{source_id}|{url}".encode()).hexdigest()[:16]
     return f"{source_id}:{digest}"
 
 
 def _claim_id(*, run_id: str, source_id: str, document_id: str, subject_id: str, field: str, value: str) -> str:
-    digest = hashlib.sha256(f"{run_id}|{source_id}|{document_id}|{subject_id}|{field}|{value.casefold()}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(f"{run_id}|{source_id}|{document_id}|{subject_id}|{field}|{value.casefold()}".encode()).hexdigest()[:16]
     return f"claim:{source_id}:{digest}"
 
 

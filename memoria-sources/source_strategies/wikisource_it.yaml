@@ -1,0 +1,6 @@
+search_strategy:
+  source_id: wikisource_it
+  engine: public_direct_url
+  profile_path: source_profiles/wikisource_it.yaml
+  max_attempts: 0
+  attempts: []

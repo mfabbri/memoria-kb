@@ -6,7 +6,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from ..http_utils import secure_urlopen
+from ..http_utils import secure_urlopen, transport_diagnostic
 from ..models import Source
 from .search_strategy import SearchAttempt
 
@@ -36,7 +36,8 @@ class UrlTemplateFetchSearchExecutor:
         try:
             html_text = self.fetcher(url, source.timeout)
         except Exception as exc:  # noqa: BLE001
-            return [SearchExecutionResult(attempt=attempt, title=attempt.label, url=url, status="error", payload={"error": f"{type(exc).__name__}: {exc}"})]
+            return [SearchExecutionResult(attempt=attempt, title=attempt.label, url=url, status="error",
+                                          payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc)})]
         return [SearchExecutionResult(attempt=attempt, title=attempt.label, url=url, status="ok", payload={"html": html_text})]
 
 
@@ -56,7 +57,7 @@ class PostFormSearchExecutor:
                     title=attempt.label,
                     url=url,
                     status="error",
-                    payload={"error": f"{type(exc).__name__}: {exc}", "form_data": form_data},
+                    payload={"error": type(exc).__name__, "diagnostic": transport_diagnostic(exc), "form_data": form_data},
                 )
             ]
         return [

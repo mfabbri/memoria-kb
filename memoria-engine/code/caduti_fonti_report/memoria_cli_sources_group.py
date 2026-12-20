@@ -38,6 +38,14 @@ def register_sources_group(
     add_profiles_report_arguments(online_run)
     online_run.set_defaults(handler=run_profiles_report_from_args)
 
+    from .source_consultation import run_cli as consultation_run
+
+    consult = sources_online_subparsers.add_parser("consult", help="Consulta URL pubblici entro un piano autorizzato.")
+    consult.add_argument("--plan", required=True, help="Piano JSON con URL, fonti, consenso e budget.")
+    consult.add_argument("--ledger", required=True, help="Ledger condiviso esterno al repository.")
+    consult.add_argument("--execute", action="store_true", help="Esegue la consultazione prevista dal piano.")
+    consult.set_defaults(handler=consultation_run)
+
     from .german_docs_research import run_cli as german_docs_run
 
     german_docs = sources_subparsers.add_parser("german-docs-research", help="Ricerca gerarchica pubblica circoscritta.")
