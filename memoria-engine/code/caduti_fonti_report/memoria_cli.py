@@ -1199,11 +1199,21 @@ def _command_review_targets(args: argparse.Namespace) -> int:
 
 
 def _command_review_claims_reconcile(args: argparse.Namespace) -> int:
-    from caduti_fonti_report.document_analysis.candidate_claim_reconciliation import prepare_claim_reconciliation
+    from caduti_fonti_report.document_analysis.candidate_claim_reconciliation import (
+        prepare_claim_reconciliation,
+        prepare_guided_claim_reconciliation,
+    )
 
     try:
-        report = prepare_claim_reconciliation(
-            request_json=Path(args.input), database=Path(args.source_documents_db), output_dir=Path(args.output_dir))
+        if args.input:
+            if args.profile_id or args.comparison:
+                raise ValueError("Use profile-id and comparison only with candidate selections")
+            report = prepare_claim_reconciliation(
+                request_json=Path(args.input), database=Path(args.source_documents_db), output_dir=Path(args.output_dir))
+        else:
+            report = prepare_guided_claim_reconciliation(
+                profiles=args.profile_id, candidates=args.candidate, comparisons=args.comparison,
+                database=Path(args.source_documents_db), output_dir=Path(args.output_dir))
     except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         print(f"ERROR review claims-reconcile: {exc}", file=sys.stderr)
         return 1
@@ -4372,7 +4382,14 @@ def build_parser() -> argparse.ArgumentParser:
     review_subparsers = review.add_subparsers(dest="review_command", required=True)
     review_claims_reconcile = review_subparsers.add_parser(
         "claims-reconcile", help="Confronta candidati da input verificati per ID soggetto esatto, in preview.")
-    review_claims_reconcile.add_argument("--input", required=True, help="Richiesta con profile_ids e input candidati espliciti.")
+    reconcile_input = review_claims_reconcile.add_mutually_exclusive_group(required=True)
+    reconcile_input.add_argument("--input", help="Richiesta con profile_ids e input candidati espliciti.")
+    reconcile_input.add_argument("--candidate", nargs=2, action="append", metavar=("CLAIMS", "QUOTES"),
+                                 help="Candidato e verifica citazioni; usare - se assente. Ripetibile.")
+    review_claims_reconcile.add_argument("--profile-id", action="append", help="Profilo esatto da confrontare. Ripetibile.")
+    review_claims_reconcile.add_argument("--comparison", nargs=7, action="append",
+        metavar=("CLAIMS", "CLAIM", "RECEIPT", "IMAGE", "REPORT", "PROFILE", "PARENT"),
+        help="Confronto esplicito con una catena di trascrizione separata. Ripetibile.")
     review_claims_reconcile.add_argument("--source-documents-db", required=True, help="Catalogo SourceDocument esistente.")
     review_claims_reconcile.add_argument("--output-dir", required=True, help="Nuova directory o preview identica.")
     review_claims_reconcile.set_defaults(handler=_command_review_claims_reconcile)
