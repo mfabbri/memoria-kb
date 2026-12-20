@@ -554,3 +554,15 @@ trascrizione salvate direttamente in una cartella figlia di `risultati`.
 L'assenza di risultati in quel comando non invalida una receipt prodotta dal
 transcription-wizard.
 
+### Scheda per la prossima review umana
+
+| Oggetto | Verifica richiesta | Stato e limite |
+|---|---|---|
+| Dino Andreoli | Verificare segnatura e fondo della scheda e confrontare il 12 ottobre a Cà di Malanca con il 13 ottobre a Brisighella della riga Bologna 336. | Due receipt della stessa scheda, la seconda limitata al ciclo operativo. Conservare entrambe le letture; nessuna decisione storica acquisita. |
+| Andreoli, riga Ravenna 178 | Verificare nascita e formazione contro documenti identificabili. | Possibile omonimia, identità non risolta. |
+| William Balboni | Verificare origine della scheda e dipendenza della riga Ferrara dalla stessa fonte. | «Disperso» nella scheda; la riga riferisce il combattimento a Puro Cielo senza provare indipendenza. |
+| Galassi e Montevecchi | Consultare frontespizio, colophon e pagine citate nelle richieste predisposte. | Edizione Montevecchi non determinata; le citazioni del DOCX restano indirette. |
+| DOCX locale | Chiedere al detentore autore, data, origine e catena di trasmissione della rielaborazione. | Provenienza archivistica non chiarita; registrazione non applicata. |
+
+Per ciascun punto il revisore può restituire riferimento consultato, esito e
+motivazione, oppure rinvio motivato. La scheda non registra decisioni di review.
