@@ -1,5 +1,8 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+<!-- memoria-ops:status:start -->
+<!-- memoria-ops:status:end -->
+
 **Modalità:** consolidare evidenze documentali già disponibili e mantenere
 separate le provenienze. Il trasporto HTTP/TLS è stato corretto e documentato;
 nessuna nuova ricerca live è inclusa in questo incremento. Non inviare bozze,
