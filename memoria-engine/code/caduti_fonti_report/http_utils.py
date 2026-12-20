@@ -84,13 +84,9 @@ def _safe_exception_message(exc: BaseException) -> str:
     message = str(exc)
     if "aswMonFltProxy" in message:
         return f"{type(exc).__name__} while accessing TLS key-log device (device identifier redacted)"
-    message = re.sub(
-        r"(?i)\b(authorization|access[_-]?token|api[_-]?key|password)([=: ]+)[^&\s,'\"]+",
-        r"\1\2[redacted]",
-        message,
-    )
-    message = re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]+", r"\1?[redacted]", message)
-    return message[:500]
+    # Exception strings can contain arbitrary paths, credentials and URLs.
+    # Keep only allowlisted diagnostic information.
+    return f"{type(exc).__name__} (details redacted)"
 
 
 def _safe_stack(exc: BaseException) -> list[dict[str, str | int]]:
@@ -150,6 +146,7 @@ def secure_urlopen(
     max_429_retries: int = DEFAULT_MAX_429_RETRIES,
     max_retry_after_seconds: int = DEFAULT_MAX_RETRY_AFTER_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    reserve_attempt: Callable[[], None] | None = None,
 ):
     """Open a request with the shared verified TLS context and bounded GET retries."""
     if type(max_429_retries) is not int or not 0 <= max_429_retries <= 1:
@@ -160,6 +157,8 @@ def secure_urlopen(
     method = request.get_method().upper() if hasattr(request, "get_method") else "GET"
     attempts = 0
     while True:
+        if reserve_attempt is not None:
+            reserve_attempt()
         attempts += 1
         try:
             response = active_opener.open(request, timeout=timeout)
@@ -184,6 +183,9 @@ def secure_urlopen(
                 raise
             exc.close()
             sleep(delay)
+        except (OSError, ValueError) as exc:
+            exc.memoria_transport_attempts = attempts
+            raise
 
 
 def transport_diagnostic(exc: BaseException, *, phase: str = "request") -> dict:

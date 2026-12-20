@@ -29,6 +29,7 @@ def google_books_json(
     max_429_retries: int = 0,
     max_retry_after_seconds: int = 300,
     sleep=time.sleep,
+    reserve_attempt=None,
 ) -> dict:
     parsed = urlparse(url)
     params = parse_qs(parsed.query)
@@ -42,7 +43,7 @@ def google_books_json(
     with secure_urlopen(request, timeout=20, opener=opener,
                         max_429_retries=max_429_retries,
                         max_retry_after_seconds=max_retry_after_seconds,
-                        sleep=sleep) as response:
+                        sleep=sleep, reserve_attempt=reserve_attempt) as response:
         attempts = getattr(response, "memoria_transport_attempts", 1)
         if response.headers.get_content_type() != "application/json":
             raise ValueError("Expected JSON metadata")
