@@ -2276,6 +2276,31 @@ function Get-YamlSourceIds {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         return @()
     }
+    $enabled = New-Object System.Collections.Generic.List[string]
+    $inEnabled = $false
+    $hasEnabled = $false
+    foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
+        if ($line -match "^enabled_sources:\s*(?:\[\])?\s*(?:#.*)?$") {
+            $inEnabled = $true
+            $hasEnabled = $true
+            continue
+        }
+        if ($inEnabled -and $line -match "^[A-Za-z0-9_@-]+:") {
+            break
+        }
+        if ($inEnabled -and $line -match "^\s*-\s+([^#]+?)\s*(?:#.*)?$") {
+            $sourceId = $Matches[1].Trim().Trim('"'' ')
+            if ($sourceId -and -not $enabled.Contains($sourceId)) {
+                $enabled.Add($sourceId)
+                if ($enabled.Count -ge $MaxItems) {
+                    break
+                }
+            }
+        }
+    }
+    if ($hasEnabled) {
+        return @($enabled)
+    }
     $items = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
         if ($line -match "^\s*-\s+id:\s*(.+?)\s*$") {
