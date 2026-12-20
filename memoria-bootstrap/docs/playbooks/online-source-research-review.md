@@ -1,5 +1,18 @@
 # Ricerca online e review candidate da CLI
 
+## Tentativi HTTP e German Docs
+
+Le ricerche bibliografiche per titolo riservano ogni tentativo HTTP nel ledger
+prima del dispatch, inclusi i retry consentiti. Il budget `max_requests` conta
+anche i tentativi di trasporto. Le diagnostiche di eccezione omettono i dettagli
+potenzialmente sensibili.
+
+`memoria sources german-docs-research` supporta `--inventory` o
+`--collection-term`, `--term` ripetibile, `--catalog-only`, `--max-pages` e
+`--start-page`. Specificare un output esterno al repository e `--execute`
+solo per il perimetro pubblico autorizzato. Titoli ambigui e pagine non
+selezionate non costituiscono evidenza storica validata.
+
 ## Ricerca offline in più cataloghi salvati — 2026-12-05
 
 `memoria bibliography route` accetta `catalog_paths` per interrogare
