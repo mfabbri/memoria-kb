@@ -3,6 +3,8 @@
 - istoreco_cne
 - albi_memoria_re
 - storia_memoria_bo
+- istituto_parri
+- cidra
 - storia_memoria_bo_excel
 - memorie_locali
 - atlante_stragi
@@ -20,6 +22,29 @@
 - noi_partigiani
 - local_docx
 sources:
+- id: cidra
+  name: Centro Imolese di Documentazione sulla Resistenza Antifascista
+  kind: public_document
+  group: local_archival_documents
+  access_type: public_page
+  query_mode: manual_only
+  public_consultation:
+    exact_urls:
+      - https://www.cidra.it/indice-36a-brigata-e-linea-gotica/9-purocielo-9-13-ottobre-1944/
+      - https://www.cidra.it/museo-cidra/resistenza/guerra-partigiana-la-36a-brigata-garibaldi-bianconcini/
+      - https://www.cidra.it/indice-36a-brigata-e-linea-gotica/mappa-delle-battaglie-della-36a-brigata-garibaldi-bianconcini/
+    curl_transport: true
+    browser_fallback: false
+    min_interval_seconds: 1
+  legal_policy:
+    allow_automated_search: false
+    allow_mass_extraction: false
+    attribution_required: true
+  supports:
+    - document_registration
+  review:
+    required: true
+    reason: 'Evidenze da revisionare.'
 - id: ci_portano_via
   name: Ci portano via
   kind: public_reference
@@ -51,6 +76,7 @@ sources:
     allow_mass_extraction: false
     attribution_required: true
   public_consultation:
+    curl_transport: true
     url_prefixes:
       - https://it.wikisource.org/wiki/Donne_e_Uomini_della_Resistenza/
     browser_fallback: true
@@ -227,6 +253,15 @@ sources:
     required: true
     reason: 'Ogni risultato Ã¨ candidato: nessun fatto storico deve essere pubblicato senza evidenza e revisione.'
 - id: storia_memoria_bo
+  public_consultation:
+    exact_urls:
+      - https://www.storiaememoriadibologna.it/sites/default/files/2023-12/galassi_purocielo.pdf
+      - https://www.storiaememoriadibologna.it/sites/default/files/2023-12/campanelli_purocielo.pdf
+      - https://www.storiaememoriadibologna.it/files/vecchio_archivio/seconda-guerra/g/galassi_purocielo.pdf
+      - https://www.storiaememoriadibologna.it/files/vecchio_archivio/seconda-guerra/c/campanelli_purocielo.pdf
+    curl_transport: true
+    browser_fallback: false
+    min_interval_seconds: 1
   name: Storia e Memoria di Bologna
   kind: storia_memoria_bo
   query_mode: default
@@ -942,3 +977,33 @@ sources:
   review:
     required: true
     reason: 'Il documento e i claim restano unreviewed fino a decisione umana.'
+
+- id: istituto_parri
+  name: Istituto storico Parri
+  kind: public_document
+  group: local_archival_documents
+  access_type: public_pdf
+  query_mode: manual_only
+  priority: 1
+  public_consultation:
+    exact_urls:
+      - https://parridigit.istitutoparri.eu/public/multimediale/1/Monografie/multimedia_source/Epo/pe/Epopea_Parigiana.pdf
+    curl_transport: true
+    browser_fallback: false
+    min_interval_seconds: 1
+  legal_policy:
+    allow_automated_search: false
+    allow_mass_extraction: false
+    attribution_required: true
+    notes: 'Consultazione circoscritta al PDF pubblico indicato; verificare i diritti prima di ulteriori usi.'
+  supports:
+    - document_registration
+  output_fields:
+    - document.title
+    - document.content_hash
+  raw_storage:
+    enabled: true
+    strategy: explicit_local_file
+  review:
+    required: true
+    reason: 'Evidenze e attribuzioni restano da revisionare.'

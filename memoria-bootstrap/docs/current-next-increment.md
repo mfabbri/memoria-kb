@@ -1,5 +1,48 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+## Correlazioni documentali del 21 dicembre
+
+Il [rapporto](reports/r2-r3-purocielo-correlazioni-2026-12-21.md) registra
+16 candidati da revisionare. Restano aperte le identità dei nominativi russi
+e la sequenza di via Lasie. R2/R3 rimane aperto.
+
+
+## Secondo ciclo archivi pubblici
+
+Il [rapporto archivi](reports/r2-r3-ricerca-archivi-2026-12-21.md) registra
+40/40 tentativi. Individuati WO 170/381 come pista di diario per ottobre e
+Galassi 1947, pp. 143–145, come alternativa bibliografica. Nessun diario o
+testo originale Galassi letto. Priorità alla consultazione pubblica del testo
+Galassi e alla verifica della segnatura WO 170/381 nel catalogo TNA.
+Le serie Bundesarchiv restano piste senza fascicolo pertinente verificato.
+
+## Ricerca pubblica del 21 dicembre — budget esaurito
+
+Il [rapporto online](reports/r2-r3-ricerca-online-2026-12-21.md) documenta
+40/40 tentativi, inclusa l'apertura fallita dell'indice DHI. Nessuna pagina
+originale di Galassi o Cenni letta. Nuove piste bibliografiche per i rapporti
+alleati WO 204/WO 170 e indicazioni Bundesarchiv RH 2-KART, RH 26-305.
+Prossimo obiettivo selezionato — cercare nei cataloghi britannici i rapporti
+Area 6 nell'ottobre 1944. Occorre un nuovo budget autorizzato per la rete.
+R2/R3 resta aperto. Codice, configurazioni e catalogo canonico invariati.
+
+## Cinque verifiche del 21 dicembre
+
+Il [rapporto incrementale](reports/r2-r3-purocielo-cinque-incrementi-2026-12-21.md)
+confronta Panov/Sadavich, Monte Colombo, evacuazione, via Lasie e identità.
+Sono verifiche analitiche offline su rapporti preesistenti. Nessuna nuova fonte
+primaria consultata. Resta prioritario verificare Galassi p. 355 e Cenni pp. 75–76.
+
+## Valutazione scientifica del 21 dicembre
+
+Il [confronto offline](reports/r2-r3-purocielo-valutazione-2026-12-21.md)
+separa le fasi di via Lasie e le dipendenze fra sintesi. Il 18 ottobre è meglio
+sostenuto del 28 nelle fonti già consultate. Restano aperte dinamica, identità
+individuali e provenienza del DOCX. Prossimo obiettivo selezionato: verificare
+Galassi, *Imola dal fascismo alla liberazione*, p. 355, per attribuzione e luogo.
+Serve un perimetro di consultazione specifico se non è disponibile una copia
+già autorizzata. Nessun claim o dato canonico modificato.
+
 ## Source Access Resilience
 
 Il [rapporto dell’incremento](reports/source-access-resilience-2026-12-20.md)
