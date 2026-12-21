@@ -1,11 +1,8 @@
 name: AgentOps checks
 on:
   pull_request:
-  pull_request_review:
-    types: [submitted, dismissed]
 permissions:
   contents: read
-  pull-requests: read
 jobs:
   agentops:
     runs-on: ubuntu-latest
@@ -46,27 +43,9 @@ jobs:
               raise SystemExit("Invalid review result")
           if int(os.environ["CHECK_EXIT"]) != (2 if result["review_required"] else 0):
               raise SystemExit("Inconsistent checker exit")
+          if result["review_required"]:
+              raise SystemExit("Protected changes require explicit human handling under GitHub branch controls")
           PY
-      - name: Verify owner authorization for protected changes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: |
-          set -eu
-          gate=.github/scripts/agentops_review_gate.py
-          if git cat-file -e "$BASE_SHA:$gate" 2>/dev/null; then
-            git show "$BASE_SHA:$gate" > "$RUNNER_TEMP/agentops-review-gate.py"
-          else
-            # Bootstrap is itself protected and requires owner authorization.
-            cp "$gate" "$RUNNER_TEMP/agentops-review-gate.py"
-          fi
-          python "$RUNNER_TEMP/agentops-review-gate.py" "$RUNNER_TEMP/agentops-result.json"
       - name: Offline candidate tests
         if: always()
         run: python -m unittest discover -s memoria-bootstrap/planning -p 'test_agentops*.py' -v
-      - name: Review gate tests
-        if: always()
-        run: python -m unittest discover -s .github/scripts -p 'test_agentops_review_gate.py' -v
