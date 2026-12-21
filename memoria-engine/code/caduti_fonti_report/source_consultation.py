@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
+import ssl
+import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -51,9 +55,18 @@ def validate_plan(plan, policies):
         if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.port or parts.fragment
                 or ".." in unquote(parts.path).split("/") or "\\" in unquote(parts.path)):
             raise ValueError("Only public HTTPS URLs without credentials or fragments are allowed")
-        prefixes = policies[source]["url_prefixes"]
-        if not any(url == p if "?" in p else url.startswith(p) and not parts.query for p in prefixes):
+        prefixes = policies[source].get("url_prefixes", [])
+        if not (url in policies[source].get("exact_urls", []) or
+                any(url == p if "?" in p else url.startswith(p) and not parts.query for p in prefixes)):
             raise ValueError("URL outside source policy")
+        transport = item.get("transport", "http")
+        if transport not in {"http", "curl"} or (transport == "curl" and not policies[source].get("curl_transport")):
+            raise ValueError("Transport outside source policy")
+        terms = item.get("pdf_terms", [])
+        if (not isinstance(terms, list) or len(terms) > 10
+                or any(not isinstance(term, str) or not term.strip() or len(term) > 80 for term in terms)
+                or (terms and not parts.path.lower().endswith(".pdf"))):
+            raise ValueError("Invalid PDF search terms")
         if item.get("primary", "http") not in {"http", "tool_error", "success", "denied", "authentication", "rate_limit", "stopped"}:
             raise ValueError("Unknown primary outcome")
         seen.add(url)
@@ -104,7 +117,74 @@ def _http(url):
         data = response.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
             raise ValueError("Response exceeds consultation limit")
+        if urlsplit(url).path.lower().endswith(".pdf"):
+            return data
         return data.decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+
+
+def _curl(url):
+    """One verified HTTPS request, with no redirects, retries or curlrc."""
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "response"
+        command = [
+            "curl.exe", "-q", "--silent", "--show-error", "--globoff", "--proto", "=https",
+            "--max-redirs", "0", "--retry", "0", "--max-time", "20",
+            "--max-filesize", str(MAX_BYTES), "--user-agent", "MeMoRiA/1.0",
+            "--output", str(target), "--write-out", "%{http_code}", "--", url,
+        ]
+        result = subprocess.run(command, capture_output=True, timeout=25, check=False)
+        if result.returncode == 63:
+            raise ValueError("Response exceeds consultation limit")
+        if result.returncode in (35, 60):
+            raise ssl.SSLError("curl TLS verification or handshake failed")
+        if result.returncode:
+            raise urllib.error.URLError("curl transport failed")
+        status = int(result.stdout.decode("ascii").strip())
+        if not 200 <= status < 300:
+            raise urllib.error.HTTPError(url, status, "HTTP response stopped", {}, None)
+        with target.open("rb") as stream:
+            data = stream.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("Response exceeds consultation limit")
+        return data if urlsplit(url).path.lower().endswith(".pdf") else data.decode("utf-8", errors="replace")
+
+
+def _pdf_details(data, terms=()):
+    from pypdf import PdfReader
+
+    from .document_analysis.bibliographic_acquisition import _extract
+
+    if not isinstance(data, bytes):
+        raise ValueError("PDF response must contain bytes")
+    content, starts, _ = _extract(data, ".pdf", require_text=False)
+    pages = content.split("\f")
+    matches = {
+        index: [term for term in terms if term.casefold() in page.casefold()]
+        for index, page in enumerate(pages)
+    }
+    selected = [0] + sorted(
+        (index for index in range(1, len(pages)) if matches[index]),
+        key=lambda index: (-len(matches[index]), index),
+    )[:4]
+    selected.sort()
+    excerpts, locations, position = [], [], 0
+    for index in selected:
+        page = pages[index]
+        if len(page) > 20_000:
+            raise ValueError("PDF page exceeds consultation text limit")
+        excerpts.append(page)
+        locations.append({"page": index + 1, "start": position, "end": position + len(page),
+                          "matched_terms": matches[index]})
+        position += len(page) + 1
+    metadata = PdfReader(io.BytesIO(data), strict=True).metadata or {}
+    return "\f".join(excerpts), {
+        "document_sha256": hashlib.sha256(data).hexdigest(),
+        "page_count": len(starts),
+        "selected_pages": locations,
+        "title": metadata.get("/Title"),
+        "author": metadata.get("/Author"),
+        "has_text": bool(content.strip("\f \n\r\t")),
+    }
 
 
 def _browser(url):
@@ -157,7 +237,9 @@ def run_consultation(plan, ledger_path, *, policies=None, http=None, browser=Non
                 stopped_sources.add(source)
             if source in stopped_sources or primary not in {"http", "tool_error"}:
                 continue
-            channels = ["http"] + (["browser"] if plan.get("allow_browser") and policies[source].get("browser_fallback") else [])
+            transport = item.get("transport", "http")
+            channels = [transport] + (["browser"] if transport == "http" and plan.get("allow_browser")
+                                      and policies[source].get("browser_fallback") else [])
             for channel in channels:
                 if len(attempts) >= plan["max_requests"]:
                     result["status"] = "budget_exhausted"
@@ -171,9 +253,18 @@ def run_consultation(plan, ledger_path, *, policies=None, http=None, browser=Non
                 attempts.append(attempt)
                 save()  # Reserve durably before any network dispatch.
                 try:
-                    content = (http if channel == "http" else browser)(url)
+                    fetch = http if channel == "http" else _curl if channel == "curl" else browser
+                    content = fetch(url)
+                    pdf = None
+                    if urlsplit(url).path.lower().endswith(".pdf"):
+                        content, pdf = _pdf_details(content, item.get("pdf_terms", ()))
+                    if not isinstance(content, str):
+                        raise ValueError("Unexpected response type")
                     attempt.update(status="success", content_sha256=hashlib.sha256(content.encode()).hexdigest())
                     result.update(status="success", channel=channel, content=content, content_sha256=attempt["content_sha256"])
+                    if pdf is not None:
+                        result["pdf"] = pdf
+                        attempt["document_sha256"] = pdf["document_sha256"]
                 except Exception as exc:  # noqa: BLE001 - record channel failure at the boundary
                     diagnostic = transport_diagnostic(exc)
                     attempt.update(status="failed", **diagnostic)

@@ -1,5 +1,6 @@
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
 from caduti_fonti_report.connectors.storia_memoria_bo_executor import fetch_storia_memoria_bo_detail_html
-from caduti_fonti_report.source_consultation import _policies, run_consultation, validate_plan
+from caduti_fonti_report.source_consultation import _curl, _pdf_details, _policies, run_consultation, validate_plan
 
 POLICIES = {"fixture": {"url_prefixes": ["https://example.test/"], "browser_fallback": True,
                         "min_interval_seconds": 1}}
@@ -84,7 +85,77 @@ class ConsultationTests(unittest.TestCase):
         value["items"][0]["url"] = "https://other.test/a"
         with self.assertRaises(ValueError):
             validate_plan(value, POLICIES)
-        self.assertEqual(set(_policies()), {"ci_portano_via", "wikisource_it"})
+        self.assertEqual(set(_policies()), {"ci_portano_via", "wikisource_it", "storia_memoria_bo", "istituto_parri", "cidra"})
+
+    def test_exact_pdf_and_explicit_curl_policy(self):
+        policies = {"fixture": {"exact_urls": ["https://example.test/a.pdf"], "curl_transport": True}}
+        value = plan("a.pdf", browser=False)
+        value["items"][0]["transport"] = "curl"
+        validate_plan(value, policies)
+        for url in ("https://example.test/a.pdf?x=1", "https://example.test/a.pdf/other"):
+            value["items"][0]["url"] = url
+            with self.assertRaises(ValueError):
+                validate_plan(value, policies)
+        value["items"][0]["url"] = "https://example.test/a.pdf"
+        policies["fixture"]["curl_transport"] = False
+        with self.assertRaises(ValueError):
+            validate_plan(value, policies)
+
+    def test_curl_is_explicit_and_uses_shared_ledger(self):
+        policies = {"fixture": {"url_prefixes": ["https://example.test/"], "curl_transport": True}}
+        value = plan("a", browser=False, budget=1)
+        value["items"][0]["transport"] = "curl"
+        http, browser = Mock(), Mock()
+        with patch("caduti_fonti_report.source_consultation._curl", return_value="text") as curl:
+            result = run_consultation(value, self.ledger, policies=policies, http=http, browser=browser)
+        self.assertEqual(result["requests_used"], 1)
+        self.assertEqual(json.loads(self.ledger.read_text())["attempts"][0]["channel"], "curl")
+        curl.assert_called_once_with("https://example.test/a")
+        http.assert_not_called()
+        browser.assert_not_called()
+
+    def test_curl_command_and_http_stop(self):
+        def fake_run(command, **_kwargs):
+            self.assertEqual(command[:2], ["curl.exe", "-q"])
+            self.assertNotIn("--location", command)
+            self.assertNotIn("--insecure", command)
+            self.assertIn("--max-filesize", command)
+            target = Path(command[command.index("--output") + 1])
+            target.write_bytes(b"hello")
+            return subprocess.CompletedProcess(command, 0, stdout=b"403", stderr=b"")
+
+        with patch("caduti_fonti_report.source_consultation.subprocess.run", side_effect=fake_run):
+            with self.assertRaises(HTTPError) as caught:
+                _curl("https://example.test/a")
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_pdf_metadata_and_page_binding(self):
+        from pypdf import PdfWriter
+
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_metadata({"/Title": "Fixture", "/Author": "Author"})
+        raw = io.BytesIO()
+        writer.write(raw)
+        content, info = _pdf_details(raw.getvalue())
+        self.assertEqual(info["title"], "Fixture")
+        self.assertEqual(info["page_count"], 1)
+        self.assertFalse(info["has_text"])
+        self.assertFalse(content.strip())
+
+    def test_pdf_selects_only_relevant_pages(self):
+        from pypdf import PdfWriter
+
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        raw = io.BytesIO()
+        writer.write(raw)
+        pages = ["title", "unrelated", "Boschi report", "other"]
+        with patch("caduti_fonti_report.document_analysis.bibliographic_acquisition._extract",
+                   return_value=(chr(12).join(pages), [0, 6, 16, 29], [])):
+            content, info = _pdf_details(raw.getvalue(), ["Boschi"])
+        self.assertEqual(content, "title" + chr(12) + "Boschi report")
+        self.assertEqual([p["page"] for p in info["selected_pages"]], [1, 3])
 
     def test_success_never_uses_browser(self):
         browser = Mock()
