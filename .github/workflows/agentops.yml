@@ -47,13 +47,23 @@ jobs:
           if int(os.environ["CHECK_EXIT"]) != (2 if result["review_required"] else 0):
               raise SystemExit("Inconsistent checker exit")
           PY
-      - name: Verify independent review for protected changes
+      - name: Verify owner authorization for protected changes
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python .github/scripts/agentops_review_gate.py "$RUNNER_TEMP/agentops-result.json"
+        shell: bash
+        run: |
+          set -eu
+          gate=.github/scripts/agentops_review_gate.py
+          if git cat-file -e "$BASE_SHA:$gate" 2>/dev/null; then
+            git show "$BASE_SHA:$gate" > "$RUNNER_TEMP/agentops-review-gate.py"
+          else
+            # Bootstrap is itself protected and requires owner authorization.
+            cp "$gate" "$RUNNER_TEMP/agentops-review-gate.py"
+          fi
+          python "$RUNNER_TEMP/agentops-review-gate.py" "$RUNNER_TEMP/agentops-result.json"
       - name: Offline candidate tests
         if: always()
         run: python -m unittest discover -s memoria-bootstrap/planning -p 'test_agentops*.py' -v
