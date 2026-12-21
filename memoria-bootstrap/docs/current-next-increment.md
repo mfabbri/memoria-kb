@@ -1,5 +1,18 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+<!-- memoria-ops:status:start -->
+**Prossimo passo:** riprendere dai risultati e dagli originali del ciclo di
+correlazioni del 21 dicembre (rapporto sotto); verificare disponibilità e
+provenance nel data root, approfondire le lacune R2/R3 e selezionare le piste
+documentali ancora aperte. Non ripetere le consultazioni già documentate;
+distinguere le edizioni di Galassi e i riferimenti ancora da leggere.
+Applicare il ciclo di ricerca di AGENTS.md entro il mandato corrente.
+
+<!-- memoria-ops:status:end -->
+
+Le note datate successive sono storico dei singoli incrementi; i budget
+esauriti e i gate citati riguardano quei run, non un nuovo mandato di campagna.
+
 ## Correlazioni documentali del 21 dicembre
 
 Il [rapporto](reports/r2-r3-purocielo-correlazioni-2026-12-21.md) registra
@@ -84,10 +97,7 @@ Il [confronto delle attribuzioni](reports/r2-r3-purocielo-confronto-attribuzioni
 
 Restano aperte la verifica delle pagine originali, la provenienza del DOCX e la review storica. La CLI non seleziona un incremento eseguibile; le bozze restano non inviate. Nessun claim è stato promosso.
 
-<!-- memoria-ops:status:start -->
-<!-- memoria-ops:status:end -->
-
-**Modalità:** consolidare evidenze documentali già disponibili e mantenere
+**Modalità dell'incremento precedente:** consolidare evidenze documentali già disponibili e mantenere
 separate le provenienze. Il trasporto HTTP/TLS è stato corretto e documentato;
 nessuna nuova ricerca live è inclusa in questo incremento. Non inviare bozze,
 non creare claim o promuovere documenti senza review autorizzata.

@@ -1,5 +1,89 @@
 # Ricerca online e review candidate da CLI
 
+## Mandato di ricerca e budget (contratto operativo vigente)
+
+Il ciclo di ricerca definito in AGENTS.md usa questo contratto come unica
+fonte delle regole di rete, acquisizione e budget. Le sezioni datate sono
+storico o istruzioni dei singoli comandi; non richiedono micro-consensi
+aggiuntivi per operazioni già comprese in un mandato valido.
+
+- Il prompt «Prosegui la ricerca storica dalla roadmap. Budget: N richieste
+  esterne» (N intero positivo) autorizza una nuova campagna delimitata
+  dall'obiettivo storico attivo: discovery, query mirate, letture pubbliche
+  anonime e acquisizione di copie pubbliche di cui sia documentato il diritto
+  di download/conservazione, fuori Git. Fonti: cataloghi, archivi, biblioteche,
+  istituti e altre risorse pubbliche pertinenti, entro le policy della fonte.
+  Non autorizza login, sessioni private, prestiti, paywall, scraping massivo,
+  bypass, pubblicazione, risoluzione di identità o scritture canoniche.
+  Un limite più restrittivo esplicito dell'utente o del runtime prevale.
+- Derivare e registrare prima del dispatch un piano per ciascun comando:
+  riferimento al mandato, obiettivo, fonte/URL/query/attempt esatti,
+  operazioni, diritto di accesso/acquisizione, limite, output e stop.
+  Il riferimento è il consenso reale di campagna, non un'autorizzazione
+  inventata. Nuove piste nello stesso perimetro non richiedono un sì per
+  ogni query. Un consenso puntuale precedente non viene ampliato per analogia.
+  Se si supera il perimetro, o un workflow richiede un approval specifico
+  (ad esempio acquisizione bibliografica nel catalogo o apply), richiederlo
+  separatamente; non fabbricare receipt o impostare approved per eludere gate.
+- Catalogo fonti: prima riusare i source_id e le policy già dichiarate.
+  Per un nuovo URL pubblico pertinente consentito dalla campagna, documentare
+  provenienza/diritti e aggiungere solo l'URL HTTPS esatto a
+  public_consultation.exact_urls, mantenendo le limitazioni esistenti.
+  Per una fonte realmente nuova, usare una dichiarazione manual_only
+  circoscritta a URL esatti, solo se schema e controlli esistenti lo accettano;
+  non abilitare ricerca automatica, nuovi prefissi, login o trasporti per
+  aggirare restrizioni. Validare YAML, policy, piano preview e test mirati
+  senza modificare codice o test. Conservare il diff revisionabile e
+  distinguerlo dalla registrazione di un SourceDocument. Se manca un
+  percorso valido, trattare la fonte come pista e proseguire altrove.
+  La suite vigente contiene anche un controllo dell'insieme dei source_id
+  con public_consultation: un nuovo ID che lo rompe non è un semplice URL.
+  Il runner consult legge il registry della checkout; non presume un
+  parametro di registry alternativo. Non sovrascrivere cambi locali altrui.
+- CLI First: usare discovery read-only per orientarsi, poi runner CLI
+  appropriato e piano effettivamente delimitato. Per errore strumentale,
+  cambiare trasporto soltanto secondo le capability e policy applicabili.
+  Un errore di validazione locale non è una risposta HTTP. Un diniego,
+  autenticazione, rate limit o stop esplicito blocca la fonte anche tra
+  piani e canali. Non ripetere tentativi conclusi senza nuova condizione
+  documentata. Se la CLI non offre acquisizione pubblica dell'originale
+  (es. limite dimensionale), una singola acquisizione esterna è ammessa
+  solo se indipendentemente consentita dal mandato e dalla policy della
+  fonte, con TLS verificato, URL esatto, nessun bypass di diniego o gate
+  e conteggio verificabile entro il budget. Un flag browser_fallback falso
+  non autorizza il browser automatizzato di consultazione come ripiego.
+  Trattarla come trasporto di
+  acquisizione, non come sostituzione del catalogo, della CLI o dei gate.
+  Conservare originale, URL, timestamp, hash, tipo/esito e receipt nel
+  data root; usare poi i workflow CLI locali di preview e retrieval
+  compatibili. Se non è possibile rispettare questi vincoli, cambiare pista.
+  Ricerca web nativa non è il motore ordinario; nessun fallback opaco
+  con numero di richieste non delimitabile.
+- Il budget è globale per campagna, non per comando né per fonte. L'host
+  conserva un rendiconto esterno unico con ID, mandato, limite totale,
+  sub-run/piani e ledger, tentativi riservati/consumati, residuo, stop
+  per fonte e prossimo passo. I ledger nativi restano immutabili e
+  separati per piano: un nuovo piano ha un ledger distinto, collegato
+  al rendiconto. Prima di ogni dispatch riservare il massimo costo
+  verificabile (incluse richieste secondarie, metadata, retry/redirect
+  ammessi e fallback); non superare il residuo. Riconciliare i contatori
+  osservati, liberando solo riserve certamente non inviate. Se un comando
+  non ha limite/contatore affidabile, usarlo solo se è dimostrabile un
+  massimo conservativo; altrimenti non eseguirlo. Tentativi interrotti o
+  incerti restano addebitati; preview locale, letture offline e cache
+  verificate non consumano rete. Non azzerare il budget alla ripresa o
+  dopo un errore, non riusare un ledger con piano modificato. Questo è
+  controllo cooperativo dell'host, non un hard cap trasversale della CLI.
+- La consultazione testuale non equivale ad acquisizione integrale o
+  registrazione. Conservare candidati e copie autorizzate con provenance,
+  edizione, locator e hash; usare preview, retrieval e confronti CLI
+  dando priorità ai documenti già acquisiti. OCR puntuale locale solo
+  attraverso capacità disponibili e autorizzate, con revisione delle
+  letture; non riaprire T41. Fermare claim/registrazione/apply se manca
+  il relativo gate, non l'intera ricerca. Nessun wizard umano simulato.
+  Concludere con evidenze e limiti, piste esaurite/aperte, budget e
+  prossimo passo; riferirsi al checkpoint Agent Operations per la ripresa.
+
 ## Consultazione pubblica circoscritta
 
 La consultazione di URL pubblici esplicitamente autorizzati restituisce testo
@@ -29,13 +113,19 @@ con quelli autorizzati
 ```
 
 Il primo comando valida senza rete. Il ledger deve essere esterno al repository
-e condiviso per tutta la campagna. Ogni richiesta viene riservata prima del
+e condiviso per tutti i tentativi dello stesso piano; il rendiconto di campagna
+collega i ledger dei diversi piani secondo il contratto sopra. Ogni richiesta viene riservata prima del
 dispatch. Un piano modificato non può riusare il ledger. Un tentativo
 interrotto resta consumato. Un lock residuo richiede verifica manuale.
 Il risultato JSON contiene il testo consultato e il suo hash, mentre il ledger
 conserva esiti e hash senza il testo. Gestire l'output fuori da Git.
 
-Il trasporto HTTPS verifica TLS e non segue redirect. Il browser Playwright
+Il trasporto HTTPS verifica TLS e non segue redirect. Il trasporto esplicito
+`curl` è disponibile soltanto se la fonte dichiara `curl_transport: true`;
+non è un retry automatico di HTTP. Il runner limita le risposte a 2 MB,
+estrae testo PDF (non OCR) e non conserva il file originale. Il browser
+Playwright restituisce HTML, non i byte del PDF; non usarlo come downloader.
+Il browser Playwright
 esistente può essere usato soltanto quando il piano e la fonte lo consentono,
 dopo un errore di rete o TLS e con budget residuo. Non sono ammessi login,
 risorse secondarie o aggiramenti. HTTP 401, 403 e 429 interrompono la fonte.
@@ -178,7 +268,8 @@ sanificato senza query URL, credenziali o identificativi del dispositivo.
 
 ## Percorso operativo consolidato — 2026-12-04
 
-Partire da domanda storica e soggetto scelti esplicitamente. Su un documento
+Partire da domanda storica e soggetto espliciti, selezionati dall'host nel
+mandato di ricerca. Su un documento
 bibliografico gia acquisito e registrato il percorso disponibile e il seguente.
 Per dati reali conservare input e output nel data root esterno.
 
@@ -1082,11 +1173,11 @@ dispatch. Il runner live non è collegato a questi comandi: il solo ledger non
 autorizza esecuzione. Una ricerca reale richiede ancora il gate fonte/query/
 attempt descritto qui sotto.
 
-Per una futura campagna: piano preview -> autorizzazione fonte/query/attempt
--> discovery -> verifica tecnica di accesso/diritti -> selezione umana e
-approval di acquisizione -> originale e SourceDocument -> testo/recupero
-verificati -> claim candidati -> review storica distinta. Insufficienza delle
-fonti interne propone il live, non lo esegue. Prestito, preview e scheda
+Sequenza storica: piano preview -> autorizzazione -> discovery -> verifica
+di accesso/diritti -> approval di acquisizione ove richiesto -> originale e
+SourceDocument -> testo/recupero verificati -> claim candidati -> review
+storica distinta. Per l'autorizzazione di campagna e le copie pubbliche
+seguire il contratto vigente all'inizio del playbook. Prestito, preview e scheda
 catalografica non provano accesso integrale; VERIFIED tecnico non è claim
 verificato. Rispettare budget persistenti anche dopo crash e non ripetere
 attempt conclusi o esclusi. Nessun OCR, bypass o dipendenza commerciale obbligatoria.
@@ -1104,8 +1195,9 @@ risoluzione dell'identità sono decisioni distinte.
 
 Eseguire tutti i comandi di prodotto qui sotto con il launcher Me.Mo.Ri.A
 installato (`memoria` o l'eseguibile nella `.venv`), non con `python -m` o
-import diretti. Se il launcher non parte, riparare prima l'ambiente e poi
-ripetere il comando attraverso il launcher.
+import diretti. Se il launcher non parte, usare un launcher compatibile già
+disponibile; altrimenti registrare il limite, proseguire sulle piste
+accessibili e rinviare la riparazione a un mandato tecnico distinto.
 
 ## Destinazione persistente degli artifact reali
 
@@ -1157,15 +1249,15 @@ memoria sources online run `
 
 Aggiungere altri `--attempt-id` solo se autorizzati e non eseguiti. Per fonti
 con SPID/CIE, il login resta un handoff manuale: non inserire credenziali,
-cookie o token nella CLI. Quando il connettore esiste, non usare un motore web
-generale come ripiego.
+cookie o token nella CLI. Quando il connettore esiste, non usare un motore web generale come sostituto;
+per un limite documentato applicare la regola CLI First del mandato vigente.
 
 1. Leggere `memoria-sources/registry/camalanca_fonti.yaml` e scegliere un
    `source_id` presente in `enabled_sources` e adatto alla domanda. Non inventare
    una fonte o passare a uno scraping ampio per comodità.
 2. Eseguire la ricerca e acquisire i risultati tramite il launcher e il
    connettore dichiarato per quella fonte. Non sostituire la ricerca CLI con
-   motori web generali o navigazione diretta del browser. Conservare URL esatto,
+   motori web generali; applicare solo i fallback delimitati del mandato vigente. Conservare URL esatto,
    titolo e data di accesso. Una pagina dei risultati è un candidato da
    verificare, non una prova di per sé.
 3. Trascrivere solo gli estratti pertinenti, con provenienza. Non dedurre fatti
@@ -1536,7 +1628,7 @@ eseguire nuove query.
 
 ### Decisioni umane: una per volta e con contesto
 
-Quando manca un'autorizzazione o serve scegliere una candidata, presentare una sola decisione per messaggio. Includere il contesto necessario: persona/profilo in esame, fonte abilitata, tentativo e query esatti, cosa è già stato eseguito, risultati candidati già presenti e cosa l'autorizzazione sblocca. Separare la valutazione di utilità dell'action (`BUONA`/`DUBBIA`/`INUTILE`) dall'autorizzazione alla ricerca e dalla risoluzione dell'identità. Registrare il perimetro letterale della risposta; un sì a un attempt non autorizza gli altri tentativi del piano, una nuova fonte o una query futura. Dopo la decisione, eseguire solo il perimetro autorizzato e comunicare run/artifact e prossimo comando CLI. Se non serve alcuna decisione, proseguire con il prossimo passaggio già autorizzato.
+Quando manca un'autorizzazione o serve scegliere una candidata, presentare una sola decisione per messaggio. Includere il contesto necessario: persona/profilo in esame, fonte abilitata, tentativo e query esatti, cosa è già stato eseguito, risultati candidati già presenti e cosa l'autorizzazione sblocca. Separare la valutazione di utilità dell'action (`BUONA`/`DUBBIA`/`INUTILE`) dall'autorizzazione alla ricerca e dalla risoluzione dell'identità. Registrare il perimetro letterale della risposta: un sì puntuale non si estende per analogia, mentre un mandato di campagna valido consente la selezione delle query e risorse comprese nello scope, come definito all'inizio del playbook. Dopo la decisione, eseguire solo il perimetro autorizzato e comunicare run/artifact e prossimo comando CLI. Se non serve alcuna decisione, proseguire con il prossimo passaggio già autorizzato.
 
 ### Aprire la review da un handoff completo
 

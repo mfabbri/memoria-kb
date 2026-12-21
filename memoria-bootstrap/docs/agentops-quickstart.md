@@ -12,6 +12,7 @@ interpretato dall'host tramite le skill operative. La CLI resta deterministica.
 |---|---|
 | Riprendiamo Me.Mo.Ri.A. | `ops status`, poi `ops session resume` per riusare o collegare una nuova sessione |
 | A che punto siamo? | `ops status` e `ops roadmap status` |
+| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | `ops status`, `ops session resume`, roadmap e ciclo di ricerca in AGENTS.md; mandato e budget nel playbook online |
 | Procedi con il prossimo incremento autorizzato | `ops roadmap next`; l'host verifica il mandato, esegue l'azione eleggibile e ne verifica l'esito |
 | Chiedi all'architetto | `ops agents invoke mmr_architect` con envelope, tool nativo dell'host, poi `ops agents receipt` |
 | Salva un checkpoint | `ops session checkpoint ID --summary FILE` |
@@ -29,7 +30,8 @@ esplicito tramite `MEMORIA_OPS_STATE_ROOT`.
 `ops roadmap status` distingue progetto, focus, completati, eseguibili,
 dipendenze esterne, sospesi e verifiche residue. Il registro nella roadmap
 ordina i candidati. Servono autorizzazione esplicita, gate aperto e dipendenze
-completate. Senza candidati riportare i gate. Il mandato corrente resta
+completate. Senza candidati tecnici riportare i gate; in modalità ricerca proseguire sulle
+piste autorizzate secondo AGENTS.md. Il mandato corrente resta
 necessario per eseguire un'azione. Lo stato da solo non costituisce un incremento.
 
 ```powershell

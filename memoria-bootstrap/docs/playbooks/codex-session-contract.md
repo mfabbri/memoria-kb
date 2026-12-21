@@ -3,11 +3,12 @@
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Aggiornamento operativo 2026-12-12
 
-Research Mode default secondo `../current-focus.md`; Development Mode su gap
-riprodotto o richiesta tecnica. Le priorita' datate sotto sono storiche;
+Research Mode default secondo AGENTS.md; Development Mode solo con mandato
+tecnico esplicito, anche se emerge un gap riprodotto. Le priorita' datate sotto sono storiche;
 restano validi i contratti di dominio e i gate CLI. Non sostituire evidenza reale
-con fixture, non autorizzare ricerche/review/apply implicitamente. Conservare
-consenso per campagna circoscritta entro i gate del launcher. OCR/pCloud sospesi.
+con fixture, non autorizzare ricerche/review/apply implicitamente. Per mandato,
+prosecuzione, consenso e arresto della ricerca rinviare ad
+AGENTS.md e al contratto vigente nel playbook online. OCR/pCloud sospesi.
 <!-- memoria-roadmap-source-first-20261212: end -->
 
 > Stato aggiornato 2026-11-28: MVP T29-T33 e sequenza T45-T84 sono storici.
@@ -96,8 +97,10 @@ l'ID o il numero mostrato dalla worklist; il summary viene ricostruito dalla
 queue e dal payload compilato, non corretto a mano.
 
 L'editing diretto dei JSON resta limitato a fixture/test, import o migrazioni
-controllati ed eccezioni motivate. Se manca un comando operativo, si introduce
-prima un micro-incremento CLI delimitato.
+controllati ed eccezioni motivate. Se manca un comando operativo, in ricerca
+registrare il limite e
+usare le alternative già consentite dal playbook online; un cambiamento CLI
+richiede un mandato di sviluppo distinto.
 
 ## Priorita' corrente
 
@@ -160,11 +163,11 @@ Sorgenti canoniche:
 - Lavorare per piccoli incrementi testabili.
 - Usare il solo `current-next-increment.md` per l’obiettivo corrente; il planner storico non seleziona il lavoro.
 - Aggiornare solo i documenti direttamente impattati.
-- Usare fixture offline.
+- Per lo sviluppo e i test usare fixture offline, non come evidenza di ricerca.
 - Non fare scraping aggressivo.
 - Non salvare credenziali.
-- Aggiungere fonti solo se il caso storico e il relativo registry lo richiedono,
-  con test offline e consenso sul perimetro.
+- Per il catalogo delle fonti pubbliche applicare il playbook online; non
+  alterare policy generali o introdurre connettori durante la ricerca.
 - Non fare refactor ampi.
 - Riportare file, test, rischi e impatto sul caso di ricerca.
 
@@ -209,7 +212,8 @@ storica, l'autorizzazione dell'incremento o i contratti specifici del dominio.
 
 ## Stop condition
 
-Fermarsi o richiedere revisione umana se il task richiede:
+Fermare soltanto l'operazione soggetta a gate e richiedere revisione umana;
+non arrestare le altre piste del mandato di ricerca (AGENTS.md):
 
 ```text
 approvazione claim
