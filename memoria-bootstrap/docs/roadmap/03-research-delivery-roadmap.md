@@ -13,7 +13,10 @@ automaticamente e non cambiano la priorità di ricerca R2/R3.
 
 Il registro seguente ordina le attività per priorità. Solo uno stato
 `executable` con autorizzazione esplicita, gate aperto e dipendenze completate
-è selezionabile. Il mandato della conversazione resta necessario.
+è selezionabile dal selettore tecnico. Il mandato della conversazione resta
+necessario; per la selezione scientifica delle piste seguire AGENTS.md.
+I gate R2/R3 di accesso e review bloccano le singole operazioni, non il
+workstream intero.
 
 <!-- memoria-ops:work:start -->
 ```json
@@ -215,7 +218,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 
 Per rete/acquisizione rispettare il playbook `../playbooks/online-source-research-review.md`,
 registry, strategie, diritto d'accesso, perimetro/limiti effettivi e consenso
-specifico. Discovery, acquisizione, review e apply sono distinti; nessun risultato
+di campagna o puntuale secondo il contratto vigente. Discovery, acquisizione, review e apply sono distinti; nessun risultato
 generico diventa fatto. `no_results` non prova assenza. Run esterni, documenti
 identificabili, claim unreviewed con provenance, decisione umana, preview
 verificabile, niente apply implicito. Fixture non equivalgono a risultati reali.

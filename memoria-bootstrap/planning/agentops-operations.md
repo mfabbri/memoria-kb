@@ -50,6 +50,22 @@ Codex. Le operazioni statiche non invocano modelli o rete.
 - `ops usage --run-id ID --log FILE` legge soltanto il log esplicito con ID
   corrispondente. Contatori mancanti e billing non sono stimati.
 
+## Ricerca e sessioni
+
+Per la ricerca applicare AGENTS.md e il mandato del playbook online, non
+il registro delle sole attività tecniche come dispatcher scientifico.
+L'host seleziona e concatena incrementi entro il mandato; la CLI continua
+a fornire stato, selezione deterministica, checkpoint e chiusura, non
+orchestra la ricerca. Il candidato assente è un dato sul registro, non
+una condizione di stop scientifica. Conservare nel summary anche il
+riferimento al rendiconto esterno di campagna e al prossimo incremento;
+non ereditare automaticamente autorizzazioni documentali o live esaurite.
+Usare checkpoint dopo ogni incremento, con entries/provenance e next_action.
+La ripresa senza ID non assegna allow-document a una nuova sessione; in tal
+caso usare updates: {} e conservare lo stato esterno. Non forzare close,
+non cambiare HEAD/index per superare la protezione; aggiornare i blocchi
+di stato soltanto mediante il gate documentale previsto.
+
 ## Sessioni
 
 `ops session start` crea uno stato esterno alla checkout. L'ID restituito
