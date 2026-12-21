@@ -1,8 +1,11 @@
 name: AgentOps checks
 on:
   pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   agentops:
     runs-on: ubuntu-latest
@@ -25,7 +28,35 @@ jobs:
             echo "Trusted checker absent. Initial bootstrap requires human review."
             exit 2
           }
-          python "$RUNNER_TEMP/agentops_integrity.py" --root "$GITHUB_WORKSPACE" --base "$BASE_SHA"
+          set +e
+          python "$RUNNER_TEMP/agentops_integrity.py" --root "$GITHUB_WORKSPACE" --base "$BASE_SHA" > "$RUNNER_TEMP/agentops-result.json"
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/agentops-result.json"
+          if [ "$result" -ne 0 ] && [ "$result" -ne 2 ]; then
+            exit "$result"
+          fi
+          CHECK_EXIT="$result" python - <<'PY'
+          import json, os
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "agentops-result.json")) as stream:
+              result = json.load(stream)
+          if result.get("local") != "base_compared" or result.get("base") != os.environ["BASE_SHA"]:
+              raise SystemExit("Trusted checker failed")
+          if not isinstance(result.get("review_required"), list):
+              raise SystemExit("Invalid review result")
+          if int(os.environ["CHECK_EXIT"]) != (2 if result["review_required"] else 0):
+              raise SystemExit("Inconsistent checker exit")
+          PY
+      - name: Verify independent review for protected changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python .github/scripts/agentops_review_gate.py "$RUNNER_TEMP/agentops-result.json"
       - name: Offline candidate tests
         if: always()
         run: python -m unittest discover -s memoria-bootstrap/planning -p 'test_agentops*.py' -v
+      - name: Review gate tests
+        if: always()
+        run: python -m unittest discover -s .github/scripts -p 'test_agentops_review_gate.py' -v
