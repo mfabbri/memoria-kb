@@ -1946,6 +1946,34 @@ def _command_mvp_demo_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_consolidate_research(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.research_import import prepare_research_import, retrieve_research
+
+    try:
+        output = Path(args.output_json).resolve() if args.output_json else None
+        if output and (output.exists() or output == Path(args.database).resolve()):
+            raise ValueError("Output must be a new file, distinct from the database")
+        if args.consolidate_command == "research-retrieve":
+            report = retrieve_research(database=Path(args.database), profile_id=args.profile_id)
+        else:
+            report = prepare_research_import(reconciliation=Path(args.reconciliation),
+                validation_catalog=Path(args.validation_catalog), receipts=[Path(p) for p in args.receipt],
+                document_previews=[Path(p) for p in args.document_preview], database=Path(args.database),
+                run_id=args.run_id, apply=args.apply)
+        encoded = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+        if output:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open("x", encoding="utf-8") as handle:
+                handle.write(encoded)
+            print(f"{report['@type']}: {output}")
+        else:
+            print(encoded, end="")
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, sqlite3.Error) as exc:
+        print(f"ERROR consolidate {args.consolidate_command}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _command_consolidate_discover(args: argparse.Namespace) -> int:
     resolution = _resolve_existing_data_root_for_command(args)
     if resolution is None:
@@ -4504,6 +4532,22 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--data-root", default="", help="Path esplicito al data root esterno.")
         command.add_argument("--limit", type=int, default=5, help="Numero massimo di elementi da mostrare.")
         command.set_defaults(handler=handler)
+
+    research_import = consolidate_subparsers.add_parser("research-import", help="Preview or atomically append a validated research bundle.")
+    research_import.add_argument("--database", required=True)
+    research_import.add_argument("--validation-catalog", required=True, help="Catalogo isolato usato dalla riconciliazione.")
+    research_import.add_argument("--reconciliation", required=True)
+    research_import.add_argument("--receipt", action="append", default=[])
+    research_import.add_argument("--document-preview", action="append", required=True)
+    research_import.add_argument("--run-id", required=True)
+    research_import.add_argument("--output-json", default="")
+    research_import.add_argument("--apply", action="store_true", help="Scrive atomicamente nello store operativo.")
+    research_import.set_defaults(handler=_command_consolidate_research)
+    research_retrieve = consolidate_subparsers.add_parser("research-retrieve", help="Retrieve stored evidence for an exact profile ID.")
+    research_retrieve.add_argument("--database", required=True)
+    research_retrieve.add_argument("--profile-id", required=True)
+    research_retrieve.add_argument("--output-json", default="")
+    research_retrieve.set_defaults(handler=_command_consolidate_research)
 
     feedback = subparsers.add_parser("feedback", help="Workflow ed evaluation audit-only del feedback loop.")
     feedback_subparsers = feedback.add_subparsers(dest="feedback_command", required=True)

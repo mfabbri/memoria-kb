@@ -62,25 +62,31 @@ def register_local_source_document(*, database_path: Path, file_path: Path,
     with closing(sqlite3.connect(database_path)) as connection:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("BEGIN IMMEDIATE")
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(source_documents)")}
-        if not {"document_id", "run_id", "source_id", "title", "url", "access_date", "local_path", "content_hash", "payload_json"}.issubset(columns):
-            raise ValueError("Operational database has no compatible source_documents table")
-        row = connection.execute("SELECT payload_json FROM source_documents WHERE document_id=?", (document_id,)).fetchone()
-        if row:
-            if json.loads(row[0]) != asdict(document):
-                raise ValueError("Existing SourceDocument differs; refusing overwrite")
-            connection.rollback()
-            return {"status": "already_registered", "apply": True, "source_document": asdict(document), "run_id": run.run_id}
-        run_exists = connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (run.run_id,)).fetchone()
-        if run_exists:
-            raise ValueError("Registration run exists without its SourceDocument")
-        encode = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True)
-        connection.execute("INSERT INTO search_runs VALUES (?,?,?,?,?,?,?)", (run.run_id, run.timestamp,
-            run.input_file, encode(run.source_ids), encode(run.parameters), encode(run.metadata), encode(asdict(run))))
-        connection.execute("INSERT INTO source_documents VALUES (?,?,?,?,?,?,?,?,?)", (document.document_id,
-            run.run_id, source_id, document.title, "", access_date, str(file_path), digest, encode(asdict(document))))
+        inserted = insert_local_source_in_transaction(connection, document, run)
         connection.commit()
-    return {"status": "registered", "apply": True, "source_document": asdict(document), "run_id": run.run_id}
+    return {"status": "registered" if inserted else "already_registered", "apply": True,
+            "source_document": asdict(document), "run_id": run.run_id}
+
+
+def insert_local_source_in_transaction(connection: sqlite3.Connection, document: SourceDocument, run: SearchRun) -> bool:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(source_documents)")}
+    if not {"document_id", "run_id", "source_id", "title", "url", "access_date", "local_path", "content_hash", "payload_json"}.issubset(columns):
+        raise ValueError("Operational database has no compatible source_documents table")
+    row = connection.execute("SELECT payload_json FROM source_documents WHERE document_id=?", (document.document_id,)).fetchone()
+    if row:
+        if json.loads(row[0]) != asdict(document):
+            raise ValueError("Existing SourceDocument differs; refusing overwrite")
+        return False
+    if connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (run.run_id,)).fetchone():
+        raise ValueError("Registration run exists without its SourceDocument")
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    connection.execute("INSERT INTO search_runs VALUES (?,?,?,?,?,?,?)", (run.run_id, run.timestamp,
+        run.input_file, encode(run.source_ids), encode(run.parameters), encode(run.metadata), encode(asdict(run))))
+    connection.execute("INSERT INTO source_documents VALUES (?,?,?,?,?,?,?,?,?)", (document.document_id,
+        run.run_id, document.source_id, document.title, document.url, document.access_date,
+        document.local_path, document.content_hash, encode(asdict(document))))
+    return True
 
 
 def _existing_status(database_path: Path, document: SourceDocument) -> str:

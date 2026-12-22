@@ -29,6 +29,8 @@ def import_document_analysis_evidence_to_db(
 ) -> dict[str, Any]:
     source_run_id = _source_run_id(run_dir)
     records = _collect_records(run_dir=run_dir, source_run_id=source_run_id)
+    if not records:
+        raise ValueError("No importable evidence records; no batch was created")
     records_hash = _hash_payload([record["record_id"] for record in records])
     imported_at = datetime.now(UTC).isoformat()
     import_batch_id = f"evidence-import:{source_run_id}:{records_hash[:16]}"
