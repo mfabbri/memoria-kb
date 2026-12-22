@@ -1,0 +1,198 @@
+"""Validated, append-only import of an explicit research reconciliation and its receipts."""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from caduti_fonti_report.models import SourceDocument
+from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
+
+from .candidate_claim_reconciliation import load_claim_reconciliation
+from .candidate_evidence_claim_review import DECISIONS, _json_bytes, _load_review_preview
+from .evidence_store_import import _record_from_item
+from .local_source_registration import register_local_source_document
+
+
+def _digest(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _object(path: Path) -> dict:
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected JSON object: {path}")
+    return value
+
+
+def _reference(path: Path) -> dict:
+    path = path.resolve(strict=True)
+    return {"path": str(path), "sha256": _digest(path.read_bytes())}
+
+
+def _record(run_id: str, kind: str, key: str, payload: dict, source_file: Path) -> dict:
+    record = _record_from_item(item={"@id": key, **payload}, source_run_id=run_id,
+                               record_kind=kind, source_file=source_file.resolve())
+    if record is None:
+        raise ValueError("Could not construct evidence record")
+    return record
+
+
+def prepare_research_import(*, reconciliation: Path, validation_catalog: Path, receipts: list[Path],
+                            document_previews: list[Path], database: Path, run_id: str, apply: bool = False) -> dict:
+    if not run_id.strip() or run_id != run_id.strip():
+        raise ValueError("An explicit stable run ID is required")
+    if not database.is_file():
+        raise ValueError("Operational database must already exist")
+    comparison, comparison_ref = load_claim_reconciliation(reconciliation, validation_catalog)
+    claims = {}
+    groups = comparison["groups"]
+    for group in groups:
+        for observation in group["observations"]:
+            claim = observation["item"]["source_claim"]
+            claim_id = claim.get("@id") or claim.get("claim_id")
+            if not claim_id or claim_id in claims:
+                raise ValueError("Missing or duplicate claim ID")
+            claims[claim_id] = claim
+    if not claims:
+        raise ValueError("Empty import is not permitted")
+    document_ids = {c["source_document_id"] for c in claims.values()}
+    documents = {}
+    document_refs = {}
+    for path in document_previews:
+        preview = _object(path)
+        if preview.get("apply") is not False or not isinstance(preview.get("source_document"), dict):
+            raise ValueError("Expected a local SourceDocument registration preview")
+        doc = preview["source_document"]
+        metadata = doc.get("metadata", {})
+        checked = register_local_source_document(
+            database_path=database, file_path=Path(doc["local_path"]), source_id=doc["source_id"],
+            title=doc["title"], access_date=doc["access_date"],
+            archival_reference=metadata.get("archival_reference", ""), timestamp="")
+        if checked["source_document"] != doc or checked["run_id"] != preview.get("run_id"):
+            raise ValueError("SourceDocument preview differs from current file or registration")
+        doc_id = doc["document_id"]
+        if doc_id in documents:
+            raise ValueError("Duplicate SourceDocument")
+        documents[doc_id] = (SourceDocument(**doc), checked["run_id"], checked["status"])
+        document_refs[doc_id] = _reference(path)
+    if set(documents) != document_ids:
+        raise ValueError("Document previews must match the exact claim SourceDocument IDs")
+    for claim in claims.values():
+        if documents[claim["source_document_id"]][0].source_id != claim["source_id"]:
+            raise ValueError("Claim source differs from registered document")
+
+    receipt_rows = []
+    decisions = {}
+    for path in receipts:
+        receipt = _object(path)
+        if (receipt.get("@type") != "CandidateEvidenceClaimReviewReceipt"
+                or receipt.get("review_complete") is not True or receipt.get("review_status") != "complete"
+                or receipt.get("canonical_write_allowed") is not False):
+            raise ValueError("Expected a complete review-only claim receipt")
+        from .candidate_evidence_claim_review import _checked_reference
+        manifest_path, _ = _checked_reference(receipt.get("preview_manifest"), "receipt manifest")
+        manifest, _, queue = _load_review_preview(manifest_path)
+        if (receipt.get("claims_input") != manifest["claims_input"]
+                or receipt.get("source_documents_catalog") != manifest["source_documents_catalog"]
+                or receipt.get("preview_artifacts") != manifest["artifacts"]):
+            raise ValueError("Receipt does not match its preview")
+        rows = receipt.get("decisions")
+        if not isinstance(rows, list) or not rows or receipt.get("decisions_source", {}).get("sha256") != _digest(
+                _json_bytes({"decisions": rows})):
+            raise ValueError("Invalid receipt decision digest")
+        items = {item["claim_id"]: item for item in queue["items"]}
+        if len(rows) != len(items):
+            raise ValueError("Incomplete receipt decisions")
+        ref = _reference(path)
+        for row in rows:
+            cid = row.get("claim_id")
+            item = items.get(cid)
+            if (not item or cid in decisions or cid not in claims or row.get("source_claim") != claims[cid]
+                    or any(row.get(k) != v for k, v in item.items())
+                    or row.get("decision") not in DECISIONS
+                    or (row["decision"] == "needs_more_evidence" and not row.get("note", "").strip())):
+                raise ValueError("Receipt decision does not match the reconciled claim")
+            decisions[cid] = (row, ref)
+        receipt_rows.append((receipt, ref))
+
+    records = []
+    for doc_id, (doc, _registration_run, _status) in sorted(documents.items()):
+        records.append(_record(run_id, "source_document", doc_id, {
+            "@type": "SourceDocument", "@id": doc_id, **asdict(doc), "source_document_id": doc_id,
+            "profile_ids": sorted({c["profile_id"] for c in claims.values() if c["source_document_id"] == doc_id}),
+            "registration_preview": document_refs[doc_id], "review_status": "unreviewed"}, reconciliation))
+    for cid, claim in sorted(claims.items()):
+        records.append(_record(run_id, "candidate_evidence_claim", cid, {
+            **claim, "stable_document_reference": documents[claim["source_document_id"]][0].local_path}, reconciliation))
+    for group in groups:
+        records.append(_record(run_id, "candidate_claim_reconciliation", group["group_id"], {
+            **group, "@id": group["group_id"], "review_status": "unreviewed",
+            "reconciliation_reference": comparison_ref}, reconciliation))
+    for cid, (decision, ref) in sorted(decisions.items()):
+        key = "claim-review-decision:" + cid
+        records.append(_record(run_id, "historical_review_decision", key, {
+            "@type": "EvidenceStoreRecordPayload", "@id": key, "profile_id": decision["profile_id"],
+            "source_document_id": decision["source_document_id"], "claim_id": cid,
+            "review_status": decision["review_status"], "decision": decision, "receipt_reference": ref}, reconciliation))
+    for receipt, ref in receipt_rows:
+        key = "claim-review-receipt:" + ref["sha256"]
+        records.append(_record(run_id, "candidate_claim_review_receipt", key, {
+            "@type": receipt["@type"], "@id": key,
+            "profile_ids": sorted({d["profile_id"] for d in receipt["decisions"]}), "receipt": receipt,
+            "receipt_reference": ref, "review_status": receipt["review_status"]}, reconciliation))
+    records.sort(key=lambda r: r["record_id"])
+    payload_hash = _digest(_json_bytes({"records": records}))
+    batch = {"@type": "EvidenceImportBatch", "import_batch_id": f"evidence-import:{run_id}:{payload_hash[:16]}",
+             "source_run_id": run_id, "source_run_dir": str(reconciliation.resolve().parent),
+             "record_count": len(records), "payload_hash": payload_hash, "review_status": "unreviewed",
+             "publication_status": "not_publishable_without_human_review"}
+    for record in records:
+        record["import_batch_id"] = batch["import_batch_id"]
+    outcome = SQLiteEvidenceStore(database).import_research_bundle(
+        batch=batch, records=records, documents=documents, apply=apply)
+    from collections import Counter
+    return {"@type": "ResearchImportPreview" if not apply else "ResearchImportResult",
+            "apply": apply, "run_id": run_id, "batch": batch, "documents": [asdict(x[0]) for x in documents.values()],
+            "records": records, "record_kind_counts": dict(sorted(Counter(r["record_kind"] for r in records).items())),
+            "reconciliation": comparison_ref, "receipt_count": len(receipt_rows), **outcome,
+            "canonical_write_allowed": False, "profile_write_allowed": False, "claim_promotion_allowed": False}
+
+
+def retrieve_research(*, database: Path, profile_id: str) -> dict:
+    from .evidence_store_profile_status import _fetch_profile_records
+    if not database.is_file() or not profile_id.strip():
+        raise ValueError("Existing database and exact profile ID required")
+    records = _fetch_profile_records(db_path=database, profile_id=profile_id, limit=0, source_run_ids=[])
+    documents, decisions, conflicts = [], [], []
+    receipts = []
+    for record in records:
+        payload = record["payload"]
+        kind = record["record_kind"]
+        if kind == "source_document":
+            documents.append(payload)
+        elif kind == "candidate_claim_review_receipt":
+            receipts.append(payload.get("receipt_reference", {}))
+        elif kind == "historical_review_decision" and isinstance(payload.get("decision"), dict):
+            decision = payload["decision"]
+            ref = payload.get("receipt_reference", {})
+            decisions.append({"claim_id": decision.get("claim_id"), "profile_id": profile_id,
+                "decision": decision.get("decision"), "reviewer": decision.get("reviewer"),
+                "reviewed_at": decision.get("reviewed_at"), "note": decision.get("note"),
+                "candidate": decision.get("candidate"), "source_id": decision.get("source_id"),
+                "source_document_id": decision.get("source_document_id"),
+                "evidence_span": decision.get("evidence_span"),
+                "receipt_path": ref.get("path"), "receipt_sha256": ref.get("sha256")})
+        elif kind == "candidate_claim_reconciliation" and payload.get("status") == "different_values":
+            conflicts.append({"profile_id": profile_id, "field": payload.get("field"),
+                              "observations": payload.get("observations", []),
+                              "source_independence": payload.get("source_independence", "unassessed"),
+                              "identity_review_status": payload.get("identity_review_status", "unreviewed")})
+    return {"@type": "ResearchMemoryView", "schema_version": "1.0", "profile_ids": [profile_id],
+            "source_database": str(database.resolve()), "source_mode": "evidence_store",
+            "session_count": len(receipts), "documents": documents, "claim_decisions": decisions,
+            "conflicts": conflicts, "feedback_outcomes": [], "source_document_lineage": [],
+            "evidence_quote_checks": [], "feedback_state": "not_provided",
+            "stored_records": records, "record_count": len(records), "preview_only": True,
+            "canonical_write_allowed": False, "claim_promotion_allowed": False}

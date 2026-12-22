@@ -3,10 +3,20 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .models import EvidenceClaim, HistoricalEvent, PersonQuery, Place, SearchRun, SourceDocument, SourceResult, to_json_safe
+from .models import (
+    EvidenceClaim,
+    HistoricalEvent,
+    PersonQuery,
+    Place,
+    SearchRun,
+    SourceDocument,
+    SourceResult,
+    to_json_safe,
+)
 
 
 class SQLiteEvidenceStore:
@@ -312,6 +322,78 @@ class SQLiteEvidenceStore:
                 ),
             )
             connection.commit()
+
+    def import_research_bundle(self, *, batch: dict, records: list[dict], documents: dict, apply: bool = False) -> dict:
+        """Check or atomically append a validated research bundle to an existing store."""
+        from .document_analysis.local_source_registration import insert_local_source_in_transaction
+        from .models import SearchRun
+
+        if not records or not documents or not self.db_path.is_file():
+            raise ValueError("An existing database and nonempty research bundle are required")
+        uri = self.db_path.resolve().as_uri() + ("?mode=rw" if apply else "?mode=ro")
+        with closing(sqlite3.connect(uri, uri=True)) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("BEGIN IMMEDIATE" if apply else "BEGIN")
+            try:
+                run_id = batch["source_run_id"]
+                batch_id = batch["import_batch_id"]
+                previous = connection.execute(
+                    "SELECT import_batch_id, payload_hash FROM evidence_import_batches WHERE source_run_id=?",
+                    (run_id,)).fetchall()
+                if any(row != (batch_id, batch["payload_hash"]) for row in previous):
+                    raise ValueError("Run ID already has a different import batch")
+                new_documents = []
+                from dataclasses import asdict
+                for doc, registration_id, _status in documents.values():
+                    row = connection.execute("SELECT payload_json FROM source_documents WHERE document_id=?",
+                                             (doc.document_id,)).fetchone()
+                    if row and json.loads(row[0]) != asdict(doc):
+                        raise ValueError("Existing SourceDocument differs")
+                    if not row:
+                        if connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (registration_id,)).fetchone():
+                            raise ValueError("Document registration run exists without its document")
+                        new_documents.append((doc, registration_id))
+                new_records = []
+                seen = set()
+                for record in records:
+                    rid = record["record_id"]
+                    if rid in seen:
+                        raise ValueError("Duplicate evidence record ID")
+                    seen.add(rid)
+                    row = connection.execute(
+                        "SELECT import_batch_id, payload_hash FROM evidence_records WHERE record_id=?", (rid,)).fetchone()
+                    if row and row != (batch_id, record["payload_hash"]):
+                        raise ValueError("Existing evidence record differs")
+                    if not row:
+                        new_records.append(record)
+                if previous and (new_records or new_documents):
+                    raise ValueError("Existing batch is incomplete")
+                if apply and not previous:
+                    for doc, registration_id in new_documents:
+                        run = SearchRun(run_id=registration_id, timestamp=datetime.now(UTC).isoformat(),
+                            input_file=doc.local_path, source_ids=[doc.source_id],
+                            parameters={"operation": "register-local-source"},
+                            metadata={"document_id": doc.document_id, "content_hash": doc.content_hash})
+                        insert_local_source_in_transaction(connection, doc, run)
+                    stored_batch = {**batch, "imported_at": datetime.now(UTC).isoformat()}
+                    connection.execute("INSERT INTO evidence_import_batches "
+                        "(import_batch_id,source_run_id,imported_at,source_run_dir,record_count,payload_hash,payload_json) "
+                        "VALUES (?,?,?,?,?,?,?)",
+                        (batch_id, run_id, stored_batch["imported_at"], batch["source_run_dir"],
+                         len(records), batch["payload_hash"], self._json(stored_batch)))
+                    for record in new_records:
+                        connection.execute("INSERT INTO evidence_records VALUES (?,?,?,?,?,?,?,?,?)",
+                            (record["record_id"], batch_id, run_id, record["record_kind"], record["subject_id"],
+                             record["source_document_id"], record["review_status"], record["payload_hash"],
+                             self._json(record)))
+                connection.commit() if apply else connection.rollback()
+            except BaseException:
+                connection.rollback()
+                raise
+        return {"new_document_count": len(new_documents), "new_record_count": len(new_records),
+                "existing_record_count": len(records) - len(new_records),
+                "inserted_record_count": len(new_records) if apply else 0,
+                "batch_created": bool(apply and not previous)}
 
     def insert_evidence_record(self, record: dict[str, Any]) -> bool:
         with closing(self.connect()) as connection:
