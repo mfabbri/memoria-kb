@@ -95,7 +95,7 @@ class EditionCampaignTests(unittest.TestCase):
                                     "--input", str(config_path), "--run-dir", str(self.root / "cli")],
                                    capture_output=True, text=True, check=False)
         self.assertEqual(completed.returncode, 2)
-        self.assertIn("Invalid authorized", completed.stderr)
+        self.assertIn("campaign ledger", completed.stderr)
 
 
 if __name__ == "__main__":

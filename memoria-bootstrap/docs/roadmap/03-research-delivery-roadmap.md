@@ -62,6 +62,16 @@ conservano ID e hash; i 60 profili dell’indice sono rimasti invariati.
 Quattro riferimenti documentali restano irrisolti. Backup verificato prima
 dell’importazione. Nessuna promozione o applicazione canonica.
 
+### Integrazione operativa R2/R3 — memoria cumulativa
+
+Il collaudo offline del ciclo cumulativo è completato. Sullo store operativo
+sono state inserite 8 associazioni documentali candidate per
+`research:purocielo:campagna-20261222`. Retrieval CLI indipendente e ripetizione
+dell'apply confermano 8 fonti recuperabili, 0 nuovi inserimenti alla ripetizione
+e stati unreviewed ed excerpt_only. I 55 record Purocielo e i 56 R4/R5 conservano
+gli hash; i 60 profili e l'indice restano invariati. Nessun claim o relazione
+storica aggiunti. R2/R3 scientifico resta aperto per le verifiche già indicate.
+
 ## Baseline verificata e riferimenti
 
 R1: `r1-istoreco-human-review-20261213` completed/passed nel planner storico.

@@ -1,5 +1,19 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+## Incremento tecnico R2/R3 — ciclo cumulativo
+
+Il checkpoint tecnico usa il ledger di campagna, `campaign-memory` e
+`campaign-extend` descritti nel [playbook](playbooks/online-source-research-review.md).
+Il retrieval conserva versioni per pista e distingue associazioni documentali,
+claim e relazioni candidate. L'apply autorizzato delle otto associazioni del
+22 dicembre ha inserito 8 record; la ripetizione ne ha inseriti 0.
+Il retrieval CLI indipendente conferma tutte le fonti nell'ambito
+`research:purocielo:campagna-20261222`, con stati unreviewed ed excerpt_only.
+I 55 record Purocielo, i 56 R4/R5 e i 60 profili canonici sono invariati.
+Nessun claim, relazione storica o promozione canonica aggiunti. Restano aperte
+le verifiche delle fonti originali e delle identità già indicate sotto.
+
+
 <!-- memoria-ops:status:start -->
 **Prossimo passo:** riprendere dai risultati e dagli originali del ciclo di
 correlazioni del 21 dicembre (rapporto sotto); verificare disponibilità e

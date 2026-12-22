@@ -285,7 +285,17 @@ def run_cli(args):
     try:
         plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
         validate_plan(plan, _policies())
-        result = run_consultation(plan, args.ledger) if args.execute else {"status": "preview", "plan_sha256": _digest(plan)}
+        if args.execute:
+            from .document_analysis.bibliographic_discovery import authorize_cli_dispatch, finish_cli_dispatch
+            authorize_cli_dispatch(args, "sources-consult", plan)
+            try:
+                result = run_consultation(plan, args.ledger)
+            except BaseException:
+                finish_cli_dispatch(args, "failed")
+                raise
+            finish_cli_dispatch(args, "completed")
+        else:
+            result = {"status": "preview", "plan_sha256": _digest(plan)}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(json.dumps({"error": str(exc)}))
         return 2

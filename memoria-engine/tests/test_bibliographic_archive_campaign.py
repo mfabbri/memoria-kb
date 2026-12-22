@@ -109,7 +109,7 @@ class ArchiveCampaignTests(unittest.TestCase):
                                  "--input", str(path), "--run-dir", str(self.root / "cli")],
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 2)
-        self.assertIn("Invalid authorized", result.stderr)
+        self.assertIn("campaign ledger", result.stderr)
 
 
 if __name__ == "__main__":

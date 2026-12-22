@@ -1954,9 +1954,23 @@ def _command_consolidate_research(args: argparse.Namespace) -> int:
         if output and (output.exists() or output == Path(args.database).resolve()):
             raise ValueError("Output must be a new file, distinct from the database")
         if args.consolidate_command == "research-retrieve":
-            report = retrieve_research(database=Path(args.database), profile_id=args.profile_id,
-                profiles_index=Path(args.profiles_index) if args.profiles_index else None,
-                entity_jsonld=Path(args.entity_jsonld) if args.entity_jsonld else None)
+            if args.source_run_id:
+                from .document_analysis.research_import import retrieve_run_research
+                report = retrieve_run_research(database=Path(args.database), run_id=args.source_run_id)
+            elif args.source_document_id:
+                from .document_analysis.research_import import retrieve_source_research
+                report = retrieve_source_research(database=Path(args.database), document_id=args.source_document_id)
+            else:
+                report = retrieve_research(database=Path(args.database), profile_id=args.profile_id,
+                    profiles_index=Path(args.profiles_index) if args.profiles_index else None,
+                    entity_jsonld=Path(args.entity_jsonld) if args.entity_jsonld else None)
+        elif args.source_associations:
+            if args.semantic_manifest or args.reconciliation or args.validation_catalog or args.receipt or args.document_preview:
+                raise ValueError("Source associations cannot be combined with other imports")
+            from caduti_fonti_report.document_analysis.research_import import prepare_source_associations
+            report = prepare_source_associations(manifest=Path(args.source_associations), database=Path(args.database),
+                run_id=args.run_id, profiles_index=Path(args.profiles_index) if args.profiles_index else None,
+                apply=args.apply, expected_payload_hash=args.expected_payload_hash)
         elif args.semantic_manifest:
             if args.reconciliation or args.validation_catalog or args.receipt or args.document_preview:
                 raise ValueError("Semantic manifest cannot be combined with claim import inputs")
@@ -3876,7 +3890,16 @@ def _command_bibliography_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+class CachedDispatchBlocked(BaseException):
+    """Prevent a cached-only replay from reaching a transport."""
+
+
+def _cached_dispatch_blocked(*args, **kwargs):
+    raise CachedDispatchBlocked("Cached run is incomplete; live campaign mandate required")
+
+
 def _command_bibliography_offline(args: argparse.Namespace) -> int:
+    dispatch_started = False
     try:
         dossier_selection = None
         if args.bibliography_command in ("review-preflight", "acquire-pdf"):
@@ -3895,6 +3918,17 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
             payload = {"decision_receipt_path": str(args.decision_receipt)}
         else:
             payload = json.loads(args.input.read_text(encoding="utf-8"))
+        from .document_analysis.bibliographic_discovery import authorize_cli_dispatch
+        cache_reports = {"bnf-search": "bnf-report.json", "google-books-search": "title-search-report.json",
+                         "archive-title-search": "title-search-report.json", "campaign-run": "report.json",
+                         "edition-campaign-run": "edition-report.json", "cross-catalog-run": "cross-catalog-report.json",
+                         "archive-campaign-run": "archive-report.json", "z3950-search": "z3950-report.json"}
+        cache_name = cache_reports.get(args.bibliography_command)
+        cached = bool(cache_name and (args.run_dir / cache_name).is_file())
+        offline_fetch = {"fetch": _cached_dispatch_blocked} if cached else {}
+        if not cached and args.bibliography_command in {"bnf-search", "google-books-search", "archive-title-search", "campaign-run",
+                "edition-campaign-run", "cross-catalog-run", "archive-campaign-run", "z3950-search", "asset-probe", "route"}:
+            dispatch_started = authorize_cli_dispatch(args, args.bibliography_command, payload)
         restoration = None
         if getattr(args, "restore_dir", None) is not None:
             from .document_analysis.bibliographic_archive_restore import restore_decision_archive
@@ -3917,7 +3951,7 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
 
             result = show_dossier(args.dossier_catalog, args.asset_id, args.archive_sha256)
         elif args.bibliography_command == "bnf-search":
-            report = run_bnf_search(payload, args.run_dir)
+            report = run_bnf_search(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "bnf-report.json"), "status": report["status"],
                       "requests": report["requests"], "record_count": report["record_count"],
                       "records_read": report["records_read"], "claim_eligible": False}
@@ -3984,9 +4018,10 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
         elif args.bibliography_command == "independent-edition-record":
             result = inspect_independent_edition_record(payload)
         elif args.bibliography_command == "z3950-search":
-            report = run_z3950_search(payload, args.run_dir)
+            report = run_z3950_search(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "z3950-report.json"), "status": report["status"],
                       "requests": report["requests"], "record_count": report["record_count"],
+                      "operation_upper_bound": report.get("operation_upper_bound"),
                       "records_read": report["records_read"], "claim_eligible": report["claim_eligible"]}
         elif args.bibliography_command == "z3950-inspect":
             packet = inspect_z3950_records(payload)
@@ -4014,7 +4049,7 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
         elif args.bibliography_command == "pilot-evaluate":
             result = evaluate_pilot(payload)
         elif args.bibliography_command == "edition-campaign-run":
-            report = run_edition_campaign(payload, args.run_dir)
+            report = run_edition_campaign(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "edition-report.json"),
                       "metrics": report["metrics"], "evaluation": report["evaluation"]}
         elif args.bibliography_command in ("google-books-search", "archive-title-search"):
@@ -4023,17 +4058,17 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
             expected_source = "google_books" if args.bibliography_command == "google-books-search" else "internet_archive"
             if payload.get("source_id") != expected_source:
                 raise ValueError("Source differs from the selected title search command")
-            report = run_title_search(payload, args.run_dir)
+            report = run_title_search(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "title-search-report.json"),
                       "status": report["status"],
                       "metrics": report["metrics"], "search_outcomes": report["search_outcomes"],
                       "metadata_outcomes": report["metadata_outcomes"]}
         elif args.bibliography_command == "cross-catalog-run":
-            report = run_cross_catalog(payload, args.run_dir)
+            report = run_cross_catalog(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "cross-catalog-report.json"),
                       "metrics": report["metrics"], "evaluation": report["evaluation"]}
         elif args.bibliography_command == "archive-campaign-run":
-            report = run_archive_campaign(payload, args.run_dir)
+            report = run_archive_campaign(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "archive-report.json"),
                       "metrics": report["metrics"], "evaluation": report["evaluation"]}
         elif args.bibliography_command == "edition-resolve":
@@ -4053,7 +4088,7 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
         elif args.bibliography_command == "citation-packet":
             result = citation_packet(payload, args.database)
         elif args.bibliography_command == "campaign-run":
-            report = run_campaign(payload, args.run_dir)
+            report = run_campaign(payload, args.run_dir, **offline_fetch)
             result = {"report": str(args.run_dir / "report.json"), "metrics": report["metrics"],
                       "outcomes": [{"query": o["query"], "status": o["status"]} for o in report["outcomes"]]}
         elif args.bibliography_command == "asset-probe":
@@ -4081,6 +4116,13 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
                                          args.attempt_id, max_attempts=payload["max_attempts"], outcome=args.outcome)
         elif args.bibliography_command == "campaign-status":
             result = campaign_status(args.database, payload["campaign_id"])
+        elif args.bibliography_command == "campaign-memory":
+            from .document_analysis.bibliographic_discovery import campaign_memory
+            result = campaign_memory(args.database, payload["campaign_id"])
+        elif args.bibliography_command == "campaign-extend":
+            from .document_analysis.bibliographic_discovery import extend_campaign
+            result = extend_campaign(args.database, payload["campaign_id"], payload["attempt_id"],
+                                     payload["runner"], payload["payload"], payload["track_id"])
         elif args.bibliography_command == "campaign-plan":
             result = campaign_plan(payload)
         elif args.bibliography_command == "campaign-request":
@@ -4089,7 +4131,17 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
                                               max_requests=payload["max_requests"])
         else:
             result = catalog_query(args.catalog, payload["term"])
+        if dispatch_started:
+            from .document_analysis.bibliographic_discovery import finish_cli_dispatch
+            finish_cli_dispatch(args, "failed" if result.get("status") in {"failed", "error", "incomplete"} else "completed")
+            dispatch_started = False
+    except CachedDispatchBlocked as exc:
+        print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
+        return 2
     except (OSError, ValueError, KeyError, IndexError, TypeError, sqlite3.Error) as exc:
+        if dispatch_started:
+            from .document_analysis.bibliographic_discovery import finish_cli_dispatch
+            finish_cli_dispatch(args, "failed")
         print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
         return 2
     if dossier_selection is not None:
@@ -4207,10 +4259,23 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--catalog", type=Path, help="Nuovo snapshot JSON separato dal DB probatorio.")
         if name in ("campaign", "campaign-status", "campaign-request"):
             command.add_argument("--database", required=True, type=Path, help="Ledger SQLite discovery separato.")
+        if name in ("bnf-search", "google-books-search", "archive-title-search", "campaign-run", "edition-campaign-run",
+                    "cross-catalog-run", "archive-campaign-run", "z3950-search", "asset-probe", "route"):
+            from .document_analysis.bibliographic_discovery import add_campaign_arguments
+            add_campaign_arguments(command)
         if name == "campaign":
             command.add_argument("--attempt-id", required=True)
             command.add_argument("--outcome", choices=("completed", "failed", "cancelled"))
         command.set_defaults(handler=_command_bibliography_offline)
+
+    memory_command = bibliography_subparsers.add_parser("campaign-memory", help="Consolida il retrieval iniziale del mandato.")
+    memory_command.add_argument("--input", type=Path, required=True)
+    memory_command.add_argument("--database", type=Path, required=True)
+    memory_command.set_defaults(handler=_command_bibliography_offline)
+    extend_command = bibliography_subparsers.add_parser("campaign-extend", help="Aggiunge una pista al mandato persistito.")
+    extend_command.add_argument("--input", type=Path, required=True)
+    extend_command.add_argument("--database", type=Path, required=True)
+    extend_command.set_defaults(handler=_command_bibliography_offline)
 
     for command_name, command_help, handler in (
         ("data-root", "Stampa il data root risolto.", _command_data_root),
@@ -4548,6 +4613,8 @@ def build_parser() -> argparse.ArgumentParser:
     research_import.add_argument("--validation-catalog", default="", help="Catalogo isolato usato dalla riconciliazione.")
     research_import.add_argument("--reconciliation", default="")
     research_import.add_argument("--semantic-manifest", default="", help="Manifest con digest degli artefatti semantici.")
+    research_import.add_argument("--source-associations", default="")
+    research_import.add_argument("--profiles-index", default="")
     research_import.add_argument("--expected-payload-hash", default="", help="Digest della preview autorizzata per l'import semantico.")
     research_import.add_argument("--receipt", action="append", default=[])
     research_import.add_argument("--document-preview", action="append", default=[])
@@ -4557,7 +4624,10 @@ def build_parser() -> argparse.ArgumentParser:
     research_import.set_defaults(handler=_command_consolidate_research)
     research_retrieve = consolidate_subparsers.add_parser("research-retrieve", help="Retrieve stored evidence for an exact profile ID.")
     research_retrieve.add_argument("--database", required=True)
-    research_retrieve.add_argument("--profile-id", required=True)
+    retrieval_id = research_retrieve.add_mutually_exclusive_group(required=True)
+    retrieval_id.add_argument("--profile-id")
+    retrieval_id.add_argument("--source-document-id")
+    retrieval_id.add_argument("--source-run-id")
     research_retrieve.add_argument("--profiles-index", default="", help="Indice JSON-LD operativo dei profili.")
     research_retrieve.add_argument("--entity-jsonld", default="", help="Identità PlaceResearchIdentity o HistoricalEvent da raccordare per ID.")
     research_retrieve.add_argument("--output-json", default="")

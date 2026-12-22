@@ -44,6 +44,8 @@ def register_sources_group(
     consult.add_argument("--plan", required=True, help="Piano JSON con URL, fonti, consenso e budget.")
     consult.add_argument("--ledger", required=True, help="Ledger condiviso esterno al repository.")
     consult.add_argument("--execute", action="store_true", help="Esegue la consultazione prevista dal piano.")
+    from .document_analysis.bibliographic_discovery import add_campaign_arguments
+    add_campaign_arguments(consult)
     consult.set_defaults(handler=consultation_run)
 
     from .german_docs_research import run_cli as german_docs_run
@@ -58,6 +60,7 @@ def register_sources_group(
     german_docs.add_argument("--catalog-only", action="store_true", help="Restituisce i titoli corrispondenti senza scaricare pagine.")
     german_docs.add_argument("--output", required=True, help="Nuova directory esterna al repository per il run.")
     german_docs.add_argument("--execute", action="store_true", help="Autorizza le richieste pubbliche circoscritte.")
+    add_campaign_arguments(german_docs)
     german_docs.set_defaults(handler=german_docs_run)
 
     sources_offline = sources_subparsers.add_parser("offline", help="Orientamento read-only sulle fonti offline.")

@@ -71,7 +71,7 @@ def _fetch(config: dict) -> dict:
 
 
 def run_z3950_search(config: dict, run_dir: Path, *, fetch: Callable[[dict], dict] = _fetch) -> dict:
-    """Charge one request before dispatch; never repeat an interrupted attempt."""
+    """Keep the native search ledger and bound all outgoing protocol operations."""
     _validate(config)
     run_dir.mkdir(parents=True, exist_ok=True)
     report_path = run_dir / "z3950-report.json"
@@ -98,13 +98,16 @@ def run_z3950_search(config: dict, run_dir: Path, *, fetch: Callable[[dict], dic
     ledger = {"type": "Z3950AccessLedger", "source_id": "opac_sbn", "config_sha256": digest,
               "attempts": [{"attempt": 1, "at": datetime.now(UTC).isoformat(), "status": "dispatched"}],
               "max_requests": 1, "max_records": config["max_records"],
+              "operation_upper_bound": 3 + config["max_records"],
+              "operation_bound_basis": "init + search + at most one present per record + close",
               "max_present_operations": config["max_records"],
               "further_attempts_authorized": False}
     ledger["start_index"] = start_index
     ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
     report = {"type": "Z3950BibliographicSearchReport", "source_id": "opac_sbn",
-              "config_sha256": digest, "query": config["query"], "requests": 1,
-              "request_scope": "search_operation_only",
+              "config_sha256": digest, "query": config["query"], "requests": 3 + config["max_records"],
+              "search_requests": 1, "request_scope": "conservative_protocol_upper_bound",
+              "operation_upper_bound": 3 + config["max_records"],
               "max_present_operations": config["max_records"],
               "record_count": None, "records_read": 0, "record": None, "records": [],
               "start_index": start_index,

@@ -243,10 +243,18 @@ def campaign_checkpoint(db_path: Path, campaign_id: str, config: dict, attempt_i
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, config_hash TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS attempts (campaign_id TEXT, attempt_id TEXT, status TEXT, created_at TEXT, PRIMARY KEY(campaign_id,attempt_id))")
+        db.execute("CREATE TABLE IF NOT EXISTS campaign_mandates (campaign_id TEXT PRIMARY KEY, payload TEXT NOT NULL, max_attempts INTEGER NOT NULL)")
         config_hash = _digest(config)
         db.execute("INSERT OR IGNORE INTO campaigns VALUES (?,?)", (campaign_id, config_hash))
         if db.execute("SELECT config_hash FROM campaigns WHERE id=?", (campaign_id,)).fetchone()[0] != config_hash:
             raise ValueError("Campaign config changed")
+        mandate = db.execute("SELECT payload,max_attempts FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()
+        if mandate and (json.loads(mandate[0]) != config or mandate[1] != max_attempts):
+            raise ValueError("Campaign mandate changed")
+        if not mandate:
+            if db.execute("SELECT 1 FROM attempts WHERE campaign_id=? LIMIT 1", (campaign_id,)).fetchone():
+                raise ValueError("Legacy campaign has no persisted mandate")
+            db.execute("INSERT INTO campaign_mandates VALUES (?,?,?)", (campaign_id, json.dumps(config, sort_keys=True), max_attempts))
         row = db.execute("SELECT status FROM attempts WHERE campaign_id=? AND attempt_id=?", (campaign_id, attempt_id)).fetchone()
         used = db.execute("SELECT COUNT(*) FROM attempts WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
         if outcome is not None:
@@ -272,16 +280,23 @@ def campaign_checkpoint(db_path: Path, campaign_id: str, config: dict, attempt_i
 def campaign_status(db_path: Path, campaign_id: str) -> dict:
     if not db_path.exists():
         raise ValueError("Campaign ledger does not exist")
-    with closing(sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         config_row = db.execute("SELECT config_hash FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
         if config_row is None:
             raise ValueError("Unknown campaign")
         rows = db.execute("SELECT attempt_id,status FROM attempts WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall()
         request_table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='requests'").fetchone()
         requests_consumed = db.execute("SELECT COUNT(*) FROM requests WHERE campaign_id=?", (campaign_id,)).fetchone()[0] if request_table else 0
+        mandate_table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_mandates'").fetchone()
+        mandate_row = db.execute("SELECT payload FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone() if mandate_table else None
+        limit = json.loads(mandate_row[0]).get("max_requests") if mandate_row else None
+        memory_table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_memory'").fetchone()
+        memory = db.execute("SELECT digest FROM campaign_memory WHERE campaign_id=?", (campaign_id,)).fetchone() if memory_table else None
     return {"campaign_id": campaign_id, "config_sha256": config_row[0],
             "attempts": [{"attempt_id": item, "status": status} for item, status in rows],
             "attempts_consumed": len(rows), "requests_consumed": requests_consumed,
+            "max_requests": limit, "requests_remaining": limit - requests_consumed if type(limit) is int else None,
+            "memory_checkpoint_sha256": memory[0] if memory else None,
             "execution_allowed": False}
 
 
@@ -304,6 +319,9 @@ def reserve_campaign_request(db_path: Path, campaign_id: str, attempt_id: str,
         raise ValueError("Invalid request reservation")
     with closing(sqlite3.connect(db_path, timeout=10, isolation_level=None)) as db:
         db.execute("BEGIN IMMEDIATE")
+        mandate = _mandate(db, campaign_id)
+        if type(mandate.get("max_requests")) is not int or max_requests != mandate["max_requests"]:
+            raise ValueError("Request limit must match persisted mandate")
         db.execute("CREATE TABLE IF NOT EXISTS requests (campaign_id TEXT, request_id TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,request_id))")
         attempt = db.execute("SELECT status FROM attempts WHERE campaign_id=? AND attempt_id=?", (campaign_id, attempt_id)).fetchone()
         if attempt is None or attempt[0] != "reserved":
@@ -324,6 +342,262 @@ def reserve_campaign_request(db_path: Path, campaign_id: str, attempt_id: str,
     return {"campaign_id": campaign_id, "attempt_id": attempt_id, "request_id": request_id,
             "status": status, "requests_consumed": used, "max_requests": max_requests,
             "execution_allowed": False}
+
+
+def dispatch_digest(payload: object) -> str:
+    return _digest(payload)
+
+
+def campaign_memory(db_path: Path, campaign_id: str) -> dict:
+    """Retrieve exact canonical identities and persist the track-to-memory checkpoint."""
+    from .research_import import retrieve_research
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        config = _mandate(db, campaign_id)
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_memory'").fetchone()
+        previous = db.execute("SELECT digest FROM campaign_memory WHERE campaign_id=?", (campaign_id,)).fetchone() if exists else None
+    spec = config.get("memory", {})
+    tracks = spec.get("tracks")
+    if not isinstance(tracks, dict) or not tracks or not spec.get("profiles_index"):
+        raise ValueError("Mandate requires canonical profiles and selected tracks")
+    results = {}
+    for track, ids in sorted(tracks.items()):
+        if not track or not isinstance(ids, list) or not ids or len(ids) != len(set(ids)):
+            raise ValueError("Each track requires distinct exact profile IDs")
+        for profile in ids:
+            if profile not in results:
+                entity_path = spec.get("entities", {}).get(profile)
+                view = retrieve_research(database=Path(spec["database"]), profile_id=profile,
+                                         profiles_index=Path(spec["profiles_index"]),
+                                         entity_jsonld=Path(entity_path) if entity_path else None)
+                if view["canonical_profile"] is None and view["research_entity"] is None:
+                    raise ValueError("Unknown canonical profile: " + profile)
+                results[profile] = {"record_ids": [r["record_id"] for r in view["stored_records"]],
+                                    "view_sha256": _digest(view), "record_count": view["record_count"],
+                                    "memory": {key: view[key] for key in (
+                                        "canonical_profile", "research_entity", "documents", "associated_sources",
+                                        "candidate_evidence_claims", "candidate_profile_updates",
+                                        "candidate_entity_relationships", "profile_patch_artifacts",
+                                        "claim_decisions", "conflicts")}}
+    snapshot = {"campaign_id": campaign_id, "tracks": tracks, "profiles": results,
+                "config_sha256": _digest(config)}
+    with closing(sqlite3.connect(db_path, timeout=30, isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS campaign_memory (campaign_id TEXT PRIMARY KEY, digest TEXT NOT NULL, payload TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS campaign_memory_versions (campaign_id TEXT, digest TEXT, payload TEXT NOT NULL, PRIMARY KEY(campaign_id,digest))")
+        prior = db.execute("SELECT digest FROM campaign_memory WHERE campaign_id=?", (campaign_id,)).fetchone()
+        digest = _digest(snapshot)
+        if prior != previous and prior != (digest,):
+            raise ValueError("Campaign memory changed concurrently; retrieve again")
+        encoded = json.dumps(snapshot, sort_keys=True)
+        db.execute("INSERT OR IGNORE INTO campaign_memory_versions VALUES (?,?,?)", (campaign_id, digest, encoded))
+        db.execute("INSERT OR REPLACE INTO campaign_memory VALUES (?,?,?)", (campaign_id, digest, encoded))
+        db.commit()
+    return {**snapshot, "checkpoint_sha256": digest}
+
+
+def guarded_dispatch(db_path: Path, campaign_id: str, attempt_id: str, runner: str,
+                     payload: dict, cost: int, execute: Callable):
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        config = _mandate(db, campaign_id)
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_memory'").fetchone()
+        row = db.execute("SELECT digest,payload FROM campaign_memory WHERE campaign_id=?", (campaign_id,)).fetchone() if exists else None
+        if not row:
+            raise ValueError("Initial research-retrieve checkpoint required")
+        snapshot = json.loads(row[1])
+        approved = _approved_dispatch(db, config, campaign_id, attempt_id)
+        if (_digest(snapshot) != row[0] or snapshot.get("config_sha256") != _digest(config)
+                or approved.get("track_id") not in snapshot["tracks"]):
+            raise ValueError("Dispatch must be linked to a retrieved campaign track")
+    reservation = reserve_campaign_cost(db_path, campaign_id, attempt_id, runner, payload, cost)
+    if reservation["status"] != "reserved":
+        raise ValueError("Dispatch blocked: " + reservation["status"])
+    return execute()
+
+
+def bounded_runner_cost(runner: str, payload: dict) -> int:
+    """Conservative bounds in external operations, including secondary calls."""
+    if runner == "route":
+        if not payload.get("execute_live") or not payload.get("live_authorized"):
+            return 0
+        return bounded_runner_cost("campaign-run", payload.get("campaign", {}))
+    if runner == "asset-probe":
+        return 1
+    if runner == "bnf-search":
+        return 1
+    if runner == "z3950-search":
+        n = payload.get("max_records")
+        if type(n) is not int or not 1 <= n <= 10:
+            raise ValueError("Invalid SBN operation bound")
+        return 3 + n
+    if runner in {"campaign-run", "edition-campaign-run", "cross-catalog-run",
+                  "google-books-search", "archive-title-search"}:
+        n = payload.get("max_requests")
+        if type(n) is not int or not 1 <= n <= 200:
+            raise ValueError("Explicit bounded request budget required")
+        return n
+    if runner == "archive-campaign-run":
+        if payload.get("max_search_requests") != 4 or payload.get("max_metadata_requests") != 2:
+            raise ValueError("Invalid archive bound")
+        return 6
+    if runner == "sources-consult":
+        n = payload.get("max_requests")
+        if type(n) is not int or not 1 <= n <= 100:
+            raise ValueError("Invalid consultation bound")
+        return n
+    if runner == "german-docs-research":
+        n = payload.get("max_pages")
+        if type(n) is not int or not 1 <= n <= 3:
+            raise ValueError("Invalid page bound")
+        return 6 + (0 if payload.get("catalog_only") else n)
+    raise ValueError("Runner has no reliable campaign bound: " + runner)
+
+
+def authorize_cli_dispatch(args, runner: str, payload: dict) -> bool:
+    cost = bounded_runner_cost(runner, payload)
+    if not cost:
+        return False
+    if not all(getattr(args, name, None) for name in ("campaign_ledger", "campaign_id", "campaign_attempt")):
+        raise ValueError("Live dispatch requires campaign ledger, ID and attempt")
+    try:
+        guarded_dispatch(Path(args.campaign_ledger), args.campaign_id, args.campaign_attempt,
+                         runner, payload, cost, lambda: None)
+    except sqlite3.Error as exc:
+        raise ValueError("Campaign ledger unavailable or incomplete") from exc
+    return True
+
+
+def finish_cli_dispatch(args, outcome: str) -> None:
+    if outcome not in {"completed", "failed"}:
+        raise ValueError("Invalid dispatch outcome")
+    with closing(sqlite3.connect(Path(args.campaign_ledger), timeout=30, isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("UPDATE attempts SET status=? WHERE campaign_id=? AND attempt_id=? AND status='reserved'",
+                   (outcome, args.campaign_id, args.campaign_attempt))
+        db.commit()
+
+
+def add_campaign_arguments(parser):
+    parser.add_argument("--campaign-ledger")
+    parser.add_argument("--campaign-id")
+    parser.add_argument("--campaign-attempt")
+
+
+def _mandate(db, campaign_id: str) -> dict:
+    row = db.execute("SELECT payload FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()
+    if not row:
+        raise ValueError("Persisted campaign mandate required")
+    return json.loads(row[0])
+
+
+def _approved_dispatch(db, config: dict, campaign_id: str, attempt_id: str) -> dict:
+    initial = config.get("dispatches", {}).get(attempt_id)
+    if initial:
+        return initial
+    table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_dispatches'").fetchone()
+    row = db.execute("SELECT payload FROM campaign_dispatches WHERE campaign_id=? AND attempt_id=?",
+                     (campaign_id, attempt_id)).fetchone() if table else None
+    return json.loads(row[0]) if row else {}
+
+
+def extend_campaign(db_path: Path, campaign_id: str, attempt_id: str, runner: str,
+                    payload: dict, track_id: str) -> dict:
+    """Append a bounded attempt within the persisted mandate without changing its limit."""
+    cost = bounded_runner_cost(runner, payload)
+    if not db_path.is_file() or not attempt_id or cost < 1:
+        raise ValueError("Existing campaign and bounded attempt required")
+    if runner == "sources-consult":
+        sources = {i.get("source_id") for i in payload.get("items", [])}
+    elif runner == "german-docs-research":
+        sources = {"german_docs_in_russia_wwii"}
+    elif runner == "route":
+        sources = {payload.get("campaign", {}).get("source_id")}
+    else:
+        sources = {payload.get("source_id")}
+    with closing(sqlite3.connect(db_path, timeout=30, isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        config = _mandate(db, campaign_id)
+        if (runner not in config.get("allowed_runners", []) or not sources or None in sources
+                or not sources.issubset(set(config.get("allowed_sources", [])))
+                or track_id not in config.get("memory", {}).get("tracks", {})):
+            raise ValueError("Attempt outside persisted campaign scope")
+        approved = {"runner": runner, "payload_sha256": dispatch_digest(payload), "max_cost": cost, "track_id": track_id}
+        prior = _approved_dispatch(db, config, campaign_id, attempt_id)
+        if prior:
+            if prior != approved:
+                raise ValueError("Attempt ID already bound to another dispatch")
+            return {"status": "already_registered", "attempt_id": attempt_id}
+        limit = db.execute("SELECT max_attempts FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
+        count = db.execute("SELECT COUNT(*) FROM attempts WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
+        if count >= limit:
+            return {"status": "attempt_budget_exhausted", "attempt_id": attempt_id}
+        db.execute("CREATE TABLE IF NOT EXISTS campaign_dispatches (campaign_id TEXT, attempt_id TEXT, payload TEXT NOT NULL, PRIMARY KEY(campaign_id,attempt_id))")
+        db.execute("INSERT INTO campaign_dispatches VALUES (?,?,?)", (campaign_id, attempt_id, json.dumps(approved, sort_keys=True)))
+        db.execute("INSERT INTO attempts VALUES (?,?,?,?)", (campaign_id, attempt_id, "reserved", datetime.now(UTC).isoformat()))
+        db.commit()
+    return {"status": "reserved", "attempt_id": attempt_id, "max_cost": cost}
+
+
+def _dispatch_keys(runner: str, payload: dict) -> list[str]:
+    if runner == "route":
+        return _dispatch_keys("campaign-run", payload.get("campaign", {}))
+    if runner == "sources-consult":
+        values = [["url", item.get("url")] for item in payload.get("items", [])]
+    elif runner == "german-docs-research":
+        values = [["german_docs_in_russia_wwii", payload.get("inventory"), payload.get("collection_term"),
+                   payload.get("terms"), payload.get("start_page"), payload.get("max_pages")]]
+    elif runner in {"google-books-search", "archive-title-search", "archive-campaign-run"}:
+        values = [[payload.get("source_id"), title] for title in payload.get("titles", [])]
+    elif runner in {"campaign-run", "z3950-search", "bnf-search"}:
+        queries = payload.get("queries") or [payload.get("query")]
+        values = [[payload.get("source_id"), query] for query in queries]
+    elif runner == "asset-probe":
+        values = [["url", payload.get("url")]]
+    else:
+        values = [[runner, payload]]
+    return sorted({_digest(value) for value in values} or {_digest([runner, payload])})
+
+
+def reserve_campaign_cost(db_path: Path, campaign_id: str, attempt_id: str,
+                          runner: str, payload: dict, cost: int) -> dict:
+    """Reserve the full upper bound once, before a runner can dispatch."""
+    if not db_path.is_file() or type(cost) is not int or cost < 1:
+        raise ValueError("Existing ledger and positive bounded cost required")
+    with closing(sqlite3.connect(db_path, timeout=30, isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        config = _mandate(db, campaign_id)
+        limit = config.get("max_requests")
+        approved = _approved_dispatch(db, config, campaign_id, attempt_id)
+        if (type(limit) is not int or limit < 0 or not isinstance(approved, dict)
+                or approved.get("runner") != runner or approved.get("payload_sha256") != dispatch_digest(payload)
+                or type(approved.get("max_cost")) is not int or cost > approved["max_cost"]):
+            raise ValueError("Dispatch differs from persisted mandate")
+        attempt = db.execute("SELECT status FROM attempts WHERE campaign_id=? AND attempt_id=?",
+                             (campaign_id, attempt_id)).fetchone()
+        db.execute("CREATE TABLE IF NOT EXISTS requests (campaign_id TEXT, request_id TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,request_id))")
+        db.execute("CREATE TABLE IF NOT EXISTS dispatch_keys (campaign_id TEXT, resource_key TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,resource_key))")
+        keys = _dispatch_keys(runner, payload)
+        prefix = "dispatch:" + dispatch_digest([runner, payload]) + ":"
+        used = db.execute("SELECT COUNT(*) FROM requests WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
+        prior = db.execute("SELECT 1 FROM requests WHERE campaign_id=? AND request_id=?",
+                           (campaign_id, prefix + "0")).fetchone()
+        replay = any(db.execute("SELECT 1 FROM dispatch_keys WHERE campaign_id=? AND resource_key=?",
+                                (campaign_id, key)).fetchone() for key in keys)
+        if prior or replay:
+            status = "already_reserved"
+        elif not attempt or attempt[0] != "reserved":
+            raise ValueError("Dispatch needs a reserved attempt")
+        elif used + cost > limit:
+            status = "budget_exhausted"
+        else:
+            db.executemany("INSERT INTO requests VALUES (?,?,?)",
+                           [(campaign_id, prefix + str(i), attempt_id) for i in range(cost)])
+            db.executemany("INSERT INTO dispatch_keys VALUES (?,?,?)",
+                           [(campaign_id, key, attempt_id) for key in keys])
+            used += cost
+            status = "reserved"
+        db.commit()
+    return {"status": status, "requests_consumed": used, "max_requests": limit,
+            "reserved_cost": cost if status == "reserved" else 0}
 
 
 def catalog_query(path: Path, term: str) -> dict:
