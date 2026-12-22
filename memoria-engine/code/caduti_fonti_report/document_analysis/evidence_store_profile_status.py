@@ -301,6 +301,7 @@ def _record_profile_ids(record: dict[str, Any]) -> set[str]:
     candidates = set(store_record.profile_ids())
     payload = store_record.payload
     candidates.update(list_strings(payload.get("accepted_candidate_profile_ids")))
+    candidates.update(list_strings(payload.get("retrieval_scope_ids")))
     return {value for value in candidates if value}
 
 

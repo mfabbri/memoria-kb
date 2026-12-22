@@ -907,4 +907,25 @@ Get-Content -Path "$VaultRun\10_Output\MVP_Pilot_Review.md" -TotalCount 260
   nel report: le schede acquisite vanno processate in una seconda run con
   `-InputRootDir` puntato al sottoinsieme creato.
 
+## Import e retrieval semantico
+
+Usare `consolidate research-import --semantic-manifest MANIFEST --database DB --run-id ID`
+per la preview. Il manifest `SemanticResearchBundleManifest` elenca in
+`artifacts` coppie `path`, `sha256` dei set di aggiornamenti, relazioni e
+patch preview; `attachments` conserva altri originali e manifest. I percorsi
+relativi sono risolti rispetto al manifest. Gli originali sono archiviati
+integralmente nello store insieme ai riferimenti e ai digest.
+
+Solo dopo autorizzazione della preview aggiungere `--apply --expected-payload-hash
+DIGEST` con il digest del batch approvato. Gli ID di documento assenti dal
+catalogo restano irrisolti. La transazione non registra documenti o applica patch.
+Ripetere lo stesso batch non aggiunge record.
+
+Usare `consolidate research-retrieve --database DB --profile-id ID
+--profiles-index INDEX --output-json NUOVO_FILE` per unire il profilo JSON-LD
+alle evidenze. L’indice è opzionale; il confronto usa ID esatti.
+`--entity-jsonld FILE` aggiunge una identità di luogo o evento con lo stesso ID.
+Il mapping dei luoghi conserva l’identità originale; le relazioni e le patch
+restano candidate e artefatti di workflow.
+
 

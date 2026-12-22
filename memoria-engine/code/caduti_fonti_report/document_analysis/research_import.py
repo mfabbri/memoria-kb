@@ -160,13 +160,15 @@ def prepare_research_import(*, reconciliation: Path, validation_catalog: Path, r
             "canonical_write_allowed": False, "profile_write_allowed": False, "claim_promotion_allowed": False}
 
 
-def retrieve_research(*, database: Path, profile_id: str) -> dict:
+def retrieve_research(*, database: Path, profile_id: str, profiles_index: Path | None = None,
+                      entity_jsonld: Path | None = None) -> dict:
     from .evidence_store_profile_status import _fetch_profile_records
     if not database.is_file() or not profile_id.strip():
         raise ValueError("Existing database and exact profile ID required")
     records = _fetch_profile_records(db_path=database, profile_id=profile_id, limit=0, source_run_ids=[])
     documents, decisions, conflicts = [], [], []
     receipts = []
+    updates, relationships, patches, artifacts = [], [], [], []
     for record in records:
         payload = record["payload"]
         kind = record["record_kind"]
@@ -189,10 +191,45 @@ def retrieve_research(*, database: Path, profile_id: str) -> dict:
                               "observations": payload.get("observations", []),
                               "source_independence": payload.get("source_independence", "unassessed"),
                               "identity_review_status": payload.get("identity_review_status", "unreviewed")})
+        elif kind == "candidate_profile_update":
+            updates.append(payload)
+        elif kind == "candidate_entity_relationship":
+            relationships.append(payload)
+        elif kind == "profile_patch_artifact":
+            patches.append(payload)
+        elif kind == "workflow_artifact":
+            artifacts.append({k: v for k, v in payload.items() if k != "original_base64"})
+    canonical = None
+    if profiles_index is not None:
+        from caduti_fonti_report.profile_repository import ProfileRepository
+        repo = ProfileRepository(profiles_index)
+        entries = [e for e in repo.list_entries() if e.profile_id == profile_id]
+        if len(entries) > 1:
+            raise ValueError("Duplicate canonical profile ID")
+        if entries:
+            canonical = repo.load_entry_jsonld(entries[0])
+    entity = None
+    if entity_jsonld is not None:
+        from .semantic_bundle import event_identity, place_identity_to_place
+        original = _object(entity_jsonld)
+        if original.get("@type") == "PlaceResearchIdentity":
+            entity = place_identity_to_place(original)
+            key = entity["place_id"]
+        elif original.get("@type") == "HistoricalEvent":
+            key = event_identity(original)
+            entity = original
+        else:
+            raise ValueError("Expected PlaceResearchIdentity or HistoricalEvent")
+        if key != profile_id:
+            raise ValueError("Entity identifier does not match requested ID")
     return {"@type": "ResearchMemoryView", "schema_version": "1.0", "profile_ids": [profile_id],
             "source_database": str(database.resolve()), "source_mode": "evidence_store",
             "session_count": len(receipts), "documents": documents, "claim_decisions": decisions,
             "conflicts": conflicts, "feedback_outcomes": [], "source_document_lineage": [],
             "evidence_quote_checks": [], "feedback_state": "not_provided",
+            "canonical_profile": canonical, "candidate_profile_updates": updates,
+            "research_entity": entity,
+            "candidate_entity_relationships": relationships, "profile_patch_artifacts": patches,
+            "workflow_artifacts": artifacts,
             "stored_records": records, "record_count": len(records), "preview_only": True,
             "canonical_write_allowed": False, "claim_promotion_allowed": False}

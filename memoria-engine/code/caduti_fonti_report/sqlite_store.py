@@ -328,7 +328,7 @@ class SQLiteEvidenceStore:
         from .document_analysis.local_source_registration import insert_local_source_in_transaction
         from .models import SearchRun
 
-        if not records or not documents or not self.db_path.is_file():
+        if not records or not self.db_path.is_file():
             raise ValueError("An existing database and nonempty research bundle are required")
         uri = self.db_path.resolve().as_uri() + ("?mode=rw" if apply else "?mode=ro")
         with closing(sqlite3.connect(uri, uri=True)) as connection:

@@ -22,6 +22,9 @@ PLACE_UPDATE_FIELDS = {
 def build_candidate_place_updates(*, candidate_claims_json: Path, place_jsonld: Path) -> dict[str, Any]:
     """Build review candidates without modifying the selected Place or its claims."""
     place_payload = _load_object(place_jsonld)
+    if place_payload.get("@type") == "PlaceResearchIdentity":
+        from .document_analysis.semantic_bundle import place_identity_to_place
+        place_payload = place_identity_to_place(place_payload)
     if place_payload.get("@type") != "Place":
         raise ValueError("Expected a Place JSON-LD document.")
     place_id = _text(place_payload.get("place_id") or place_payload.get("@id"))

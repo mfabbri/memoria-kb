@@ -51,9 +51,16 @@ selezionato automaticamente; nessun consenso deriva dalla roadmap.
 | R1 Istoreco | Passaggi, claim, review, feedback o rinvio motivato | Incremento review concluso; feedback residuo aperto |
 | R2 corpus | 10 nuovi SourceDocument utili con retrieval verificato; tre famiglie indipendenti come target | Dossier incrementato con passaggi del DOCX locale e lettura preliminare di una scheda Partigiani d'Italia già registrata; review della scheda e segnatura originaria aperte |
 | R3 Purocielo | Cinque profili, dossier, lacune, review e feedback | Dossier ampliato; trascrizione manuale parziale della scheda Andreoli accettata via CLI, senza claim o promozione; segnatura/fondo, divergenze ed edizioni originali ancora da verificare |
-| R4 entità | Relazioni candidate persone/luoghi/eventi/formazioni/documenti | Dopo primi dossier, provenance e divergenze preservate |
-| R5 workflow | Eliminare il gap dominante osservato su casi reali | Nessun nuovo framework preventivo |
+| R4 entità | Relazioni candidate persone/luoghi/eventi/formazioni/documenti | Persistenza e retrieval delle relazioni candidate verificati sul caso Purocielo; identità e review restano aperte |
+| R5 workflow | Eliminare il gap dominante osservato su casi reali | Import semantico atomico e retrieval integrato verificati sullo store operativo; review scientifica ancora aperta |
 | R6 governance | KPI per documento utile, claim revisionato e dossier | Misure osservate, nessuna riscrittura dello storico |
+
+Il collaudo operativo R4/R5 ha confermato 29 aggiornamenti candidati,
+12 relazioni, 2 patch conservate come artefatti e 13 originali o manifest.
+La ripetizione ha inserito zero record. I 55 record Purocielo preesistenti
+conservano ID e hash; i 60 profili dell’indice sono rimasti invariati.
+Quattro riferimenti documentali restano irrisolti. Backup verificato prima
+dell’importazione. Nessuna promozione o applicazione canonica.
 
 ## Baseline verificata e riferimenti
 

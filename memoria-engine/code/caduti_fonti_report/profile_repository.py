@@ -54,6 +54,14 @@ class ProfileRepository:
         profile.metadata.setdefault("profiles_index", str(self.index_path))
         return profile
 
+    def load_entry_jsonld(self, entry: ProfileIndexEntry) -> dict:
+        path = self.root_dir / entry.file
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        profile = profile_from_jsonld(payload)
+        if profile.profile_id != entry.profile_id:
+            raise ValueError("Profile index and document identifiers differ")
+        return payload
+
     def _filter_entries(self, *, profile_id: str, name_filter: str) -> list[ProfileIndexEntry]:
         profile_id = profile_id.strip()
         name_filter = name_filter.strip()
