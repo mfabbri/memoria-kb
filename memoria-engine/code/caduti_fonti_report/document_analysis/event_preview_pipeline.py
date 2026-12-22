@@ -111,7 +111,8 @@ def _validate_event_inputs(index_path: Path, event_path: Path, claims_path: Path
     if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
         raise ValueError("The preview requires an index containing exactly one event.")
     entry = entries[0]
-    event_id = _text(event.get("event_id") or event.get("@id"))
+    from .semantic_bundle import event_identity
+    event_id = event_identity(event)
     if not event_id or any(_text(event.get(key)) not in ("", event_id) for key in ("event_id", "@id")):
         raise ValueError("HistoricalEvent identifiers are missing or divergent.")
     if _text(entry.get("event_id")) != event_id or _text(entry.get("@id")) not in ("", event_id):

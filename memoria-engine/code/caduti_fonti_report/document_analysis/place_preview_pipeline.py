@@ -27,7 +27,12 @@ def run_place_preview(*, segments_dir: Path, places_index_json: Path, place_json
         resolved = source.resolve()
         if out.is_relative_to(resolved) or resolved.is_relative_to(out):
             raise ValueError("The output directory must not overlap any input.")
-    place = _load(place_jsonld, "Place")
+    place = json.loads(place_jsonld.read_text(encoding="utf-8"))
+    if isinstance(place, dict) and place.get("@type") == "PlaceResearchIdentity":
+        from .semantic_bundle import place_identity_to_place
+        place = place_identity_to_place(place)
+    if not isinstance(place, dict) or place.get("@type") != "Place":
+        raise ValueError("Expected a Place or PlaceResearchIdentity.")
     place_id = _text(place.get("place_id") or place.get("@id"))
     if not place_id or any(_text(place.get(k)) not in ("", place_id) for k in ("place_id", "@id")):
         raise ValueError("Place identifiers are missing or divergent.")

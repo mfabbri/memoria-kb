@@ -1954,8 +1954,18 @@ def _command_consolidate_research(args: argparse.Namespace) -> int:
         if output and (output.exists() or output == Path(args.database).resolve()):
             raise ValueError("Output must be a new file, distinct from the database")
         if args.consolidate_command == "research-retrieve":
-            report = retrieve_research(database=Path(args.database), profile_id=args.profile_id)
+            report = retrieve_research(database=Path(args.database), profile_id=args.profile_id,
+                profiles_index=Path(args.profiles_index) if args.profiles_index else None,
+                entity_jsonld=Path(args.entity_jsonld) if args.entity_jsonld else None)
+        elif args.semantic_manifest:
+            if args.reconciliation or args.validation_catalog or args.receipt or args.document_preview:
+                raise ValueError("Semantic manifest cannot be combined with claim import inputs")
+            from caduti_fonti_report.document_analysis.semantic_bundle import prepare_semantic_bundle
+            report = prepare_semantic_bundle(manifest=Path(args.semantic_manifest), database=Path(args.database),
+                run_id=args.run_id, apply=args.apply, expected_payload_hash=args.expected_payload_hash)
         else:
+            if not args.reconciliation or not args.validation_catalog or not args.document_preview:
+                raise ValueError("Claim import requires reconciliation, validation catalog and document previews")
             report = prepare_research_import(reconciliation=Path(args.reconciliation),
                 validation_catalog=Path(args.validation_catalog), receipts=[Path(p) for p in args.receipt],
                 document_previews=[Path(p) for p in args.document_preview], database=Path(args.database),
@@ -4535,10 +4545,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     research_import = consolidate_subparsers.add_parser("research-import", help="Preview or atomically append a validated research bundle.")
     research_import.add_argument("--database", required=True)
-    research_import.add_argument("--validation-catalog", required=True, help="Catalogo isolato usato dalla riconciliazione.")
-    research_import.add_argument("--reconciliation", required=True)
+    research_import.add_argument("--validation-catalog", default="", help="Catalogo isolato usato dalla riconciliazione.")
+    research_import.add_argument("--reconciliation", default="")
+    research_import.add_argument("--semantic-manifest", default="", help="Manifest con digest degli artefatti semantici.")
+    research_import.add_argument("--expected-payload-hash", default="", help="Digest della preview autorizzata per l'import semantico.")
     research_import.add_argument("--receipt", action="append", default=[])
-    research_import.add_argument("--document-preview", action="append", required=True)
+    research_import.add_argument("--document-preview", action="append", default=[])
     research_import.add_argument("--run-id", required=True)
     research_import.add_argument("--output-json", default="")
     research_import.add_argument("--apply", action="store_true", help="Scrive atomicamente nello store operativo.")
@@ -4546,6 +4558,8 @@ def build_parser() -> argparse.ArgumentParser:
     research_retrieve = consolidate_subparsers.add_parser("research-retrieve", help="Retrieve stored evidence for an exact profile ID.")
     research_retrieve.add_argument("--database", required=True)
     research_retrieve.add_argument("--profile-id", required=True)
+    research_retrieve.add_argument("--profiles-index", default="", help="Indice JSON-LD operativo dei profili.")
+    research_retrieve.add_argument("--entity-jsonld", default="", help="Identità PlaceResearchIdentity o HistoricalEvent da raccordare per ID.")
     research_retrieve.add_argument("--output-json", default="")
     research_retrieve.set_defaults(handler=_command_consolidate_research)
 
