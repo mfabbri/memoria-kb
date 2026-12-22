@@ -49,26 +49,8 @@ def add_profiles_report_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run_profiles_report_from_args(args: argparse.Namespace) -> int:
-    result = run_profiles_report(
-        profiles_index=Path(args.profiles_index),
-        sources_yaml=Path(args.sources_yaml),
-        output_md=Path(args.output_md),
-        output_json=Path(args.output_json),
-        output_dir=Path(args.output_dir),
-        delay=args.delay,
-        limit=args.limit,
-        source_id=args.source,
-        profile_id=args.profile_id,
-        name_filter=args.name,
-        include_search_plan=args.include_search_plan,
-        execute_first_planned_attempt=args.execute_first_planned_attempt,
-        selected_attempt_ids=args.attempt_id,
-        ensure_authenticated_session=args.ensure_authenticated_session,
-        refresh_authenticated_cache=args.refresh_authenticated_cache,
-        keep_authenticated_browser_open_seconds=args.keep_authenticated_browser_open_seconds,
-        acquire_documents_root=Path(args.acquire_documents_root) if args.acquire_documents_root else None,
-    )
-    return int(result["exit_code"])
+    print("Runner profili privo di limite affidabile delle richieste. Usare discovery o un runner di campagna delimitato.")
+    return 2
 
 
 def run_profiles_report(

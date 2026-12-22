@@ -44,7 +44,8 @@ class Z3950Tests(unittest.TestCase):
         report = run_z3950_search(config(), self.root, fetch=fetch)
         self.assertEqual(report["record_count"], 37)
         self.assertEqual(report["records_read"], 1)
-        self.assertEqual(report["request_scope"], "search_operation_only")
+        self.assertEqual(report["request_scope"], "conservative_protocol_upper_bound")
+        self.assertEqual(report["requests"], 4)
         self.assertEqual(report["max_present_operations"], 1)
         self.assertFalse(report["claim_eligible"])
         self.assertIsNone(report["source_document_id"])
@@ -76,7 +77,7 @@ class Z3950Tests(unittest.TestCase):
         report = run_z3950_search(config(), self.root, fetch=failure)
         self.assertEqual(report["status"], "failed")
         self.assertEqual(report["error_type"], "TimeoutError")
-        self.assertEqual(report["requests"], 1)
+        self.assertEqual(report["requests"], 4)
         input_path = self.root / "input.json"
         input_path.write_text(json.dumps(config()), encoding="utf-8")
         result = subprocess.run([str(LAUNCHER), "bibliography", "z3950-search", "--input",

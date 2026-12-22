@@ -155,7 +155,7 @@ class BibliographicDiscoveryTests(unittest.TestCase):
     def test_request_budget_persists_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".tmp-tests") as temp:
             db = Path(temp) / "campaign.sqlite"
-            campaign_checkpoint(db, "c", {"offline_fixture": True}, "a", max_attempts=1)
+            campaign_checkpoint(db, "c", {"offline_fixture": True, "max_requests": 1}, "a", max_attempts=1)
             first = reserve_campaign_request(db, "c", "a", "req-1", max_requests=1)
             same = reserve_campaign_request(db, "c", "a", "req-1", max_requests=1)
             blocked = reserve_campaign_request(db, "c", "a", "req-2", max_requests=1)
@@ -199,7 +199,7 @@ class BibliographicDiscoveryTests(unittest.TestCase):
                                             "assets": [{"asset_id": "asset:1"}]}, "--catalog", str(catalog))
             self.assertTrue(catalog.exists())
             self.assertEqual(availability["assets"][0]["access_status"], "ACCESS_UNVERIFIED")
-            campaign = run("campaign", {"campaign_id": "pilot", "config": {"q": "x", "offline_fixture": True}, "max_attempts": 1},
+            campaign = run("campaign", {"campaign_id": "pilot", "config": {"q": "x", "offline_fixture": True, "max_requests": 1}, "max_attempts": 1},
                            "--database", str(folder / "campaign.sqlite"), "--attempt-id", "a1")
             self.assertEqual(campaign["status"], "reserved")
             debit = run("campaign-request", {"campaign_id": "pilot", "attempt_id": "a1",

@@ -39,6 +39,71 @@ def _record(run_id: str, kind: str, key: str, payload: dict, source_file: Path) 
     return record
 
 
+def prepare_source_associations(*, manifest: Path, database: Path, run_id: str,
+                                profiles_index: Path | None, apply: bool = False,
+                                expected_payload_hash: str = "") -> dict:
+    """Append documented research relevance without creating historical claims."""
+    import sqlite3
+    from contextlib import closing
+    from dataclasses import asdict
+    from caduti_fonti_report.profile_repository import ProfileRepository
+    if not database.is_file() or not run_id.strip() or run_id != run_id.strip():
+        raise ValueError("Existing store and stable run ID required")
+    spec = _object(manifest)
+    if spec.get("@type") != "SourceDocumentResearchAssociations" or not spec.get("associations"):
+        raise ValueError("Nonempty source association manifest required")
+    profiles = {e.profile_id for e in ProfileRepository(profiles_index).list_entries()} if profiles_index else set()
+    records, seen = [], set()
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        for item in spec["associations"]:
+            doc_id, scope = item.get("source_document_id"), item.get("scope_id")
+            reason = item.get("relevance", "")
+            if (not isinstance(doc_id, str) or not isinstance(scope, str)
+                    or (scope not in profiles and not scope.startswith("research:"))
+                    or not isinstance(reason, str) or not reason.strip()):
+                raise ValueError("Exact canonical profile or explicit research scope and relevance required")
+            ref = item.get("provenance", {})
+            path = (manifest.parent / ref.get("path", "")).absolute()
+            if not path.is_file() or _digest(path.read_bytes()) != ref.get("sha256"):
+                raise ValueError("Association provenance digest mismatch")
+            row = db.execute("SELECT payload_json FROM source_documents WHERE document_id=?", (doc_id,)).fetchone()
+            if not row:
+                raise ValueError("SourceDocument must already be registered")
+            document = json.loads(row[0])
+            observations = json.loads(path.read_text(encoding="utf-8-sig"))
+            observations = observations if isinstance(observations, list) else [observations]
+            matched = [o for o in observations if isinstance(o, dict) and o.get("status") == "success"
+                       and (o.get("source_document_id") == doc_id or
+                            (document.get("url") and o.get("url") == document["url"]))]
+            if len(matched) != 1:
+                raise ValueError("Provenance must identify one successful observation of this document")
+            key = "source-research-association:" + _digest(_json_bytes([doc_id, scope, ref["sha256"], reason]))
+            if key in seen:
+                raise ValueError("Duplicate source association")
+            seen.add(key)
+            records.append(_record(run_id, "source_research_association", key, {
+                "@type": "SourceDocumentResearchAssociation", "@id": key,
+                "source_document_id": doc_id, "scope_id": scope, "retrieval_scope_ids": [scope],
+                "relevance": reason, "provenance": {"path": str(path), "sha256": ref["sha256"],
+                                                  "observation": matched[0]},
+                "source_document": document, "review_status": "unreviewed",
+                "association_status": "candidate", "claim_eligible": False}, manifest))
+    records.sort(key=lambda r: r["record_id"])
+    sha = _digest(_json_bytes({"records": records}))
+    if apply and expected_payload_hash != sha:
+        raise ValueError("Apply requires the exact payload hash from the consolidated preview")
+    batch = {"@type": "EvidenceImportBatch", "import_batch_id": f"evidence-import:{run_id}:{sha[:16]}",
+             "source_run_id": run_id, "source_run_dir": str(manifest.resolve().parent),
+             "record_count": len(records), "payload_hash": sha, "review_status": "unreviewed",
+             "publication_status": "not_publishable_without_human_review"}
+    for record in records:
+        record["import_batch_id"] = batch["import_batch_id"]
+    outcome = SQLiteEvidenceStore(database).import_research_bundle(batch=batch, records=records, documents={}, apply=apply)
+    return {"@type": "ResearchImportResult" if apply else "ResearchImportPreview", "apply": apply,
+            "batch": batch, "records": records, "record_kind_counts": {"source_research_association": len(records)},
+            **outcome, "canonical_write_allowed": False, "claim_promotion_allowed": False}
+
+
 def prepare_research_import(*, reconciliation: Path, validation_catalog: Path, receipts: list[Path],
                             document_previews: list[Path], database: Path, run_id: str, apply: bool = False) -> dict:
     if not run_id.strip() or run_id != run_id.strip():
@@ -160,6 +225,33 @@ def prepare_research_import(*, reconciliation: Path, validation_catalog: Path, r
             "canonical_write_allowed": False, "profile_write_allowed": False, "claim_promotion_allowed": False}
 
 
+def retrieve_run_research(*, database: Path, run_id: str) -> dict:
+    from .evidence_store_profile_status import _fetch_records
+    if not database.is_file() or not run_id.strip():
+        raise ValueError("Existing store and exact run ID required")
+    from collections import Counter
+    records = _fetch_records(db_path=database, source_run_ids=[run_id])
+    return {"@type": "ResearchRunInventory", "source_run_id": run_id, "record_count": len(records),
+            "record_kind_counts": dict(Counter(r["record_kind"] for r in records)),
+            "records": [{"record_id": r["record_id"], "payload_hash": r["payload_hash"]} for r in records],
+            "canonical_write_allowed": False}
+
+
+def retrieve_source_research(*, database: Path, document_id: str) -> dict:
+    import sqlite3
+    from contextlib import closing
+    from .evidence_store_profile_status import _fetch_records
+    if not database.is_file() or not document_id.strip():
+        raise ValueError("Existing store and exact document ID required")
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT payload_json FROM source_documents WHERE document_id=?", (document_id,)).fetchone()
+    records = [r for r in _fetch_records(db_path=database, source_run_ids=[])
+               if r["source_document_id"] == document_id]
+    return {"@type": "SourceResearchMemoryView", "source_document": json.loads(row[0]) if row else None,
+            "associated_sources": [r["payload"] for r in records if r["record_kind"] == "source_research_association"],
+            "stored_records": records, "canonical_write_allowed": False, "claim_promotion_allowed": False}
+
+
 def retrieve_research(*, database: Path, profile_id: str, profiles_index: Path | None = None,
                       entity_jsonld: Path | None = None) -> dict:
     from .evidence_store_profile_status import _fetch_profile_records
@@ -168,7 +260,7 @@ def retrieve_research(*, database: Path, profile_id: str, profiles_index: Path |
     records = _fetch_profile_records(db_path=database, profile_id=profile_id, limit=0, source_run_ids=[])
     documents, decisions, conflicts = [], [], []
     receipts = []
-    updates, relationships, patches, artifacts = [], [], [], []
+    updates, relationships, patches, artifacts, associations, claims = [], [], [], [], [], []
     for record in records:
         payload = record["payload"]
         kind = record["record_kind"]
@@ -193,6 +285,10 @@ def retrieve_research(*, database: Path, profile_id: str, profiles_index: Path |
                               "identity_review_status": payload.get("identity_review_status", "unreviewed")})
         elif kind == "candidate_profile_update":
             updates.append(payload)
+        elif kind == "source_research_association":
+            associations.append(payload)
+        elif kind == "candidate_evidence_claim":
+            claims.append(payload)
         elif kind == "candidate_entity_relationship":
             relationships.append(payload)
         elif kind == "profile_patch_artifact":
@@ -228,6 +324,7 @@ def retrieve_research(*, database: Path, profile_id: str, profiles_index: Path |
             "conflicts": conflicts, "feedback_outcomes": [], "source_document_lineage": [],
             "evidence_quote_checks": [], "feedback_state": "not_provided",
             "canonical_profile": canonical, "candidate_profile_updates": updates,
+            "associated_sources": associations, "candidate_evidence_claims": claims,
             "research_entity": entity,
             "candidate_entity_relationships": relationships, "profile_patch_artifacts": patches,
             "workflow_artifacts": artifacts,

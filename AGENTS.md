@@ -33,6 +33,8 @@ l'obiettivo è raggiunto, non resta lavoro utile autorizzato, il limite
 effettivo impedisce di continuare o serve una decisione non differibile.
 Terminata la rete, completare il lavoro offline utile. Nessun refactoring
 durante la ricerca; annotare i gap tecnici e proseguire dove possibile.
+Per retrieval iniziale, checkpoint cumulativi e prenotazioni CLI seguire
+la sezione dedicata nel playbook online.
 
 ## Sviluppo
 Leggere `memoria-bootstrap/docs/current-next-increment.md` per l'obiettivo

@@ -85,7 +85,8 @@ class ConsultationTests(unittest.TestCase):
         value["items"][0]["url"] = "https://other.test/a"
         with self.assertRaises(ValueError):
             validate_plan(value, POLICIES)
-        self.assertEqual(set(_policies()), {"ci_portano_via", "wikisource_it", "storia_memoria_bo", "istituto_parri", "cidra"})
+        self.assertEqual(set(_policies()) - {"german_docs_in_russia_wwii"},
+                         {"ci_portano_via", "wikisource_it", "storia_memoria_bo", "istituto_parri", "cidra"})
 
     def test_exact_pdf_and_explicit_curl_policy(self):
         policies = {"fixture": {"exact_urls": ["https://example.test/a.pdf"], "curl_transport": True}}

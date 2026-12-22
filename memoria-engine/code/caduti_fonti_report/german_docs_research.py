@@ -19,10 +19,7 @@ HOST = "wwii.germandocsinrussia.org"
 
 class _PublicRedirectsOnly(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urlsplit(newurl)
-        if parsed.scheme != "https" or parsed.netloc != HOST:
-            raise ValueError("unexpected_redirect")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        raise ValueError("redirect_not_bounded")
 
 
 def _text(url: str, timeout: int) -> str:
@@ -174,9 +171,14 @@ def run_cli(args) -> int:
         print("Research output must be outside the repository.")
         return 2
     try:
+        from .document_analysis.bibliographic_discovery import authorize_cli_dispatch, finish_cli_dispatch
+        authorize_cli_dispatch(args, "german-docs-research", {
+            "inventory": args.inventory, "collection_term": args.collection_term, "terms": args.term,
+            "max_pages": args.max_pages, "start_page": args.start_page, "catalog_only": args.catalog_only})
         report = research(inventory=args.inventory, collection_term=args.collection_term, terms=args.term,
                           output=Path(args.output), max_pages=args.max_pages, start_page=args.start_page,
                           catalog_only=args.catalog_only)
+        finish_cli_dispatch(args, "failed" if report["status"] == "error" else "completed")
     except (ValueError, OSError) as exc:
         print(str(exc))
         return 2

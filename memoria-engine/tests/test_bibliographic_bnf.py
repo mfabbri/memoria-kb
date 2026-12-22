@@ -117,8 +117,8 @@ class BnfTests(unittest.TestCase):
                 _parse(raw, 10)
 
     def test_fetch_uses_no_redirect_transport_and_bounds_bytes(self):
-        with patch("caduti_fonti_report.document_analysis.bibliographic_bnf.build_opener") as opener:
-            response = opener.return_value.open.return_value.__enter__.return_value
+        with patch("caduti_fonti_report.document_analysis.bibliographic_bnf.secure_urlopen") as opener:
+            response = opener.return_value.__enter__.return_value
             response.headers.get_content_type.return_value = "text/xml"
             response.read.return_value = ZERO
             self.assertEqual(_fetch("https://catalogue.bnf.fr/api/SRU", 20), ZERO)

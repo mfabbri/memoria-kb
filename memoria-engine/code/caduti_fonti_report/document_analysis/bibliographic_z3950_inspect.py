@@ -47,10 +47,15 @@ def inspect_z3950_records(manifest: dict) -> dict:
     digest = _json_hash(config)
     start_index = config.get("start_index", 0)
     records = report.get("records")
+    legacy_count = report.get("request_scope") == "search_operation_only" and report.get("requests") == 1
+    bound = 3 + config["max_records"]
+    bounded_count = (report.get("request_scope") == "conservative_protocol_upper_bound"
+                     and report.get("requests") == bound and report.get("search_requests") == 1
+                     and report.get("operation_upper_bound") == bound and ledger.get("operation_upper_bound") == bound)
     if (report.get("type") != "Z3950BibliographicSearchReport"
             or report.get("source_id") != "opac_sbn" or report.get("status") != "completed"
             or report.get("config_sha256") != digest or report.get("query") != config["query"]
-            or report.get("requests") != 1 or type(report.get("record_count")) is not int
+            or not (legacy_count or bounded_count) or type(report.get("record_count")) is not int
             or report.get("start_index", 0) != start_index
             or report["record_count"] < 0 or not isinstance(records, list)
             or len(records) != min(max(0, report["record_count"] - start_index), config["max_records"])

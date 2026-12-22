@@ -73,7 +73,37 @@ aggiuntivi per operazioni già comprese in un mandato valido.
   incerti restano addebitati; preview locale, letture offline e cache
   verificate non consumano rete. Non azzerare il budget alla ripresa o
   dopo un errore, non riusare un ledger con piano modificato. Questo è
-  controllo cooperativo dell'host, non un hard cap trasversale della CLI.
+  limite applicato dal ledger ai runner CLI delimitati. Le operazioni esterne
+  alla CLI restano a carico del rendiconto dell'host.
+
+### Retrieval e ledger cumulativo CLI
+
+Prima del dispatch usare `consolidate research-retrieve` per gli ID esatti
+dei profili o delle identità disponibili. Il comando
+`bibliography campaign` registra il mandato nel ledger esistente. Nel campo
+`config.memory` indicare database, profiles_index e tracks, mappa delle piste
+agli ID canonici. Per eventi e luoghi usare anche la mappa entities dagli ID
+ai file JSON-LD. Il comando `bibliography campaign-memory` recupera la
+memoria, conserva record e provenienza per pista e ne registra il digest.
+Ripeterlo dopo il consolidamento aggiorna il checkpoint mantenendo le versioni.
+
+Il mandato conserva max_requests, allowed_sources, allowed_runners e le
+autorizzazioni iniziali. `bibliography campaign-extend` aggiunge un
+tentativo e il payload del runner per una pista già registrata. La CLI
+verifica il perimetro del mandato. I runner live ricevono
+`--campaign-ledger`, `--campaign-id` e `--campaign-attempt`. La riserva
+atomica addebita il massimo del runner prima dell'esecuzione. Un tentativo
+interrotto resta addebitato. Il ledger nativo resta disponibile per l'audit.
+SBN riserva inizializzazione, ricerca, un present per record e chiusura.
+I runner senza limite affidabile restano esclusi dal ciclo live.
+
+Per documenti già registrati, `consolidate research-import
+--source-associations` prepara una preview con ID, ambito, motivazione e
+digest dell'osservazione locale. Il profilo canonico si valida con
+`--profiles-index`. L'apply richiede il digest della preview autorizzata.
+`research-retrieve` espone le associazioni in associated_sources, distinte
+da claim e relazioni. La registrazione di una pista documentale non
+costituisce una verifica storica.
 - La consultazione testuale non equivale ad acquisizione integrale o
   registrazione. Conservare candidati e copie autorizzate con provenance,
   edizione, locator e hash; usare preview, retrieval e confronti CLI
