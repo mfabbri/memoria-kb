@@ -408,7 +408,12 @@ def guarded_dispatch(db_path: Path, campaign_id: str, attempt_id: str, runner: s
         if (_digest(snapshot) != row[0] or snapshot.get("config_sha256") != _digest(config)
                 or approved.get("track_id") not in snapshot["tracks"]):
             raise ValueError("Dispatch must be linked to a retrieved campaign track")
-    reservation = reserve_campaign_cost(db_path, campaign_id, attempt_id, runner, payload, cost)
+    from .campaign_recovery import inspect_campaign
+    audit = inspect_campaign(db_path, campaign_id)
+    if audit["status"] != "INSPECTED":
+        raise ValueError("Campaign integrity failed; run campaign-recover")
+    reservation = reserve_campaign_cost(db_path, campaign_id, attempt_id, runner, payload, cost,
+                                        require_reconciled=True)
     if reservation["status"] != "reserved":
         raise ValueError("Dispatch blocked: " + reservation["status"])
     return execute()
@@ -469,11 +474,18 @@ def authorize_cli_dispatch(args, runner: str, payload: dict) -> bool:
 def finish_cli_dispatch(args, outcome: str) -> None:
     if outcome not in {"completed", "failed"}:
         raise ValueError("Invalid dispatch outcome")
-    with closing(sqlite3.connect(Path(args.campaign_ledger), timeout=30, isolation_level=None)) as db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("UPDATE attempts SET status=? WHERE campaign_id=? AND attempt_id=? AND status='reserved'",
-                   (outcome, args.campaign_id, args.campaign_attempt))
-        db.commit()
+    try:
+        with closing(sqlite3.connect(Path(args.campaign_ledger), timeout=30, isolation_level=None)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status FROM attempts WHERE campaign_id=? AND attempt_id=?",
+                             (args.campaign_id, args.campaign_attempt)).fetchone()
+            if row is None or row[0] not in {"reserved", outcome}:
+                raise ValueError("Invalid terminal transition")
+            db.execute("UPDATE attempts SET status=? WHERE campaign_id=? AND attempt_id=? AND status='reserved'",
+                       (outcome, args.campaign_id, args.campaign_attempt))
+            db.commit()
+    except sqlite3.Error as exc:
+        raise ValueError("Campaign finalization failed; run campaign-recover before dispatch: " + str(exc)) from exc
 
 
 def add_campaign_arguments(parser):
@@ -558,7 +570,7 @@ def _dispatch_keys(runner: str, payload: dict) -> list[str]:
 
 
 def reserve_campaign_cost(db_path: Path, campaign_id: str, attempt_id: str,
-                          runner: str, payload: dict, cost: int) -> dict:
+                          runner: str, payload: dict, cost: int, *, require_reconciled: bool = False) -> dict:
     """Reserve the full upper bound once, before a runner can dispatch."""
     if not db_path.is_file() or type(cost) is not int or cost < 1:
         raise ValueError("Existing ledger and positive bounded cost required")
@@ -588,6 +600,11 @@ def reserve_campaign_cost(db_path: Path, campaign_id: str, attempt_id: str,
             raise ValueError("Dispatch needs a reserved attempt")
         elif used + cost > limit:
             status = "budget_exhausted"
+        elif require_reconciled and db.execute(
+                "SELECT 1 FROM requests r JOIN attempts a ON a.campaign_id=r.campaign_id "
+                "AND a.attempt_id=r.attempt_id WHERE r.campaign_id=? AND a.status='reserved' LIMIT 1",
+                (campaign_id,)).fetchone():
+            status = "recovery_required"
         else:
             db.executemany("INSERT INTO requests VALUES (?,?,?)",
                            [(campaign_id, prefix + str(i), attempt_id) for i in range(cost)])

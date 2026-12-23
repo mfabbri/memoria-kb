@@ -3898,6 +3898,22 @@ def _cached_dispatch_blocked(*args, **kwargs):
     raise CachedDispatchBlocked("Cached run is incomplete; live campaign mandate required")
 
 
+def _command_campaign_recovery(args: argparse.Namespace) -> int:
+    from .document_analysis.campaign_recovery import inspect_campaign, recover_campaign
+    try:
+        if args.bibliography_command == "campaign-audit":
+            result = inspect_campaign(args.database, args.campaign_id)
+        else:
+            result = recover_campaign(args.database, args.campaign_id, args.run_root,
+                                      backup_dir=args.backup_dir, apply=args.apply,
+                                      confirm_quiescent=args.confirm_quiescent)
+        print(json.dumps(result, ensure_ascii=True, indent=2))
+        return 2 if result.get("status") == "NO-GO" else 0
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        print(json.dumps({"status": "NO-GO", "error": str(exc), "execution_allowed": False}))
+        return 2
+
+
 def _command_bibliography_offline(args: argparse.Namespace) -> int:
     dispatch_started = False
     try:
@@ -4133,15 +4149,18 @@ def _command_bibliography_offline(args: argparse.Namespace) -> int:
             result = catalog_query(args.catalog, payload["term"])
         if dispatch_started:
             from .document_analysis.bibliographic_discovery import finish_cli_dispatch
-            finish_cli_dispatch(args, "failed" if result.get("status") in {"failed", "error", "incomplete"} else "completed")
             dispatch_started = False
+            finish_cli_dispatch(args, "failed" if result.get("status") in {"failed", "error", "incomplete"} else "completed")
     except CachedDispatchBlocked as exc:
         print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
         return 2
     except (OSError, ValueError, KeyError, IndexError, TypeError, sqlite3.Error) as exc:
         if dispatch_started:
             from .document_analysis.bibliographic_discovery import finish_cli_dispatch
-            finish_cli_dispatch(args, "failed")
+            try:
+                finish_cli_dispatch(args, "failed")
+            except ValueError as finalization_error:
+                print(str(finalization_error), file=sys.stderr)
         print(f"Bibliographic {args.bibliography_command}: {exc}", file=sys.stderr)
         return 2
     if dossier_selection is not None:
@@ -4267,6 +4286,17 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--attempt-id", required=True)
             command.add_argument("--outcome", choices=("completed", "failed", "cancelled"))
         command.set_defaults(handler=_command_bibliography_offline)
+
+    for name in ("campaign-audit", "campaign-recover"):
+        command = bibliography_subparsers.add_parser(name, help="Verifica o recupera offline il ledger di campagna.")
+        command.add_argument("--database", type=Path, required=True)
+        command.add_argument("--campaign-id", required=True)
+        if name == "campaign-recover":
+            command.add_argument("--run-root", type=Path, required=True)
+            command.add_argument("--backup-dir", type=Path)
+            command.add_argument("--apply", action="store_true")
+            command.add_argument("--confirm-quiescent", action="store_true")
+        command.set_defaults(handler=_command_campaign_recovery)
 
     memory_command = bibliography_subparsers.add_parser("campaign-memory", help="Consolida il retrieval iniziale del mandato.")
     memory_command.add_argument("--input", type=Path, required=True)

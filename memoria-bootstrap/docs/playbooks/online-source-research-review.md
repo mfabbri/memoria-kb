@@ -1672,3 +1672,21 @@ output intermedi senza handoff finale e artifact alterati bloccano la review.
 Alla conferma finale ripete la verifica e conserva nella receipt il riferimento
 `review_handoff` con path e hash. Gli hash attestano integrita rispetto alla
 consegna locale, senza autenticare autore o correttezza storica.
+
+## Recovery offline del ledger di campagna
+
+Dopo un'interruzione, usare il ledger originale con
+`memoria bibliography campaign-audit --database <ledger.sqlite> --campaign-id <id>`.
+La verifica controlla integrità SQLite, mandato, versioni del checkpoint e
+prenotazioni. Per confrontare i report usare
+`memoria bibliography campaign-recover --database <ledger.sqlite> --campaign-id <id> --run-root <run>`.
+L'anteprima non modifica il ledger e non autorizza la rete.
+
+Dopo aver verificato che nessun runner sia in esecuzione, aggiungere
+`--apply --confirm-quiescent --backup-dir <nuova-directory-esterna-al-run>`.
+Il comando salva un backup SQLite e copie degli artefatti verificati prima
+di aggiornare gli stati. Conserva tutte le prenotazioni. Un'esecuzione senza
+report verificabile resta indeterminata e non può essere ripetuta. Un errore
+di integrità o un report incoerente richiede NO-GO. Dopo il recovery verificare
+lo stato con `campaign-status` e usare lo stesso mandato e budget per eventuali
+nuovi tentativi autorizzati. Non riutilizzare query o URL già prenotati.

@@ -260,3 +260,10 @@ Esito dei primi tentativi CLI, poi superati: `pilot_documents.json` era un elenc
 Follow-up R2/R3 2026-12-19: l'utente ha completato una seconda receipt CLI, parziale e review-only, per il ciclo operativo, con testo `dal 18-6-44 al 12-10-44`. La prima receipt resta immutata. L'utente conferma la qualifica iniziale `31-6-44`, da conservare letteralmente e annotare come data calendariamente impossibile. Procedura e semantica dei prompt sono documentate nel dossier; il test offline `test_document_transcription_review.py` ha superato 12 casi. Nessun claim o nuovo SourceDocument.
 
 Aggiornamento R2/R3 2026-12-19: individuato il report d'acquisizione originale nel run `andreoli-partigiani-cognome-nome-20261128`; l'utente ha completato il transcription-wizard per la prima immagine Andreoli. Receipt review-only accettata, parziale e con identità non autenticate; claim e scrittura canonica restano disabilitati. Il confronto visivo orientativo mostra leggibili nascita 17-5-1920, morte 12-10-44 e Cà di Malanca. La receipt iniziale conteneva errori nelle date del ciclo operativo, poi corrette in una seconda receipt parziale e separata. L'utente conferma chiaramente 31-6-44 per la data iniziale della qualifica, da conservare letteralmente pur essendo impossibile nel calendario. Nessun SourceDocument/EvidenceClaim aggiunto; segnatura/fondo e divergenze storiche restano aperti.
+
+### Resilienza del ledger di ricerca
+
+La CLI dispone di audit e recovery offline delle finalizzazioni interrotte.
+Il gate di ripresa richiede integrità SQLite, coerenza dei checkpoint e
+riconciliazione dei report con le prenotazioni. Gli stati indeterminati
+mantengono il debito. Procedura e limiti nel playbook di ricerca online.
