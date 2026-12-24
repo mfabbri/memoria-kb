@@ -1,5 +1,9 @@
 # Technical Roadmap
 
+<!-- memoria-ops:status:start -->
+
+<!-- memoria-ops:status:end -->
+
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Priorita' vigente — 2026-12-12
 

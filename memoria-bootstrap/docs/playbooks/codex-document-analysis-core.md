@@ -1,5 +1,9 @@
 # Document Analysis Core
 
+<!-- memoria-ops:status:start -->
+
+<!-- memoria-ops:status:end -->
+
 ## Scopo
 
 Guidare incrementi su OCR, registrazione documenti, chunking, menzioni,
