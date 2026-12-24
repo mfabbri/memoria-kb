@@ -58,6 +58,43 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(p.read_bytes(), original)
         self.assertEqual(result, sessions.close(self.root, self.state, sid, self.content))
 
+    def test_explicitly_authorized_technical_roadmap_and_ocr_playbook_update(self):
+        additions = (
+            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
+            "memoria-bootstrap/docs/playbooks/codex-document-analysis-core.md",
+        )
+        for doc in additions:
+            with self.subTest(document=doc):
+                sid = sessions.start(self.root, self.state, [doc])["id"]
+                content = {**self.content, "updates": {doc: "explicitly authorized status"}}
+                result = sessions.close(self.root, self.state, sid, content)
+                self.assertEqual(result["status"], "closed")
+                self.assertIn("explicitly authorized status", (self.root / doc).read_text(encoding="utf-8"))
+
+    def test_new_allowlist_targets_still_reject_preexisting_changes(self):
+        doc = "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md"
+        path = self.root / doc
+        path.write_text(path.read_text(encoding="utf-8") + "preexisting\n", encoding="utf-8")
+        original = path.read_bytes()
+        sid = sessions.start(self.root, self.state, [doc])["id"]
+        content = {**self.content, "updates": {doc: "must not overwrite"}}
+        result = sessions.close(self.root, self.state, sid, content)
+        self.assertEqual(result["status"], "unconsolidated")
+        self.assertIn("pre-existing or concurrent changes", result["error"])
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_allowlist_is_exact_and_start_does_not_authorize_other_documents(self):
+        allowed = {
+            "memoria-bootstrap/docs/current-next-increment.md",
+            "memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md",
+            "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
+            "memoria-bootstrap/docs/playbooks/codex-document-analysis-core.md",
+        }
+        self.assertEqual(set(sessions.DOCUMENTS), allowed)
+        with self.assertRaisesRegex(ValueError, "Invalid document authorization"):
+            sessions.start(self.root, self.state, ["memoria-bootstrap/docs/roadmap/00-roadmap-master.md"])
+        self.assertFalse((self.state / "sessions").exists())
+
     def test_index_drift_preserved(self):
         sid = self.start()
         p = self.root / "other"
