@@ -1,5 +1,27 @@
 # Technical Roadmap
 
+<!-- memoria-ops:status:start -->
+## Stato tecnico — 24 dicembre 2026
+
+### T167 — SourceDocument Acquisition Enrichment (completato; increment indipendente)
+
+Estende il percorso T90 per arricchire un SourceDocument excerpt-only esistente con la cattura T90 già acquisita. La preview lega report, profilo, identità, file e sidecar; l’apply richiede `--expected-preview-sha256`. Conserva lo stesso `document_id`, l’associazione preesistente e la proiezione storica in un record append-only; verifica gli hash e usa compare-and-swap. Collisioni, mismatch e digest di preview non corrispondenti sono rifiutati. L’idoneità claim esistente è preservata e non avviene promozione.
+
+Accettazione reale Bendini: `partigiani_italia:ea088cec48973a14`, run T49. Su copia SHA-256 verificata del database: preview, apply, retrieval e retry `already_enriched`; una associazione candidata preesistente e un record `source_document_acquisition`; `claim_eligible=false`. T90b/T90c continuano a riconoscere il genitore arricchito solo quando il record append-only verifica la transizione.
+
+### T168 — Legacy OCR Evidence Bridge (completato; increment indipendente)
+
+Deriva via CLI un manifest da originali, sidecar, `ProcessedDocumentText` esistenti e `OcrPageEvidence` T36, quindi registra riferimenti diagnostici nel medesimo Evidence Store. Non esegue OCR e non costruisce confidence, geometrie, attestazioni o trascrizioni mancanti. Verifica gli hash, le identità disponibili e la provenienza; segnala incompatibilità e rifiuta collisioni/duplicati. L’apply richiede `--expected-preview-sha256`, registra in transazione e il retry è idempotente. Il retrieval resta diagnostico, non validato e non promuovibile.
+
+Accettazione reale RH 26-305: 108 originali/sidecar, 106 output Tesseract, 35 artefatti diagnostici T36, 107 immagini con almeno un output OCR e una senza; zero incompatibilità. Su copia SHA-256 verificata del database: 106 nuovi SourceDocument, due identità esistenti riusate e 141 record diagnostici; retry senza nuovi record. Retrieval verificato anche per entrambe le identità riusate e per l’immagine senza OCR.
+
+T167 e T168 non hanno dipendenze reciproche nel codice: T167 riusa il binding T90; T168 integra artefatti T46/T36. Sono incrementi fratelli. La regressione indipendente è 55/55 test in sette moduli; i test mirati locali sono 20/20. Nessun apply al database operativo, nessuna nuova inferenza OCR e nessuna promozione canonica. Ricevute dettagliate persistite fuori Git in `P:\Comune\Me.Mo.Ri.a\risultati\runs\document-lifecycle-legacy-ocr-20261224`; `receipt-index.json` SHA-256 `271c7388b920a617f82e04c1b5c2624d662edf01af4abb4ebb10c6881bdcb4f1`.
+
+### Chiarimento T41/T42 e governance OCR
+
+T41 resta sospeso ed è il percorso di calibrazione OCR con reference e holdout. Il titolo task T42 è il ricalcolo CLI delle traduzioni con glossario versionato; non autorizza inferenza OCR né valida trascrizioni. Le note storiche nella sezione T41 che chiamano “T42” il consumer OCR provisional sono riferite al consumer scoped di soglia provvisoria e non al task T42 di traduzione. Da questo aggiornamento in poi il testo operativo usa “consumer OCR provisional” senza numero task. Ogni inferenza OCR richiede un mandato esplicito separato; discovery diagnostica e bridge riusano soltanto artefatti esistenti; validazione probatoria richiede il workflow e le reference umane previste. Nessuna autorizzazione OCR è ampliata.
+<!-- memoria-ops:status:end -->
+
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Priorita' vigente — 2026-12-12
 

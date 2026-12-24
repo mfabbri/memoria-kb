@@ -1,6 +1,7 @@
 """Preview/apply registration of an explicitly catalogued online SourceDocument."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from contextlib import closing
@@ -16,6 +17,54 @@ from caduti_fonti_report.models import SearchRun, SourceDocument
 from caduti_fonti_report.source_catalog import resolve_source_registry_path
 
 from .online_capture_binding import load_online_image_capture, load_online_text_capture
+
+
+def _matches_capture_projection(stored: dict[str, Any], capture: SourceDocument, run_id: str,
+                                connection: sqlite3.Connection) -> bool:
+    """Accept only the exact capture plus a verified append-only enrichment."""
+    expected = asdict(capture)
+    if stored == expected:
+        return True
+    if not all(stored.get(key) == value for key, value in expected.items()
+               if key not in {"metadata", "run_id"}):
+        return False
+    stored_meta = stored.get("metadata") if isinstance(stored.get("metadata"), dict) else {}
+    expected_meta = expected["metadata"]
+    for key, value in expected_meta.items():
+        if key in {"capture_status", "full_page_archived", "acquisition_enrichment", "claim_eligible"}:
+            continue
+        if stored_meta.get(key) != value:
+            return False
+    if stored_meta.get("capture_status") != "complete" or stored_meta.get("full_page_archived") != "true":
+        return False
+    if stored_meta.get("acquisition_enrichment") != "append_only":
+        return False
+    records = connection.execute(
+        "SELECT payload_json,payload_hash FROM evidence_records WHERE source_document_id=? "
+        "AND record_kind='source_document_acquisition'", (capture.document_id,)).fetchall()
+    matches = []
+    for payload_json, payload_hash in records:
+        record = json.loads(payload_json)
+        payload = record.get("payload") if isinstance(record, dict) else None
+        if not isinstance(payload, dict) or payload.get("@type") != "SourceDocumentAcquisitionEnrichment":
+            continue
+        previous = payload.get("previous_source_document")
+        previous_meta = previous.get("metadata") if isinstance(previous, dict) else None
+        previous_hash = (hashlib.sha256(json.dumps(previous, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":")).encode()).hexdigest() if isinstance(previous, dict) else None)
+        if (isinstance(previous, dict) and isinstance(previous_meta, dict)
+                and previous_hash == payload.get("previous_source_document_sha256")
+                and previous_meta.get("capture_status") in {"excerpt_only", None}
+                and all(previous.get(key) == expected.get(key) for key in
+                        ("document_id", "source_id", "title", "url", "access_date"))
+                and payload.get("source_document_id") == capture.document_id
+                and payload.get("enriched_source_document_sha256") == hashlib.sha256(
+                    json.dumps(stored, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                and payload.get("capture_file_sha256") == expected_meta.get("capture_file_sha256")
+                and payload.get("capture_sidecar_sha256") == expected_meta.get("capture_sidecar_sha256")
+                and payload.get("source_report_sha256") == expected_meta.get("source_report_sha256")):
+            matches.append(payload_hash)
+    return len(matches) == 1
 
 
 def register_acquired_online_source_document(
@@ -52,15 +101,17 @@ def register_acquired_online_source_document(
             raise ValueError("Operational database has no compatible source_documents table.")
         if parent is not None:
             parent_row = connection.execute(
-                "SELECT payload_json FROM source_documents WHERE document_id=?", (parent.document_id,)
+                "SELECT run_id,payload_json FROM source_documents WHERE document_id=?", (parent.document_id,)
             ).fetchone()
-            if not parent_row or json.loads(parent_row[0]) != asdict(parent):
+            if not parent_row or not _matches_capture_projection(json.loads(parent_row[1]), parent, parent_row[0], connection):
                 raise ValueError("Image parent must be the matching registered text capture.")
         row = connection.execute(
             "SELECT payload_json FROM source_documents WHERE document_id=?", (source.document_id,)
         ).fetchone()
         if row:
-            if json.loads(row[0]) != asdict(source):
+            stored = json.loads(row[0])
+            stored_run = connection.execute("SELECT run_id FROM source_documents WHERE document_id=?", (source.document_id,)).fetchone()[0]
+            if stored != asdict(source) and not _matches_capture_projection(stored, source, stored_run, connection):
                 raise ValueError("Existing SourceDocument differs from acquired capture; refusing overwrite.")
             status = "already_registered"
         else:
@@ -90,8 +141,13 @@ def register_acquired_online_source_document(
                 )
         if apply:
             connection.commit()
+        output_source = source
+        stored_source = connection.execute(
+            "SELECT payload_json FROM source_documents WHERE document_id=?", (source.document_id,)).fetchone()
+        if stored_source:
+            output_source = SourceDocument(**json.loads(stored_source[0]))
     return {"status": status, "apply": apply, "database_path": str(database_path.resolve()),
-            "source_document": asdict(source), "run_id": run_id}
+            "source_document": asdict(output_source), "run_id": run_id}
 
 
 def register_acquired_online_source_family(
@@ -139,7 +195,9 @@ def register_acquired_online_source_family(
                 "SELECT payload_json FROM source_documents WHERE document_id=?", (source.document_id,)
             ).fetchone()
             if row:
-                if json.loads(row[0]) != asdict(source):
+                stored = json.loads(row[0])
+                stored_run = connection.execute("SELECT run_id FROM source_documents WHERE document_id=?", (source.document_id,)).fetchone()[0]
+                if stored != asdict(source) and not _matches_capture_projection(stored, source, stored_run, connection):
                     raise ValueError("Existing SourceDocument differs from acquired family; refusing overwrite.")
                 statuses.append("already_registered")
             else:
@@ -184,10 +242,15 @@ def register_acquired_online_source_family(
                      source.local_path, source.content_hash, encode(asdict(source))),
                 )
             connection.commit()
+        output_documents = []
+        for source in documents:
+            stored = connection.execute("SELECT payload_json FROM source_documents WHERE document_id=?",
+                                        (source.document_id,)).fetchone()
+            output_documents.append(json.loads(stored[0]) if stored else asdict(source))
     return {"status": "registered" if any(value == "registered" for value in statuses) else
             "would_register" if any(value == "would_register" for value in statuses) else "already_registered",
             "apply": apply, "database_path": str(database_path.resolve()),
-            "source_documents": [asdict(source) for source in documents],
+            "source_documents": output_documents,
             "document_statuses": dict(zip((source.document_id for source in documents), statuses, strict=True))}
 
 

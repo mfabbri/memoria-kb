@@ -2488,6 +2488,39 @@ def _command_documents_register_local_source(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_documents_enrich_source(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.source_document_enrichment import enrich_source_document_from_capture
+    try:
+        report = enrich_source_document_from_capture(
+            database_path=Path(args.database), source_report=Path(args.source_report),
+            profile_id=args.profile_id, document_id=args.document_id, apply=args.apply,
+            expected_preview_sha256=args.expected_preview_sha256,
+            sources_registry=Path(args.sources_registry) if args.sources_registry else None)
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as exc:
+        print(f"Errore documents enrich-source: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _command_documents_legacy_ocr_bridge(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.legacy_ocr_bridge import bridge_legacy_ocr
+    try:
+        report = bridge_legacy_ocr(
+            original_root=Path(args.original_root), processed_root=Path(args.processed_root),
+            pilot_manifest=Path(args.pilot_manifest) if args.pilot_manifest else None,
+            database_path=Path(args.database), output_dir=Path(args.output_dir),
+            source_id=args.source_id, archival_reference=args.archival_reference,
+            access_date=args.access_date, apply=args.apply,
+            sources_registry=Path(args.sources_registry) if args.sources_registry else None,
+            expected_preview_sha256=args.expected_preview_sha256)
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as exc:
+        print(f"Errore documents legacy-ocr-bridge: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _command_documents_transcription_wizard(args: argparse.Namespace) -> int:
     from caduti_fonti_report.document_analysis.document_transcription_review import run_document_transcription_wizard
 
@@ -4777,6 +4810,16 @@ def build_parser() -> argparse.ArgumentParser:
                                          help="Titolo attuale esatto, richiesto per correggere solo il titolo di un record esistente.")
     documents_online_source.add_argument("--apply", action="store_true", help="Registra SourceDocument e SearchRun; default preview.")
     documents_online_source.set_defaults(handler=_command_documents_register_online_source)
+    documents_enrich_source = documents_subparsers.add_parser(
+        "enrich-source", help="Arricchisce un SourceDocument excerpt_only con la sua acquisizione verificata; preview per default.")
+    documents_enrich_source.add_argument("--database", required=True, help="SQLiteEvidenceStore esistente.")
+    documents_enrich_source.add_argument("--source-report", required=True, help="Report T90 salvato con acquisizione completa.")
+    documents_enrich_source.add_argument("--profile-id", required=True, help="Profilo esplicito nel report acquisito.")
+    documents_enrich_source.add_argument("--document-id", required=True, help="ID SourceDocument già registrato; identità preservata.")
+    documents_enrich_source.add_argument("--sources-registry", default="", help="Registry fonti esplicito opzionale.")
+    documents_enrich_source.add_argument("--apply", action="store_true", help="Applica la transizione atomica; default preview read-only.")
+    documents_enrich_source.add_argument("--expected-preview-sha256", default=None, help="Digest richiesto per applicare esattamente la preview corrente.")
+    documents_enrich_source.set_defaults(handler=_command_documents_enrich_source)
     documents_local_source = documents_subparsers.add_parser(
         "register-local-source", help="Preview or register one explicit local file as an unreviewed SourceDocument.")
     documents_local_source.add_argument("--database", required=True, help="Existing operational SQLiteEvidenceStore.")
@@ -4788,6 +4831,20 @@ def build_parser() -> argparse.ArgumentParser:
     documents_local_source.add_argument("--sources-registry", default="", help="Optional explicit source registry.")
     documents_local_source.add_argument("--apply", action="store_true", help="Register; default is read-only preview.")
     documents_local_source.set_defaults(handler=_command_documents_register_local_source)
+    documents_legacy_ocr = documents_subparsers.add_parser(
+        "legacy-ocr-bridge", help="Deriva e registra originali e OCR diagnostico legacy hash-bound; non esegue OCR.")
+    documents_legacy_ocr.add_argument("--original-root", required=True, help="Root esplicita di originali e sidecar.")
+    documents_legacy_ocr.add_argument("--processed-root", required=True, help="Root esplicita degli artifact OCR esistenti.")
+    documents_legacy_ocr.add_argument("--pilot-manifest", help="Manifest T36 già esistente; nessun runner OCR viene avviato.")
+    documents_legacy_ocr.add_argument("--database", required=True, help="Evidence Store esistente; usare inizialmente una copia isolata.")
+    documents_legacy_ocr.add_argument("--output-dir", required=True, help="Nuova directory esterna al repository per il manifest derivato.")
+    documents_legacy_ocr.add_argument("--source-id", required=True, help="ID fonte esatto già presente nel registry.")
+    documents_legacy_ocr.add_argument("--archival-reference", required=True, help="Segnatura esatta presente nei sidecar.")
+    documents_legacy_ocr.add_argument("--access-date", required=True, help="Timestamp ISO UTC della registrazione.")
+    documents_legacy_ocr.add_argument("--sources-registry", default="", help="Registry fonti alternativo esplicito.")
+    documents_legacy_ocr.add_argument("--apply", action="store_true", help="Registra su DB; default preview read-only.")
+    documents_legacy_ocr.add_argument("--expected-preview-sha256", default=None, help="Digest richiesto per applicare esattamente la preview corrente.")
+    documents_legacy_ocr.set_defaults(handler=_command_documents_legacy_ocr_bridge)
     documents_transcription = documents_subparsers.add_parser(
         "transcription-wizard", help="Trascrizione manuale e review di immagini acquisite esplicite; nessun OCR/VLM.")
     documents_transcription.add_argument("--source-report", required=True, help="Report di acquisizione online esistente.")

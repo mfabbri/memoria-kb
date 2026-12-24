@@ -22,6 +22,7 @@ from caduti_fonti_report.document_analysis.online_source_registration import (
     register_acquired_online_source_document,
     register_online_source_document,
 )
+from caduti_fonti_report.document_analysis.source_document_enrichment import enrich_source_document_from_capture
 from caduti_fonti_report.memoria_cli import main
 from caduti_fonti_report.models import SourceDocument
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
@@ -132,6 +133,79 @@ class OnlineSourceRegistrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid YAML"):
             register_acquired_online_source_document(**{**selected, "document_id": "memorie_locali:detail:2"})
 
+    def test_excerpt_enrichment_preserves_identity_associations_and_history(self) -> None:
+        report, acquired = self._captured_report()
+        selected_id = "memorie_locali:detail:2"
+        register_online_source_document(
+            database_path=self.database, source_id="memorie_locali", document_id=selected_id,
+            title="Same name", url="https://example.org/detail/2", access_date="2026-11-28",
+            sources_registry=self.registry, timestamp="2026-11-28T21:00:00Z", apply=True)
+        with closing(SQLiteEvidenceStore(self.database).connect()) as db, db:
+            db.execute("INSERT INTO evidence_import_batches VALUES (?,?,?,?,?,?,?)", (
+                "association-batch", "association-run", "2026-11-28T21:00:00Z", "fixture", 1,
+                "association-hash", json.dumps({"@type": "EvidenceImportBatch"})))
+            db.execute("INSERT INTO evidence_records VALUES (?,?,?,?,?,?,?,?,?)", (
+                "association:existing", "association-batch", "association-run",
+                "source_research_association", None, selected_id, "unreviewed", "association-hash",
+                json.dumps({"@type": "SourceDocumentResearchAssociation", "source_document_id": selected_id,
+                            "scope_id": "research:fixture", "review_status": "unreviewed"})))
+        args = {"database_path": self.database, "source_report": report,
+                "profile_id": "person:synthetic:same-name", "document_id": selected_id,
+                "sources_registry": self.registry}
+        before = self.database.read_bytes()
+        preview = enrich_source_document_from_capture(**args)
+        self.assertEqual(preview["status"], "would_enrich")
+        self.assertEqual(before, self.database.read_bytes())
+        applied = enrich_source_document_from_capture(**args, apply=True,
+            expected_preview_sha256=preview["preview_sha256"])
+        self.assertEqual(applied["status"], "enriched")
+        document = applied["source_document"]
+        self.assertEqual(document["document_id"], selected_id)
+        self.assertEqual(document["local_path"], acquired[1]["file"])
+        self.assertEqual(document["content_hash"], acquired[1]["content_hash"])
+        self.assertFalse(document["metadata"]["claim_eligible"])
+        self.assertEqual(document["metadata"]["capture_status"], "complete")
+        self.assertEqual(enrich_source_document_from_capture(**args, apply=True,
+            expected_preview_sha256=preview["preview_sha256"])["status"], "already_enriched")
+        with closing(SQLiteEvidenceStore(self.database).connect()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM source_documents WHERE document_id=?", (selected_id,)).fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM evidence_records WHERE record_id='association:existing'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM evidence_records WHERE record_kind='source_document_acquisition'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM search_runs WHERE run_id LIKE 'source-acquisition-enrichment:%'").fetchone()[0], 1)
+
+    def test_excerpt_enrichment_rejects_identity_and_capture_conflicts(self) -> None:
+        report, _ = self._captured_report()
+        selected_id = "memorie_locali:detail:2"
+        register_online_source_document(
+            database_path=self.database, source_id="memorie_locali", document_id=selected_id,
+            title="Different title", url="https://example.org/detail/2", access_date="2026-11-28",
+            sources_registry=self.registry, timestamp="2026-11-28T21:00:00Z", apply=True)
+        with self.assertRaisesRegex(ValueError, "title differs"):
+            enrich_source_document_from_capture(database_path=self.database, source_report=report,
+                profile_id="person:synthetic:same-name", document_id=selected_id, apply=True,
+                expected_preview_sha256="0" * 64)
+        with closing(SQLiteEvidenceStore(self.database).connect()) as db:
+            self.assertEqual(db.execute("SELECT local_path FROM source_documents WHERE document_id=?", (selected_id,)).fetchone()[0], "")
+
+    def test_excerpt_enrichment_cli_preview_and_apply(self) -> None:
+        report, _ = self._captured_report()
+        selected_id = "memorie_locali:detail:2"
+        register_online_source_document(
+            database_path=self.database, source_id="memorie_locali", document_id=selected_id,
+            title="Same name", url="https://example.org/detail/2", access_date="2026-11-28",
+            sources_registry=self.registry, timestamp="2026-11-28T21:00:00Z", apply=True)
+        command = ["documents", "enrich-source", "--database", str(self.database),
+                   "--source-report", str(report), "--profile-id", "person:synthetic:same-name",
+                   "--document-id", selected_id, "--sources-registry", str(self.registry)]
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(command), 0)
+        preview = json.loads(output.getvalue())
+        self.assertEqual(preview["status"], "would_enrich")
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main([*command, "--apply", "--expected-preview-sha256",
+                                   preview["preview_sha256"]]), 0)
+        self.assertEqual(json.loads(output.getvalue())["status"], "enriched")
+
     def test_selected_image_requires_parent_and_keeps_non_claim_eligible_link(self) -> None:
         report, acquired = self._captured_report(include_image=True)
         launcher = Path(sys.executable).with_name("memoria.exe")
@@ -183,9 +257,40 @@ class OnlineSourceRegistrationTests(unittest.TestCase):
                          [True, False, False])
         retry = subprocess.run([*command, "--apply"], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(retry.stdout)["status"], "already_registered")
+
+    def test_enriched_parent_remains_compatible_with_t90_image_capture(self) -> None:
+        report, acquired = self._captured_report(include_image=True)
+        selected_id = "memorie_locali:detail:2"
+        register_online_source_document(database_path=self.database, source_id="memorie_locali",
+            document_id=selected_id, title="Same name", url="https://example.org/detail/2",
+            access_date="2026-11-28", sources_registry=self.registry,
+            timestamp="2026-11-28T21:00:00Z", apply=True)
+        args = {"database_path": self.database, "source_report": report,
+                "profile_id": "person:synthetic:same-name", "document_id": selected_id,
+                "sources_registry": self.registry}
+        preview = enrich_source_document_from_capture(**args)
+        enrich_source_document_from_capture(**args, apply=True,
+            expected_preview_sha256=preview["preview_sha256"])
+        image_id = acquired[1]["related_documents"][0]["source_document_id"]
+        from caduti_fonti_report.document_analysis.online_source_registration import (
+            register_acquired_online_source_document,
+        )
+        result = register_acquired_online_source_document(database_path=self.database, source_report=report,
+            profile_id="person:synthetic:same-name", document_id=image_id, sources_registry=self.registry,
+            timestamp="2026-11-28T21:00:00Z", image=True)
+        self.assertEqual(result["status"], "would_register")
+        from caduti_fonti_report.document_analysis.online_source_registration import (
+            register_acquired_online_source_family,
+        )
+        family = register_acquired_online_source_family(database_path=self.database, source_report=report,
+            profile_id="person:synthetic:same-name", document_id=selected_id, sources_registry=self.registry,
+            timestamp="2026-11-28T21:00:00Z", apply=True)
+        self.assertEqual(family["status"], "registered")
+        self.assertFalse(family["source_documents"][0]["metadata"]["claim_eligible"])
+        launcher = Path(sys.executable).with_name("memoria.exe")
         with closing(SQLiteEvidenceStore(self.database).connect()) as connection:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM source_documents").fetchone()[0], 3)
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM search_runs").fetchone()[0], 3)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM search_runs").fetchone()[0], 4)
         claims_dir = self.root / "claims"
         subprocess.run([str(launcher), "review", "claims-build", "--report-json", str(report),
                         "--profile-id", "person:synthetic:same-name", "--source-document-id",
