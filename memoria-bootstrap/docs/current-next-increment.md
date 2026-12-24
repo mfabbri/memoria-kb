@@ -1,5 +1,23 @@
 # Obiettivo corrente — dossier storico R2/R3 Purocielo
 
+## Secondo mandato del 22 dicembre
+
+Il [rapporto della nuova campagna](reports/r2-r3-purocielo-campagna-2026-12-22-b40-02.md)
+documenta 26/40 richieste prenotate in via prudenziale. Il confronto tra
+SBN e il frontespizio locale suggerisce di riesaminare l'edizione attribuita
+alla copia di *Epopea partigiana*. La ristampa del 2005 risulta localizzata
+presso CIDRA. Restano aperti il confronto delle pagine originali, le
+segnature individuali e la provenienza del DOCX.
+
+## Campagna bibliografica del 22 dicembre — mandato 40
+
+Il [rapporto](reports/r2-r3-purocielo-campagna-2026-12-22-b40.md) localizza
+in SBN Galassi 1995 e Cenni 1948 e 2002 presso BO0199, codice associato
+da CIDRA al proprio catalogo. Ledger collegati nel data root:
+`risultati/r23-20261222-b40`, 37/40 operazioni prenotate in via prudenziale.
+Restano da consultare le pagine originali, verificare i fascicoli individuali
+e chiarire la provenienza del DOCX. Nessun claim o dato canonico modificato.
+
 ## Incremento tecnico R2/R3 — ciclo cumulativo
 
 Il checkpoint tecnico usa il ledger di campagna, `campaign-memory` e
@@ -13,14 +31,16 @@ I 55 record Purocielo, i 56 R4/R5 e i 60 profili canonici sono invariati.
 Nessun claim, relazione storica o promozione canonica aggiunti. Restano aperte
 le verifiche delle fonti originali e delle identità già indicate sotto.
 
-
 <!-- memoria-ops:status:start -->
-**Prossimo passo:** riprendere dai risultati e dagli originali del ciclo di
-correlazioni del 21 dicembre (rapporto sotto); verificare disponibilità e
-provenance nel data root, approfondire le lacune R2/R3 e selezionare le piste
-documentali ancora aperte. Non ripetere le consultazioni già documentate;
-distinguere le edizioni di Galassi e i riferimenti ancora da leggere.
-Applicare il ciclo di ricerca di AGENTS.md entro il mandato corrente.
+
+**Campagna del 22 dicembre:** [rapporto R2/R3](reports/r2-r3-purocielo-campagna-2026-12-22.md). Identificati fondi CIDRA e nuove edizioni bibliografiche. Rete arrestata dopo uno scostamento prudenziale di 5 operazioni dal limite di 40. Prossimo passo consultare inventari individuali e originali di Galassi e Cenni con accesso legittimo. Nessuna promozione canonica.
+
+**Riesame del 22 dicembre:** [correlazioni offline](reports/r2-r3-purocielo-riesame-2026-12-22.md) completate. Cronologia per fasi e identità restano distinte. Priorità alle pagine 355 di Galassi (1995), 75–76 di Cenni e alle segnature individuali. Nessun nuovo budget di rete comunicato, nessuna promozione canonica.
+**Prossimo passo:** verificare gli inventari individuali CIDRA dei fondi
+1, 15, 16, 21, 28 e 31 e le pagine originali di Galassi 1995 e Cenni.
+Distinguere le edizioni di Montevecchi e verificare la provenienza del DOCX.
+Rete arrestata dopo lo scostamento prudenziale documentato. Ogni nuova
+campagna richiede un budget esplicito.
 
 <!-- memoria-ops:status:end -->
 

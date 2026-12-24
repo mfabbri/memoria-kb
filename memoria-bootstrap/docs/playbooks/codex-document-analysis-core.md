@@ -993,6 +993,14 @@ sia nel run manifest. Il risk feature bundle lo eredita solo dall'evidence
 Tesseract quando pagina e hash raster coincidono con la candidata; ogni valore
 discordante blocca il calcolo.
 
+Per conservare le letture Tesseract locali non vuote anche sotto soglia,
+`documents process --root <directory> --output-dir <directory> --language deu
+--retry-policy raw_pixels_only --apply` usa i pixel originali e al massimo
+un PSM alternativo. Non usare preprocessing o OCR di regioni con questa
+policy. Il testo sotto soglia resta `diagnostic_insufficient`, non revisionato
+e non idoneo ai claim. Le pagine senza testo restano errori. La policy
+predefinita `legacy_quality` mantiene il comportamento precedente.
+
 Per eseguire la seconda lettura nativa su TIFF/JPEG, usare
 `documents ocr-tesseract-page-batch` con `TesseractPageBatchManifest` v1.1:
 ogni pagina dichiara `raw_image: {path, sha256}`, `page_id`, `source_id`,

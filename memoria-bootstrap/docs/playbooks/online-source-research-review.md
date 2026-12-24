@@ -78,6 +78,29 @@ aggiuntivi per operazioni già comprese in un mandato valido.
 
 ### Retrieval e ledger cumulativo CLI
 
+### Discovery locale obbligatoria
+
+Prima di pianificare nuove piste bibliografiche o richieste online, aggiornare
+l'indice derivato con `corpus index --root <data-root> --index <indice>`.
+Usare `corpus research --index <indice> --database <evidence.sqlite>
+--query "<obiettivo>" --query "<variante>" --campaign <id-mandato>`.
+Ripetere le query con varianti motivate da date, luoghi, grafie e lingua.
+Esaminare pagine, qualità, provenienza e record già presenti. Un risultato
+senza provenienza verificata resta diagnostico. Un esito vuoto vale solo per
+la copertura dichiarata. Nessun risultato genera claim automaticamente.
+`corpus inventory --index <indice>` mostra la copertura paginata.
+`corpus index --root <data-root> --index <indice> --rebuild` ricostruisce
+l'indice. I passaggi multipagina conservano gli offset nell'artefatto originale.
+Il campo `evidence_memory.records` indica gli identificativi e gli stati dei
+record già collegati al documento, da consultare prima della riconciliazione.
+I checkpoint successivi dello stesso mandato conservano anche le versioni precedenti.
+
+Il mandato `config.memory.local_corpus_index` indica l'indice. Il dispatch
+governato richiede un checkpoint locale aggiornato per lo stesso mandato e
+lo stesso Evidence Store. Un'eccezione motivata deve essere registrata nel
+mandato come `local_discovery_exception`. Una scansione parziale non soddisfa
+il gate. L'indice e i checkpoint restano fuori Git e separati dall'Evidence Store.
+
 Prima del dispatch usare `consolidate research-retrieve` per gli ID esatti
 dei profili o delle identità disponibili. Il comando
 `bibliography campaign` registra il mandato nel ledger esistente. Nel campo

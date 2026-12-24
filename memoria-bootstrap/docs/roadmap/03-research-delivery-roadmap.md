@@ -1,6 +1,38 @@
 # Research delivery roadmap — consolidamento 2026-12-13
 
+## Incremento tecnico — discovery locale delle trascrizioni
+
+Mandato utente del 23 dicembre 2026. Implementati inventario cumulativo,
+indice derivato FTS5 con ranking BM25, discovery per obiettivo e confronto
+con Evidence Store in sola lettura. Il dispatch governato richiede un
+checkpoint locale aggiornato oppure un'eccezione motivata nel mandato.
+Nessuna promozione canonica o nuova OCR.
+
+Certificazione automatica a scatola nera sul corpus locale completata.
+La scansione ha trovato 117 trascrizioni e 35 varianti o segmenti da un
+manifest pilota, per 115 identità documentali indicizzate. Il secondo
+aggiornamento ha restituito 0 aggiunte, 0 modifiche e 0 rimozioni. La ricerca
+«Purocielo, ottobre 1944» ha restituito 0 passaggi. «305 Infanterie, marzo
+1945» ha restituito 14 passaggi con hash degli originali verificato, assenti
+dall'Evidence Store. I risultati restano candidati da verificare. La copertura
+riguarda il testo disponibile e riconosciuto dai contratti locali, con varianti
+pilota che possono duplicare la stessa pagina. Nessuna conclusione storica
+negativa deriva dall'esito Purocielo.
+
+La procedura CLI è nel playbook di ricerca online. Il gate verifica il
+checkpoint del dispatch governato, mentre la pertinenza delle query e la review
+restano responsabilità della ricerca. I mandati devono indicare
+`memory.local_corpus_index` per abilitare il dispatch dopo la discovery.
+La revisione indipendente in sola lettura ha superato 15 test mirati.
+Il gate copre il dispatch governato con costo positivo e verifica il
+fingerprint del checkpoint. La pertinenza delle query e la discovery
+bibliografica offline restano affidate al playbook. Date e luoghi non sono
+filtri strutturati in questo incremento.
+
 <!-- memoria-ops:status:start -->
+**R2/R3, ricerca locale del 23 dicembre 2026.** Inventario CLI di 2.077 immagini, comprese 912 nella cartella RH 20-14_46 e 108 in RH 26-305_28_305. La verifica visiva di RH 20-14/46, immagine 0031, pagina 2, ha individuato un riferimento contestuale alla 334.I.D. del 27 settembre. Fonte locale registrata e riletta, senza claim o promozioni. Nessun OCR eseguito. Copertura dei PDF e delle trascrizioni ancora da accertare.
+
+Prossimo obiettivo storico è verificare sugli originali i movimenti e i riferimenti territoriali delle unità tra il 9 e il 18 ottobre 1944. Privilegiare le trascrizioni esistenti eleggibili e riconciliare soltanto i passaggi pertinenti con Andreoli e Balboni. T41 resta sospeso. Nessuna acquisizione online autorizzata per questa campagna.
 <!-- memoria-ops:status:end -->
 
 ## Stato operativo e attività
