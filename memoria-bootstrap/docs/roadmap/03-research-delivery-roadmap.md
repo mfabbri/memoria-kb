@@ -33,6 +33,10 @@ filtri strutturati in questo incremento.
 **R2/R3, ricerca locale del 23 dicembre 2026.** Inventario CLI di 2.077 immagini, comprese 912 nella cartella RH 20-14_46 e 108 in RH 26-305_28_305. La verifica visiva di RH 20-14/46, immagine 0031, pagina 2, ha individuato un riferimento contestuale alla 334.I.D. del 27 settembre. Fonte locale registrata e riletta, senza claim o promozioni. Nessun OCR eseguito. Copertura dei PDF e delle trascrizioni ancora da accertare.
 
 Prossimo obiettivo storico è verificare sugli originali i movimenti e i riferimenti territoriali delle unità tra il 9 e il 18 ottobre 1944. Privilegiare le trascrizioni esistenti eleggibili e riconciliare soltanto i passaggi pertinenti con Andreoli e Balboni. T41 resta sospeso. Nessuna acquisizione online autorizzata per questa campagna.
+
+**T167/T168 — capacità documentali indipendenti.** Acquisition Enrichment riusa T90 per collegare una cattura verificata a un SourceDocument excerpt-only conservandone identità e associazioni. Legacy OCR Evidence Bridge integra originali e artefatti T36/Tesseract già disponibili come diagnostici non validati. La certificazione indipendente ha superato 55/55 test; prove reali su copie isolate sono registrate nel data root persistente `P:\Comune\Me.Mo.Ri.a\risultati\runs\document-lifecycle-legacy-ocr-20261224`. Nessun database operativo è stato importato o migrato, nessuna inferenza OCR è stata eseguita.
+
+Il mandato `P:\Comune\Me.Mo.Ri.a\risultati\r23-20261224-b37\mandate.json` conserva il percorso dell’indice corpus `P:\Comune\Me.Mo.Ri.a\derived_indexes\ocr-search.sqlite`. La verifica read-only `memoria corpus inventory` riporta scope full e fingerprint `82191b137da7e6da6b8a3b69b0b52ea91755d521d54322ebb36a4bd58369ee1c`; il percorso è recuperabile dal checkpoint senza ricostruire o aggiornare l’indice.
 <!-- memoria-ops:status:end -->
 
 ## Stato operativo e attività

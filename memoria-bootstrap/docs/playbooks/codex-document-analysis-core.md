@@ -1,7 +1,21 @@
 # Document Analysis Core
 
 <!-- memoria-ops:status:start -->
+## T167/T168 — acquisizione esistente e OCR legacy diagnostico
 
+Questi flussi riusano input e modelli esistenti; non eseguono OCR. Usare dapprima una copia verificata dell’Evidence Store e conservare la preview. L’apply deve includere il digest restituito dalla stessa preview tramite `--expected-preview-sha256`; se input, manifest o database cambiano, ripetere la preview.
+
+T167 `documents enrich-source` collega una cattura T90 verificata al SourceDocument excerpt-only dello stesso ID. Controlla report, profilo, file, sidecar, SHA-256 e fonte abilitata. La transizione append-only conserva lo snapshot precedente, l’identità e le associazioni; non promuove claim. T90b/T90c possono riusare il genitore soltanto se il record di arricchimento prova la corrispondenza.
+
+T168 `documents legacy-ocr-bridge` deriva il manifest dai sidecar e dagli artefatti OCR già presenti, verifica i binding e registra riferimenti `legacy_ocr_diagnostic`. Esempio preview:
+
+```powershell
+memoria documents legacy-ocr-bridge --original-root <originali-e-sidecar> --processed-root <OCR-esistente> --pilot-manifest <manifest-T36> --database <copia-evidence.sqlite> --output-dir <nuova-directory-fuori-repository> --source-id <id-registry> --archival-reference <segnatura> --access-date <timestamp-UTC>
+```
+
+Applicare solo dopo la review della preview aggiungendo `--apply --expected-preview-sha256 <manifest_sha256>`. Il manifest conserva incompatibilità, riferimenti e hash; i record restano `unreviewed`, diagnostici, `machine_pass=false`, `human_verified=false` e `claim_eligible=false`. L’output non contiene trascrizioni ricostruite o attestazioni probatorie. Non usare il database operativo senza un GO separato.
+
+**Terminologia OCR (24 dicembre 2026).** T41 è calibrazione con reference/holdout e resta sospeso. L’heading T42 riguarda il ricalcolo delle traduzioni con glossario; le note T41 che chiamano “T42” un consumer OCR provisional descrivono soltanto quel consumer scoped, non il task T42 e non un’autorizzazione generale. Inferenza OCR significa avviare un runner su immagini e richiede un mandato esplicito separato; discovery diagnostica interroga/collega output già esistenti; OCR validato richiede la review e le reference umane previste. Registrare un originale, acquisire byte/hash, allegare un OCR diagnostico, validare una trascrizione, creare evidence candidata e promuovere un claim sono stati distinti. T167/T168 non validano né promuovono automaticamente.
 <!-- memoria-ops:status:end -->
 
 ## Scopo

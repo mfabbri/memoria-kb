@@ -32,7 +32,6 @@ Nessun claim, relazione storica o promozione canonica aggiunti. Restano aperte
 le verifiche delle fonti originali e delle identità già indicate sotto.
 
 <!-- memoria-ops:status:start -->
-
 **Campagna del 22 dicembre:** [rapporto R2/R3](reports/r2-r3-purocielo-campagna-2026-12-22.md). Identificati fondi CIDRA e nuove edizioni bibliografiche. Rete arrestata dopo uno scostamento prudenziale di 5 operazioni dal limite di 40. Prossimo passo consultare inventari individuali e originali di Galassi e Cenni con accesso legittimo. Nessuna promozione canonica.
 
 **Riesame del 22 dicembre:** [correlazioni offline](reports/r2-r3-purocielo-riesame-2026-12-22.md) completate. Cronologia per fasi e identità restano distinte. Priorità alle pagine 355 di Galassi (1995), 75–76 di Cenni e alle segnature individuali. Nessun nuovo budget di rete comunicato, nessuna promozione canonica.
@@ -42,6 +41,7 @@ Distinguere le edizioni di Montevecchi e verificare la provenienza del DOCX.
 Rete arrestata dopo lo scostamento prudenziale documentato. Ogni nuova
 campagna richiede un budget esplicito.
 
+**T167/T168, 24 dicembre 2026.** I due incrementi documentali sono indipendenti e certificati su copie isolate: 55/55 test; Bendini T49 e RH 26-305 con preview/apply/retrieval/retry. Nessun database operativo è stato modificato. Ricevute dettagliate persistite fuori Git nel data root `P:\Comune\Me.Mo.Ri.a\risultati\runs\document-lifecycle-legacy-ocr-20261224`. Indice corpus recuperabile dal mandato `r23-20261224-b37` a `P:\Comune\Me.Mo.Ri.a\derived_indexes\ocr-search.sqlite`, fingerprint `82191b137da7e6da6b8a3b69b0b52ea91755d521d54322ebb36a4bd58369ee1c`. T41 resta sospeso; nessuna nuova inferenza OCR o promozione.
 <!-- memoria-ops:status:end -->
 
 Le note datate successive sono storico dei singoli incrementi; i budget
