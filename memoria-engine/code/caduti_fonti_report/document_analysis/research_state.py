@@ -1,0 +1,690 @@
+"""Persistent, additive Research Control Plane state (T174).
+
+This module stores scientific control state beside the existing campaign ledger.
+It never opens or changes the Evidence Store and never dispatches a runner.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+_ACTION_STATES = {"PROPOSED", "VALIDATED", "READY", "RESERVED", "EXECUTING", "RECONCILING",
+                  "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
+_ATTEMPT_STATES = {"RESERVED", "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
+_TERMINAL_ATTEMPT_STATES = _ATTEMPT_STATES - {"RESERVED"}
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(_json(value).encode("utf-8")).hexdigest()
+
+
+def _timestamp() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _required_id(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 512:
+        raise ValueError(f"{field} is required")
+    return value.strip()
+
+
+def stable_workspace_id(provider: str, workspace_ref: str) -> str:
+    """Return a worktree-independent ID from a stable external workspace reference."""
+    provider = _required_id(provider, "provider").lower()
+    workspace_ref = _required_id(workspace_ref, "workspace_ref")
+    normalized = workspace_ref.casefold() if provider == "local" else workspace_ref
+    return "workspace:" + hashlib.sha256(_json([provider, normalized]).encode("utf-8")).hexdigest()[:32]
+
+
+def _database(path: Path, *, read_only: bool = False, create: bool = False) -> sqlite3.Connection:
+    path = Path(path).expanduser().resolve()
+    if not path.is_file() and not create:
+        raise ValueError("Research state ledger does not exist")
+    if not path.parent.is_dir():
+        raise ValueError("Research state parent directory does not exist")
+    if read_only:
+        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30, isolation_level=None)
+    else:
+        db = sqlite3.connect(path, timeout=30, isolation_level=None)
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA busy_timeout=30000")
+    return db
+
+
+def _initialized(db: sqlite3.Connection) -> None:
+    row = db.execute("SELECT schema_version FROM rcp_meta WHERE id=1").fetchone()
+    if not row:
+        raise ValueError("Research state schema is not initialized")
+    if row[0] != SCHEMA_VERSION:
+        raise ValueError("Unsupported Research Control Plane schema version")
+
+
+def initialize(path: Path, *, create: bool = False) -> dict[str, Any]:
+    """Install the additive RCP schema. Creation requires an explicit caller choice."""
+    path = Path(path).expanduser().resolve()
+    if not path.is_file() and not create:
+        raise ValueError("Research state ledger does not exist; explicit creation required")
+    with closing(_database(path, create=create)) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "source_documents" in tables or "evidence_records" in tables:
+            raise ValueError("Evidence Store cannot be used as Research State")
+        db.execute("BEGIN IMMEDIATE")
+        schema = """
+        CREATE TABLE IF NOT EXISTS rcp_meta (
+            id INTEGER PRIMARY KEY CHECK(id=1), schema_version INTEGER NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_workspaces (
+            workspace_id TEXT PRIMARY KEY, provider TEXT NOT NULL, workspace_ref TEXT NOT NULL,
+            binding_json TEXT NOT NULL, binding_sha256 TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_mandates (
+            mandate_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES rcp_workspaces(workspace_id),
+            current_revision INTEGER NOT NULL, payload_json TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+            budget_limit INTEGER NOT NULL CHECK(budget_limit >= 0), status TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_mandate_revisions (
+            mandate_id TEXT NOT NULL REFERENCES rcp_mandates(mandate_id), revision INTEGER NOT NULL,
+            payload_json TEXT NOT NULL, payload_sha256 TEXT NOT NULL, actor TEXT NOT NULL,
+            consent_ref TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(mandate_id, revision)
+        );
+        CREATE TABLE IF NOT EXISTS rcp_campaigns (
+            campaign_id TEXT PRIMARY KEY, mandate_id TEXT NOT NULL REFERENCES rcp_mandates(mandate_id),
+            parent_campaign_id TEXT REFERENCES rcp_campaigns(campaign_id), status TEXT NOT NULL,
+            scientific_outcome TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_tracks (
+            track_id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES rcp_campaigns(campaign_id),
+            question TEXT NOT NULL, scope_json TEXT NOT NULL, gaps_json TEXT NOT NULL,
+            priority INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_actions (
+            action_id TEXT PRIMARY KEY, track_id TEXT NOT NULL REFERENCES rcp_tracks(track_id),
+            capability TEXT NOT NULL, runner TEXT NOT NULL, payload_json TEXT NOT NULL,
+            payload_sha256 TEXT NOT NULL, dedup_key TEXT NOT NULL, max_cost INTEGER NOT NULL CHECK(max_cost >= 0),
+            state TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            UNIQUE(track_id, dedup_key)
+        );
+        CREATE TABLE IF NOT EXISTS rcp_budget_reservations (
+            reservation_id TEXT PRIMARY KEY, mandate_id TEXT NOT NULL REFERENCES rcp_mandates(mandate_id),
+            campaign_id TEXT NOT NULL REFERENCES rcp_campaigns(campaign_id),
+            action_id TEXT NOT NULL REFERENCES rcp_actions(action_id), attempt_id TEXT NOT NULL,
+            runner TEXT NOT NULL, payload_sha256 TEXT NOT NULL, cost_requested INTEGER NOT NULL,
+            cost_charged INTEGER NOT NULL CHECK(cost_charged >= 0), status TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(mandate_id, attempt_id)
+        );
+        CREATE TABLE IF NOT EXISTS rcp_legacy_adoptions (
+            campaign_id TEXT PRIMARY KEY REFERENCES rcp_campaigns(campaign_id),
+            mandate_id TEXT NOT NULL REFERENCES rcp_mandates(mandate_id), charged_cost INTEGER NOT NULL,
+            audit_sha256 TEXT NOT NULL, actor TEXT NOT NULL, consent_ref TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_checkpoints (
+            campaign_id TEXT NOT NULL REFERENCES rcp_campaigns(campaign_id), version INTEGER NOT NULL,
+            predecessor_sha256 TEXT, digest TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL,
+            PRIMARY KEY(campaign_id, version), UNIQUE(campaign_id, digest)
+        );
+        CREATE TABLE IF NOT EXISTS rcp_decisions (
+            decision_id TEXT PRIMARY KEY, mandate_id TEXT NOT NULL REFERENCES rcp_mandates(mandate_id),
+            campaign_id TEXT REFERENCES rcp_campaigns(campaign_id), actor TEXT NOT NULL, decision TEXT NOT NULL,
+            rationale TEXT NOT NULL, evidence_refs_json TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rcp_request_authorizations (
+            campaign_id TEXT NOT NULL, attempt_id TEXT NOT NULL, request_id TEXT NOT NULL,
+            PRIMARY KEY(campaign_id, attempt_id, request_id)
+        );
+        CREATE INDEX IF NOT EXISTS rcp_campaigns_mandate_idx ON rcp_campaigns(mandate_id);
+        CREATE INDEX IF NOT EXISTS rcp_reservations_mandate_idx ON rcp_budget_reservations(mandate_id);
+        CREATE INDEX IF NOT EXISTS rcp_actions_track_idx ON rcp_actions(track_id);
+        """
+        for statement in schema.split(";"):
+            if statement.strip():
+                db.execute(statement)
+        # Refuse to silently adopt an incompatible schema rather than replacing it.
+        columns = {row[1] for row in db.execute("PRAGMA table_info(rcp_meta)")}
+        if not {"id", "schema_version", "created_at"}.issubset(columns):
+            raise ValueError("Existing RCP schema is incompatible")
+        row = db.execute("SELECT schema_version FROM rcp_meta WHERE id=1").fetchone()
+        if row and row[0] != SCHEMA_VERSION:
+            raise ValueError("Unsupported Research Control Plane schema version")
+        db.execute("INSERT OR IGNORE INTO rcp_meta VALUES (1,?,?)", (SCHEMA_VERSION, _timestamp()))
+        db.commit()
+        return {"schema_version": SCHEMA_VERSION, "ledger": str(path), "created": not bool(tables)}
+
+
+def register_workspace(path: Path, *, provider: str, workspace_ref: str,
+                       binding: dict[str, Any]) -> dict[str, Any]:
+    """Bind one persistent workspace identity to non-secret resource references."""
+    if not isinstance(binding, dict) or not binding:
+        raise ValueError("Workspace binding is required")
+    if any(any(word in str(key).casefold() for word in ("token", "secret", "password", "credential"))
+           for key in binding):
+        raise ValueError("Credentials cannot be stored in a workspace binding")
+    try:
+        binding_json = _json(binding)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid workspace binding") from exc
+    workspace_id = stable_workspace_id(provider, workspace_ref)
+    digest = hashlib.sha256(binding_json.encode("utf-8")).hexdigest()
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        existing = db.execute("SELECT provider,workspace_ref,binding_sha256 FROM rcp_workspaces WHERE workspace_id=?",
+                              (workspace_id,)).fetchone()
+        if existing:
+            if existing != (provider.lower(), workspace_ref.strip(), digest):
+                raise ValueError("Workspace binding changed; explicit rebind required")
+            db.commit()
+            return {"workspace_id": workspace_id, "status": "already_registered", "binding_sha256": digest}
+        db.execute("INSERT INTO rcp_workspaces VALUES (?,?,?,?,?,?)",
+                   (workspace_id, provider.lower(), workspace_ref.strip(), binding_json, digest, _timestamp()))
+        db.commit()
+    return {"workspace_id": workspace_id, "status": "registered", "binding_sha256": digest}
+
+
+def create_mandate(path: Path, *, mandate_id: str, workspace_id: str, objective_ref: str,
+                   consent_ref: str, scope: dict[str, Any], budget_limit: int, actor: str) -> dict[str, Any]:
+    mandate_id = _required_id(mandate_id, "mandate_id")
+    workspace_id = _required_id(workspace_id, "workspace_id")
+    objective_ref = _required_id(objective_ref, "objective_ref")
+    consent_ref = _required_id(consent_ref, "consent_ref")
+    actor = _required_id(actor, "actor")
+    if type(budget_limit) is not int or budget_limit < 0 or not isinstance(scope, dict):
+        raise ValueError("Invalid mandate budget or scope")
+    payload = {"objective_ref": objective_ref, "consent_ref": consent_ref,
+               "scope": scope, "budget_limit": budget_limit}
+    payload_json, digest = _json(payload), _digest(payload)
+    timestamp = _timestamp()
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        if not db.execute("SELECT 1 FROM rcp_workspaces WHERE workspace_id=?", (workspace_id,)).fetchone():
+            raise ValueError("Unknown workspace")
+        row = db.execute("SELECT payload_sha256 FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()
+        if row:
+            if row[0] != digest:
+                raise ValueError("Mandate ID already bound to different authorization")
+            db.commit()
+            return {"mandate_id": mandate_id, "revision": 1, "status": "already_registered",
+                    "payload_sha256": digest}
+        db.execute("INSERT INTO rcp_mandates VALUES (?,?,1,?,?,?,'active',?,?)",
+                   (mandate_id, workspace_id, payload_json, digest, budget_limit, timestamp, timestamp))
+        db.execute("INSERT INTO rcp_mandate_revisions VALUES (?,1,?,?,?,?,?)",
+                   (mandate_id, payload_json, digest, actor, consent_ref, timestamp))
+        db.commit()
+    return {"mandate_id": mandate_id, "revision": 1, "status": "created", "payload_sha256": digest}
+
+
+def revise_mandate(path: Path, mandate_id: str, *, expected_revision: int, objective_ref: str,
+                   consent_ref: str, scope: dict[str, Any], budget_limit: int, actor: str) -> dict[str, Any]:
+    mandate_id = _required_id(mandate_id, "mandate_id")
+    consent_ref, actor = _required_id(consent_ref, "consent_ref"), _required_id(actor, "actor")
+    objective_ref = _required_id(objective_ref, "objective_ref")
+    if type(expected_revision) is not int or expected_revision < 1 or type(budget_limit) is not int or budget_limit < 0 or not isinstance(scope, dict):
+        raise ValueError("Invalid mandate revision")
+    payload = {"objective_ref": objective_ref, "consent_ref": consent_ref,
+               "scope": scope, "budget_limit": budget_limit}
+    payload_json, digest = _json(payload), _digest(payload)
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT current_revision,budget_limit,status FROM rcp_mandates WHERE mandate_id=?",
+                         (mandate_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown mandate")
+        revision, old_limit, status = row
+        if revision != expected_revision:
+            raise ValueError("Mandate revision changed")
+        if status != "active":
+            raise ValueError("Only an active mandate can be revised")
+        charged = db.execute("SELECT COALESCE(SUM(cost_charged),0) FROM rcp_budget_reservations WHERE mandate_id=?",
+                             (mandate_id,)).fetchone()[0]
+        legacy = db.execute("SELECT COALESCE(SUM(charged_cost),0) FROM rcp_legacy_adoptions WHERE mandate_id=?",
+                            (mandate_id,)).fetchone()[0]
+        used = charged + legacy
+        if budget_limit < used:
+            raise ValueError("Revised budget is below already charged cost")
+        if budget_limit > old_limit and not consent_ref:
+            raise ValueError("Budget increase requires new consent")
+        next_revision = revision + 1
+        timestamp = _timestamp()
+        db.execute("UPDATE rcp_mandates SET current_revision=?,payload_json=?,payload_sha256=?,budget_limit=?,updated_at=? WHERE mandate_id=?",
+                   (next_revision, payload_json, digest, budget_limit, timestamp, mandate_id))
+        db.execute("INSERT INTO rcp_mandate_revisions VALUES (?,?,?,?,?,?,?)",
+                   (mandate_id, next_revision, payload_json, digest, actor, consent_ref, timestamp))
+        db.commit()
+    return {"mandate_id": mandate_id, "revision": next_revision, "budget_used": used,
+            "budget_limit": budget_limit, "payload_sha256": digest}
+
+
+def _ensure_legacy_schema(db: sqlite3.Connection) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, config_hash TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS attempts (campaign_id TEXT, attempt_id TEXT, status TEXT, created_at TEXT, PRIMARY KEY(campaign_id,attempt_id))")
+    db.execute("CREATE TABLE IF NOT EXISTS campaign_mandates (campaign_id TEXT PRIMARY KEY, payload TEXT NOT NULL, max_attempts INTEGER NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS requests (campaign_id TEXT, request_id TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,request_id))")
+    db.execute("CREATE TABLE IF NOT EXISTS dispatch_keys (campaign_id TEXT, resource_key TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,resource_key))")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(campaign_mandates)")}
+    if not {"campaign_id", "payload", "max_attempts"}.issubset(columns):
+        raise ValueError("Legacy campaign schema is incompatible")
+
+
+def _install_legacy_guard(db: sqlite3.Connection) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS rcp_request_authorizations (campaign_id TEXT NOT NULL, attempt_id TEXT NOT NULL, request_id TEXT NOT NULL, PRIMARY KEY(campaign_id,attempt_id,request_id))")
+    db.execute("""
+    CREATE TRIGGER IF NOT EXISTS rcp_guard_legacy_request_insert
+    BEFORE INSERT ON requests
+    WHEN EXISTS (SELECT 1 FROM rcp_campaigns WHERE campaign_id=NEW.campaign_id)
+     AND NOT EXISTS (SELECT 1 FROM rcp_request_authorizations
+                     WHERE campaign_id=NEW.campaign_id AND attempt_id=NEW.attempt_id AND request_id=NEW.request_id)
+    BEGIN SELECT RAISE(ABORT, 'RCP mandate reservation required'); END;
+    """)
+    db.execute("""
+    CREATE TRIGGER IF NOT EXISTS rcp_consume_request_authorization
+    AFTER INSERT ON requests
+    WHEN EXISTS (SELECT 1 FROM rcp_campaigns WHERE campaign_id=NEW.campaign_id)
+    BEGIN DELETE FROM rcp_request_authorizations
+          WHERE campaign_id=NEW.campaign_id AND attempt_id=NEW.attempt_id AND request_id=NEW.request_id; END;
+    """)
+
+
+def create_campaign(path: Path, *, campaign_id: str, mandate_id: str, parent_campaign_id: str | None,
+                    config: dict[str, Any], max_attempts: int) -> dict[str, Any]:
+    campaign_id = _required_id(campaign_id, "campaign_id")
+    mandate_id = _required_id(mandate_id, "mandate_id")
+    if parent_campaign_id is not None:
+        parent_campaign_id = _required_id(parent_campaign_id, "parent_campaign_id")
+    if not isinstance(config, dict) or type(max_attempts) is not int or max_attempts < 0:
+        raise ValueError("Invalid campaign configuration")
+    timestamp = _timestamp()
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        mandate = db.execute("SELECT budget_limit,status FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()
+        if not mandate or mandate[1] != "active":
+            raise ValueError("Active mandate required")
+        if type(config.get("max_requests")) is not int or config["max_requests"] != mandate[0]:
+            raise ValueError("Campaign limit must equal the cumulative mandate limit")
+        if parent_campaign_id:
+            parent = db.execute("SELECT mandate_id FROM rcp_campaigns WHERE campaign_id=?", (parent_campaign_id,)).fetchone()
+            if not parent or parent[0] != mandate_id:
+                raise ValueError("Parent campaign must belong to the same mandate")
+        _ensure_legacy_schema(db)
+        if db.execute("SELECT 1 FROM campaigns WHERE id=?", (campaign_id,)).fetchone():
+            raise ValueError("Existing legacy campaign requires explicit adoption")
+        from .bibliographic_discovery import _digest as legacy_digest
+        config_json = json.dumps(config, sort_keys=True)
+        db.execute("INSERT INTO campaigns VALUES (?,?)", (campaign_id, legacy_digest(config)))
+        db.execute("INSERT INTO campaign_mandates VALUES (?,?,?)", (campaign_id, config_json, max_attempts))
+        db.execute("INSERT INTO rcp_campaigns VALUES (?,?,?,'CREATED',NULL,?,?)",
+                   (campaign_id, mandate_id, parent_campaign_id, timestamp, timestamp))
+        _install_legacy_guard(db)
+        db.commit()
+    return {"campaign_id": campaign_id, "mandate_id": mandate_id,
+            "parent_campaign_id": parent_campaign_id, "status": "CREATED"}
+
+
+def create_track(path: Path, *, track_id: str, campaign_id: str, question: str,
+                 scope: dict[str, Any], gaps: list[str], priority: int = 0) -> dict[str, Any]:
+    track_id, campaign_id = _required_id(track_id, "track_id"), _required_id(campaign_id, "campaign_id")
+    if not isinstance(question, str) or not question.strip() or not isinstance(scope, dict) or not isinstance(gaps, list) or type(priority) is not int:
+        raise ValueError("Invalid research track")
+    scope_json, gaps_json = _json(scope), _json(gaps)
+    timestamp = _timestamp()
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        existing = db.execute("SELECT campaign_id,question,scope_json,gaps_json,priority FROM rcp_tracks WHERE track_id=?",
+                              (track_id,)).fetchone()
+        candidate = (campaign_id, question.strip(), scope_json, gaps_json, priority)
+        if existing:
+            if existing != candidate:
+                raise ValueError("Track ID already bound to different content")
+            db.commit()
+            return {"track_id": track_id, "status": "already_registered"}
+        db.execute("INSERT INTO rcp_tracks VALUES (?,?,?,?,?,?,'open',?,?)",
+                   (track_id, campaign_id, question.strip(), scope_json, gaps_json, priority, timestamp, timestamp))
+        db.commit()
+    return {"track_id": track_id, "status": "open"}
+
+
+def create_action(path: Path, *, track_id: str, capability: str, runner: str,
+                  payload: dict[str, Any], reason: str) -> dict[str, Any]:
+    track_id, capability, runner = (_required_id(track_id, "track_id"), _required_id(capability, "capability"),
+                                    _required_id(runner, "runner"))
+    if not isinstance(payload, dict) or not isinstance(reason, str) or not reason.strip():
+        raise ValueError("Action payload and rationale are required")
+    from .bibliographic_discovery import bounded_runner_cost
+    cost = bounded_runner_cost(runner, payload)
+    payload_json, payload_sha = _json(payload), _digest(payload)
+    dedup_key = _digest([capability, runner, payload])
+    action_id = "action:" + _digest([track_id, dedup_key])[:32]
+    timestamp = _timestamp()
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        track = db.execute("SELECT status FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
+        if not track or track[0] not in {"open", "ready"}:
+            raise ValueError("Open research track required")
+        row = db.execute("SELECT track_id,capability,runner,payload_sha256,max_cost FROM rcp_actions WHERE action_id=?",
+                         (action_id,)).fetchone()
+        candidate = (track_id, capability, runner, payload_sha, cost)
+        if row:
+            if row != candidate:
+                raise ValueError("Action identity collision")
+            db.commit()
+            return {"action_id": action_id, "status": "already_registered", "max_cost": cost}
+        db.execute("INSERT INTO rcp_actions VALUES (?,?,?,?,?,?,?,?, 'PROPOSED',?,?,?)",
+                   (action_id, track_id, capability, runner, payload_json, payload_sha, dedup_key,
+                    cost, reason.strip(), timestamp, timestamp))
+        db.commit()
+    return {"action_id": action_id, "status": "PROPOSED", "max_cost": cost,
+            "payload_sha256": payload_sha, "execution_allowed": False}
+
+
+def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: str,
+                      validated_scope: dict[str, Any]) -> dict[str, Any]:
+    action_id = _required_id(action_id, "action_id")
+    if not isinstance(validated_scope, dict) or not validated_scope:
+        raise ValueError("Capability, source and policy validation required")
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT a.payload_sha256,a.state,a.runner,a.payload_json,m.payload_json "
+                         "FROM rcp_actions a JOIN rcp_tracks t ON t.track_id=a.track_id "
+                         "JOIN rcp_campaigns c ON c.campaign_id=t.campaign_id "
+                         "JOIN rcp_mandates m ON m.mandate_id=c.mandate_id WHERE a.action_id=?", (action_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown action")
+        payload_sha, state, runner, payload_json, mandate_json = row
+        if payload_sha != expected_payload_sha256:
+            raise ValueError("Action payload changed after validation")
+        mandate = json.loads(mandate_json)
+        scope = mandate.get("scope", {})
+        allowed_runners = scope.get("allowed_runners", [])
+        allowed_sources = scope.get("allowed_sources", [])
+        payload = json.loads(payload_json)
+        source_id = payload.get("source_id")
+        if runner not in allowed_runners or not source_id or source_id not in allowed_sources:
+            raise ValueError("Action is outside persisted mandate scope")
+        if state == "READY":
+            db.commit()
+            return {"action_id": action_id, "status": "READY", "idempotent": True}
+        if state not in {"PROPOSED", "VALIDATED"}:
+            raise ValueError("Action cannot become ready from current state")
+        db.execute("UPDATE rcp_actions SET state='READY',updated_at=? WHERE action_id=?", (_timestamp(), action_id))
+        db.commit()
+    return {"action_id": action_id, "status": "READY", "execution_allowed": False}
+
+
+def _budget_used(db: sqlite3.Connection, mandate_id: str) -> int:
+    reservations = db.execute("SELECT COALESCE(SUM(cost_charged),0) FROM rcp_budget_reservations WHERE mandate_id=?",
+                              (mandate_id,)).fetchone()[0]
+    adoptions = db.execute("SELECT COALESCE(SUM(charged_cost),0) FROM rcp_legacy_adoptions WHERE mandate_id=?",
+                           (mandate_id,)).fetchone()[0]
+    return int(reservations + adoptions)
+
+
+def reserve_action(path: Path, *, mandate_id: str, campaign_id: str, action_id: str,
+                   attempt_id: str) -> dict[str, Any]:
+    mandate_id, campaign_id, action_id, attempt_id = (
+        _required_id(mandate_id, "mandate_id"), _required_id(campaign_id, "campaign_id"),
+        _required_id(action_id, "action_id"), _required_id(attempt_id, "attempt_id"))
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT m.budget_limit,m.status,c.mandate_id,a.track_id,a.runner,a.payload_json,"
+                         "a.payload_sha256,a.max_cost,a.state,t.campaign_id "
+                         "FROM rcp_mandates m JOIN rcp_campaigns c ON c.mandate_id=m.mandate_id "
+                         "JOIN rcp_tracks t ON t.campaign_id=c.campaign_id "
+                         "JOIN rcp_actions a ON a.track_id=t.track_id "
+                         "WHERE m.mandate_id=? AND c.campaign_id=? AND a.action_id=?",
+                         (mandate_id, campaign_id, action_id)).fetchone()
+        if not row:
+            raise ValueError("Action, campaign and mandate binding mismatch")
+        limit, mandate_status, bound_mandate, _, runner, payload_json, payload_sha, cost, action_state, _ = row
+        payload = json.loads(payload_json)
+        from .bibliographic_discovery import bounded_runner_cost
+        if bounded_runner_cost(runner, payload) != cost or cost < 1:
+            raise ValueError("Action cost is not a verified positive runner bound")
+        existing = db.execute("SELECT reservation_id,action_id,payload_sha256,cost_requested,cost_charged,status "
+                              "FROM rcp_budget_reservations WHERE mandate_id=? AND attempt_id=?",
+                              (mandate_id, attempt_id)).fetchone()
+        if existing:
+            if existing[1] != action_id or existing[2] != payload_sha or existing[3] != cost:
+                raise ValueError("Attempt ID replay differs from persisted action")
+            used = _budget_used(db, mandate_id)
+            db.commit()
+            return {"reservation_id": existing[0], "status": "already_" + existing[5],
+                    "cost_charged": existing[4], "budget_used": used, "budget_limit": limit,
+                    "execution_allowed": existing[5] == "reserved"}
+        if mandate_status != "active" or action_state != "READY":
+            raise ValueError("Active mandate and ready action required")
+        used = _budget_used(db, mandate_id)
+        reservation_id = "reservation:" + _digest([mandate_id, action_id, attempt_id])[:32]
+        if used + cost > limit:
+            db.execute("INSERT INTO rcp_budget_reservations VALUES (?,?,?,?,?,?,?,?,0,'budget_exhausted',?,?)",
+                       (reservation_id, mandate_id, campaign_id, action_id, attempt_id, runner,
+                        payload_sha, cost, _timestamp(), _timestamp()))
+            db.commit()
+            return {"reservation_id": reservation_id, "status": "budget_exhausted", "cost_charged": 0,
+                    "budget_used": used, "budget_limit": limit, "execution_allowed": False}
+        timestamp = _timestamp()
+        db.execute("INSERT INTO rcp_budget_reservations VALUES (?,?,?,?,?,?,?,?,?,'reserved',?,?)",
+                   (reservation_id, mandate_id, campaign_id, action_id, attempt_id, runner,
+                    payload_sha, cost, cost, timestamp, timestamp))
+        db.execute("UPDATE rcp_actions SET state='RESERVED',updated_at=? WHERE action_id=?", (timestamp, action_id))
+        db.commit()
+    return {"reservation_id": reservation_id, "status": "reserved", "cost_charged": cost,
+            "budget_used": used + cost, "budget_limit": limit, "execution_allowed": False}
+
+
+def finish_attempt(path: Path, reservation_id: str, *, outcome: str) -> dict[str, Any]:
+    reservation_id = _required_id(reservation_id, "reservation_id")
+    if outcome not in _TERMINAL_ATTEMPT_STATES:
+        raise ValueError("Invalid terminal attempt outcome")
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT mandate_id,campaign_id,action_id,status FROM rcp_budget_reservations WHERE reservation_id=?",
+                         (reservation_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown reservation")
+        if row[3] != "reserved":
+            if row[3] == outcome.lower():
+                db.commit()
+            return {"reservation_id": reservation_id, "status": outcome.lower(), "idempotent": True}
+            raise ValueError("Reservation already reconciled")
+        timestamp = _timestamp()
+        db.execute("UPDATE rcp_budget_reservations SET status=?,updated_at=? WHERE reservation_id=?",
+                   (outcome.lower(), timestamp, reservation_id))
+        db.execute("UPDATE rcp_actions SET state=?,updated_at=? WHERE action_id=?",
+                   (outcome, timestamp, row[2]))
+        db.commit()
+    return {"reservation_id": reservation_id, "status": outcome.lower(), "cost_refunded": 0}
+
+
+def append_checkpoint(path: Path, campaign_id: str, payload: dict[str, Any], *,
+                      expected_version: int) -> dict[str, Any]:
+    campaign_id = _required_id(campaign_id, "campaign_id")
+    if not isinstance(payload, dict) or type(expected_version) is not int or expected_version < 0:
+        raise ValueError("Invalid checkpoint payload or version")
+    payload_json, digest = _json(payload), _digest(payload)
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        if not db.execute("SELECT 1 FROM rcp_campaigns WHERE campaign_id=?", (campaign_id,)).fetchone():
+            raise ValueError("Unknown campaign")
+        row = db.execute("SELECT version,digest FROM rcp_checkpoints WHERE campaign_id=? ORDER BY version DESC LIMIT 1",
+                         (campaign_id,)).fetchone()
+        version, predecessor = (row[0], row[1]) if row else (0, None)
+        if row and row[1] == digest and expected_version == row[0]:
+            db.commit()
+            return {"campaign_id": campaign_id, "version": row[0], "digest": digest, "status": "already_checkpointed"}
+        if expected_version != version:
+            raise ValueError("Checkpoint version is stale")
+        next_version = version + 1
+        db.execute("INSERT INTO rcp_checkpoints VALUES (?,?,?,?,?,?)",
+                   (campaign_id, next_version, predecessor, digest, payload_json, _timestamp()))
+        db.execute("UPDATE rcp_campaigns SET status='CHECKPOINTED',updated_at=? WHERE campaign_id=?",
+                   (_timestamp(), campaign_id))
+        db.commit()
+    return {"campaign_id": campaign_id, "version": next_version, "predecessor_sha256": predecessor,
+            "digest": digest, "status": "checkpointed"}
+
+
+def resume_campaign(path: Path, campaign_id: str) -> dict[str, Any]:
+    """Read the latest state. Pending reservations are reported, never replayed."""
+    campaign_id = _required_id(campaign_id, "campaign_id")
+    with closing(_database(path, read_only=True)) as db:
+        _initialized(db)
+        campaign = db.execute("SELECT mandate_id,parent_campaign_id,status,scientific_outcome FROM rcp_campaigns WHERE campaign_id=?",
+                              (campaign_id,)).fetchone()
+        if not campaign:
+            raise ValueError("Unknown campaign")
+        checkpoint = db.execute("SELECT version,digest,payload_json FROM rcp_checkpoints WHERE campaign_id=? ORDER BY version DESC LIMIT 1",
+                                (campaign_id,)).fetchone()
+        if checkpoint and _digest(json.loads(checkpoint[2])) != checkpoint[1]:
+            raise ValueError("Checkpoint digest mismatch")
+        pending = [dict(reservation_id=row[0], action_id=row[1], attempt_id=row[2], cost_charged=row[3],
+                        status="pending_reconciliation") for row in db.execute(
+                            "SELECT reservation_id,action_id,attempt_id,cost_charged FROM rcp_budget_reservations "
+                            "WHERE campaign_id=? AND status='reserved' ORDER BY created_at", (campaign_id,))]
+    return {"campaign_id": campaign_id, "mandate_id": campaign[0], "parent_campaign_id": campaign[1],
+            "status": campaign[2], "scientific_outcome": campaign[3],
+            "checkpoint": ({"version": checkpoint[0], "digest": checkpoint[1],
+                            "payload": json.loads(checkpoint[2])} if checkpoint else None),
+            "pending_reconciliation": pending, "dispatch_allowed": False}
+
+
+def preflight(path: Path, *, workspace_id: str | None = None) -> dict[str, Any]:
+    """Fail-closed, read-only validation. Missing files are never created."""
+    path = Path(path).expanduser().resolve()
+    if not path.is_file():
+        return {"status": "BLOCKED", "blockers": ["research_state_missing"], "created": False}
+    with closing(_database(path, read_only=True)) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "source_documents" in tables or "evidence_records" in tables:
+            return {"status": "BLOCKED", "blockers": ["evidence_store_is_not_research_state"], "created": False}
+        if "rcp_meta" not in tables:
+            return {"status": "BLOCKED", "blockers": ["research_state_schema_missing"], "created": False}
+        try:
+            _initialized(db)
+        except ValueError as exc:
+            return {"status": "BLOCKED", "blockers": [str(exc)], "created": False}
+        integrity = [row[0] for row in db.execute("PRAGMA integrity_check")]
+        foreign_keys = [list(row) for row in db.execute("PRAGMA foreign_key_check")]
+        blockers = []
+        if integrity != ["ok"]:
+            blockers.append("sqlite_integrity_failed")
+        if foreign_keys:
+            blockers.append("foreign_key_integrity_failed")
+        if workspace_id and not db.execute("SELECT 1 FROM rcp_workspaces WHERE workspace_id=?", (workspace_id,)).fetchone():
+            blockers.append("workspace_binding_missing")
+    return {"status": "BLOCKED" if blockers else "READY", "blockers": blockers,
+            "integrity": integrity, "foreign_key_errors": foreign_keys, "created": False}
+
+
+def audit(path: Path, mandate_id: str | None = None) -> dict[str, Any]:
+    """Read-only ledger, budget and checkpoint integrity audit."""
+    check = preflight(path)
+    if check["status"] != "READY":
+        return {**check, "mandates": [], "execution_allowed": False}
+    with closing(_database(path, read_only=True)) as db:
+        params: tuple[str, ...] = (mandate_id,) if mandate_id else ()
+        where = "WHERE mandate_id=?" if mandate_id else ""
+        rows = db.execute(f"SELECT mandate_id,budget_limit,status,payload_sha256,current_revision FROM rcp_mandates {where}", params).fetchall()
+        mandates = []
+        issues = []
+        for mid, limit, status, payload_sha, revision in rows:
+            used = _budget_used(db, mid)
+            revisions = db.execute("SELECT revision,payload_json,payload_sha256 FROM rcp_mandate_revisions WHERE mandate_id=? ORDER BY revision", (mid,)).fetchall()
+            if (not revisions or [item[0] for item in revisions] != list(range(1, revision + 1))
+                    or revisions[-1][0] != revision or revisions[-1][2] != payload_sha
+                    or _digest(json.loads(revisions[-1][1])) != revisions[-1][2]):
+                issues.append("mandate_revision_integrity:" + mid)
+            checkpoints = db.execute("SELECT campaign_id,version,digest,payload_json FROM rcp_checkpoints JOIN rcp_campaigns USING(campaign_id) WHERE mandate_id=? ORDER BY campaign_id,version", (mid,)).fetchall()
+            prior_by_campaign = {}
+            for campaign, version, digest, payload in checkpoints:
+                previous = prior_by_campaign.get(campaign)
+                if (version != (previous[0] + 1 if previous else 1)
+                        or _digest(json.loads(payload)) != digest
+                        or db.execute("SELECT predecessor_sha256 FROM rcp_checkpoints WHERE campaign_id=? AND version=?",
+                                      (campaign, version)).fetchone()[0] != (previous[1] if previous else None)):
+                    issues.append(f"checkpoint_integrity:{campaign}:{version}")
+                prior_by_campaign[campaign] = (version, digest)
+            if used > limit:
+                issues.append("budget_overrun:" + mid)
+            mandates.append({"mandate_id": mid, "status": status, "revision": revision,
+                             "budget_used": used, "budget_limit": limit, "budget_remaining": limit - used})
+    return {"status": "NO-GO" if issues else "GO", "integrity": check["integrity"],
+            "foreign_key_errors": check["foreign_key_errors"], "mandates": mandates,
+            "issues": issues, "execution_allowed": False}
+
+
+def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
+                          parent_campaign_id: str | None, actor: str, consent_ref: str,
+                          confirm_quiescent: bool) -> dict[str, Any]:
+    """Adopt a same-ledger legacy campaign only after a clean audit and explicit quiescence."""
+    campaign_id, mandate_id = _required_id(campaign_id, "campaign_id"), _required_id(mandate_id, "mandate_id")
+    actor, consent_ref = _required_id(actor, "actor"), _required_id(consent_ref, "consent_ref")
+    if not confirm_quiescent:
+        raise ValueError("Legacy adoption requires explicit quiescent confirmation")
+    path = Path(path).expanduser().resolve()
+    if not path.is_file():
+        raise ValueError("Existing legacy ledger required")
+    from .campaign_recovery import inspect_campaign
+    legacy = inspect_campaign(path, campaign_id)
+    if legacy.get("status") != "GO":
+        raise ValueError("Legacy campaign audit is not GO")
+    if any(item.get("status") == "reserved" for item in legacy.get("attempts", {}).values()):
+        raise ValueError("Reserved legacy attempts must be recovered before adoption")
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        mandate = db.execute("SELECT budget_limit,status FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()
+        campaign = db.execute("SELECT config_hash FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+        mandate_row = db.execute("SELECT payload FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()
+        if not mandate or mandate[1] != "active" or not campaign or not mandate_row:
+            raise ValueError("Active RCP mandate and existing campaign required")
+        if db.execute("SELECT 1 FROM rcp_campaigns WHERE campaign_id=?", (campaign_id,)).fetchone():
+            db.commit()
+            return {"campaign_id": campaign_id, "status": "already_adopted"}
+        config = json.loads(mandate_row[0])
+        if config.get("max_requests") != mandate[0]:
+            raise ValueError("Legacy campaign limit differs from RCP mandate")
+        attempts = db.execute("SELECT attempt_id,status FROM attempts WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall()
+        if any(state == "reserved" for _, state in attempts):
+            raise ValueError("Legacy campaign is not quiescent")
+        requests = db.execute("SELECT request_id,attempt_id FROM requests WHERE campaign_id=? ORDER BY request_id", (campaign_id,)).fetchall()
+        dispatches = db.execute("SELECT attempt_id,payload FROM campaign_dispatches WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall() if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_dispatches'").fetchone() else []
+        keys = db.execute("SELECT resource_key,attempt_id FROM dispatch_keys WHERE campaign_id=? ORDER BY resource_key", (campaign_id,)).fetchall()
+        used = _budget_used(db, mandate_id)
+        charged = len(requests)
+        if used + charged > mandate[0]:
+            raise ValueError("Legacy reservations exceed remaining mandate budget")
+        audit_payload = {"campaign_id": campaign_id, "campaign_config_sha256": campaign[0],
+                         "attempts": attempts, "requests": requests, "dispatches": dispatches, "dispatch_keys": keys}
+        audit_sha = _digest(audit_payload)
+        parent_id = parent_campaign_id
+        if parent_id:
+            parent = db.execute("SELECT mandate_id FROM rcp_campaigns WHERE campaign_id=?", (parent_id,)).fetchone()
+            if not parent or parent[0] != mandate_id:
+                raise ValueError("Parent campaign must belong to the same mandate")
+        timestamp = _timestamp()
+        db.execute("INSERT INTO rcp_campaigns VALUES (?,?,?,'CHECKPOINTED',NULL,?,?)",
+                   (campaign_id, mandate_id, parent_id, timestamp, timestamp))
+        db.execute("INSERT INTO rcp_legacy_adoptions VALUES (?,?,?,?,?,?,?)",
+                   (campaign_id, mandate_id, charged, audit_sha, actor, consent_ref, timestamp))
+        _install_legacy_guard(db)
+        db.commit()
+    return {"campaign_id": campaign_id, "mandate_id": mandate_id, "charged_cost": charged,
+            "audit_sha256": audit_sha, "status": "adopted", "legacy_dispatch_blocked": True}
