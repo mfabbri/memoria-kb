@@ -1,5 +1,16 @@
 # Research delivery roadmap — consolidamento 2026-12-13
 
+## Proposta di abilitazione R2/R3 — Research Control Plane
+
+RCP-0–RCP-4 (T174–T177 proposti) mira alla ripresa autonoma della
+ricerca Purocielo/Galassi/Tozzi con memoria, mandato, budget e checkpoint
+persistenti. [Roadmap di implementazione](04-research-control-plane-roadmap.md)
+e [criteri di certificazione](../research-control-plane-certification.md).
+La domanda scientifica resta aperta; non si cambia l'obiettivo attivo né
+il registro machine-readable, non si autorizza rete/OCR/apply. R23/R24
+38/40 è rendiconto riferito da verificare sui ledger operativi; nessun esito
+storico aggiunto. La proposta non modifica il contratto operativo vigente.
+
 ## Obiettivo attivo — documenti Galassi, 26 dicembre 2026
 
 Il [rapporto offline](../reports/galassi-documenti-consolidamento-offline-2026-12-26.md)

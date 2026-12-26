@@ -1,5 +1,16 @@
 # Roadmap Master Post-Migrazione
 
+## Proposta Research Control Plane — 2026-12-26
+
+Obiettivo di prodotto: autonomia scientifica multi-incremento, non nuova
+piattaforma AgentOps. [Roadmap RCP-0–RCP-4](04-research-control-plane-roadmap.md),
+[Solution Design](../research-control-plane-design.md),
+[ADR-RCP-001](../adr-rcp-001.md) e
+[certificazione](../research-control-plane-certification.md) in review.
+T174–T177 proposti dopo T170–T173, non automaticamente selezionati.
+R2/R3 resta l'obiettivo scientifico, nessun nuovo mandato live o sviluppo
+implicito; restano in vigore governance e sospensioni.
+
 <!-- memoria-roadmap-source-first-20261212: begin -->
 ## Aggiornamento di direzione — 2026-12-12
 

@@ -1,5 +1,13 @@
 # Decision Log
 
+## 2026-12-26 — ADR-RCP-001 proposto (review pendente)
+
+[ADR Research Control Plane](adr-rcp-001.md), [design](research-control-plane-design.md)
+e [roadmap](roadmap/04-research-control-plane-roadmap.md) propongono un
+orchestratore persistente nella CLI, preservando AgentOps, Evidence Store e
+policy. Stato proposta; nessuna decisione di integrazione, autorizzazione
+tecnica o live deriva da questo riferimento.
+
 <!-- memoria-deterministic-resume-20261213: begin -->
 ## 2026-12-13 — Correzione del controllo di esecuzione (G3/G4)
 

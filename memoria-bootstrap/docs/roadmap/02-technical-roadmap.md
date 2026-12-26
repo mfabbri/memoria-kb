@@ -1,5 +1,16 @@
 # Technical Roadmap
 
+## Proposta tecnica Research Control Plane — 2026-12-26
+
+Dopo la PR #28 (T170–T173 integrati secondo roadmap R2/R3):
+T174 Research State; T175 Research Orchestration; T176 Scientific Integration;
+T177 End-to-End Certification. Tutti proposti, non selezionati, dipendenti
+nell'ordine e soggetti a review, mandato tecnico, integrazione e verifica
+del predecessore. Contratti e gate in
+[roadmap RCP](04-research-control-plane-roadmap.md), [design](../research-control-plane-design.md)
+e [certificazione](../research-control-plane-certification.md).
+Nessun cambio di stato storico o nuovi task eseguibili da questa sezione.
+
 <!-- memoria-ops:status:start -->
 ## Stato tecnico — 24 dicembre 2026
 
