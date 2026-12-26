@@ -4242,6 +4242,8 @@ def build_parser() -> argparse.ArgumentParser:
     register_ops_group(subparsers)
     from caduti_fonti_report.corpus_cli import register_corpus_group
     register_corpus_group(subparsers)
+    from caduti_fonti_report.memoria_cli_research_group import register_research_group
+    register_research_group(subparsers)
 
     bibliography = subparsers.add_parser("bibliography", help="Preview bibliografica da metadati offline.")
     bibliography_subparsers = bibliography.add_subparsers(dest="bibliography_command", required=True)

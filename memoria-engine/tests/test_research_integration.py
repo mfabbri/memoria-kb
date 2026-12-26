@@ -1,0 +1,127 @@
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis.research_integration import (
+    build_context_page,
+    resolve_registered_resource,
+    retrieve_profile_context,
+    validate_context_proposal,
+)
+from caduti_fonti_report.memoria_cli import build_parser
+from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
+
+
+class ResearchIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.ledger = self.root / "research.sqlite"
+        self.registry = self.root / "sources.yaml"
+        self.registry.write_text(
+            "sources:\n  - id: fixture_source\n    public_consultation:\n"
+            "      exact_urls: [https://example.org/catalogue]\n"
+            "      url_prefixes: [https://example.org/archive/]\n"
+            "    bibliographic_capabilities:\n"
+            "      search: true\n      endpoint: https://api.example.org/search\n",
+            encoding="utf-8",
+        )
+        research_state.initialize(self.ledger, create=True)
+        workspace = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="integration-workspace",
+            binding={"kind": "fixture", "ref": "ledger"},
+        )
+        research_state.create_mandate(
+            self.ledger, mandate_id="m1", workspace_id=workspace["workspace_id"],
+            objective_ref="T176 fixture", consent_ref="test-consent",
+            scope={"allowed_runners": ["local-deduplicate"], "allowed_sources": []},
+            budget_limit=2, actor="test",
+        )
+        research_state.create_campaign(
+            self.ledger, campaign_id="c1", mandate_id="m1", parent_campaign_id=None,
+            config={"max_requests": 2}, max_attempts=2,
+        )
+        research_state.create_track(self.ledger, track_id="t1", campaign_id="c1",
+                                    question="first track", scope={}, gaps=["one"])
+
+    def test_context_is_model_independent_paginated_and_rejects_stale_proposals(self):
+        research_state.create_track(self.ledger, track_id="t2", campaign_id="c1",
+                                    question="second track", scope={}, gaps=[])
+        first = build_context_page(self.ledger, "c1", offset=0, limit=1)
+        second = build_context_page(self.ledger, "c1", offset=1, limit=1)
+        self.assertEqual(first["status"], "READY")
+        self.assertEqual(first["next_offset"], 1)
+        self.assertEqual(first["context_sha256"], second["context_sha256"])
+        proposal = {"base_context_sha256": first["context_sha256"], "actions": [{"track_id": "t1"}]}
+        self.assertEqual(validate_context_proposal(self.ledger, "c1", proposal)["status"], "VALIDATED_FOR_REVIEW")
+        research_state.append_checkpoint(self.ledger, "c1", {"next_action": "changed"}, expected_version=0)
+        stale = validate_context_proposal(self.ledger, "c1", proposal)
+        self.assertEqual(stale["status"], "STALE")
+        self.assertFalse(stale["execution_allowed"])
+
+    def test_registered_urls_are_checked_without_network_or_dynamic_policy_widening(self):
+        exact = resolve_registered_resource(self.registry, "fixture_source", "https://example.org/catalogue")
+        prefix = resolve_registered_resource(self.registry, "fixture_source", "https://example.org/archive/item/1")
+        unknown = resolve_registered_resource(self.registry, "fixture_source", "https://example.org/other")
+        traversal = resolve_registered_resource(self.registry, "fixture_source",
+                                                "https://example.org/archive/%2e%2e/other")
+        insecure = resolve_registered_resource(self.registry, "fixture_source", "http://example.org/catalogue")
+        self.assertEqual(exact["status"], "AUTHORIZED_RESOURCE")
+        self.assertEqual(prefix["rule"], "prefix")
+        self.assertEqual(unknown["reason"], "url_not_registered_by_exact_policy")
+        self.assertEqual(traversal["reason"], "url_not_registered_by_exact_policy")
+        self.assertEqual(insecure["reason"], "unsafe_or_non_https_url")
+        self.assertFalse(exact["network_started"])
+
+    def test_evidence_context_uses_existing_store_read_only(self):
+        database = self.root / "evidence.sqlite"
+        SQLiteEvidenceStore(database).init_schema()
+        before = database.read_bytes()
+        result = retrieve_profile_context(database, "event:fixture", limit=5)
+        self.assertEqual(result["status"], "READY")
+        self.assertFalse(result["claim_promotion"])
+        self.assertEqual(result["result"]["record_count"], 0)
+        self.assertEqual(database.read_bytes(), before)
+
+    def test_cli_preflight_is_fail_closed_and_never_creates_missing_ledger(self):
+        missing = self.root / "missing.sqlite"
+        args = build_parser().parse_args(["research", "state", "preflight", "--database", str(missing)])
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = args.handler(args)
+        self.assertEqual(code, 2)
+        self.assertIn("research_state_missing", output.getvalue())
+        self.assertFalse(missing.exists())
+
+    def test_cli_explicit_init_and_cycle_preview(self):
+        new_ledger = self.root / "cli-created.sqlite"
+        init_args = build_parser().parse_args([
+            "research", "state", "init", "--database", str(new_ledger), "--create",
+        ])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(init_args.handler(init_args), 0)
+        self.assertEqual(research_state.preflight(new_ledger)["status"], "READY")
+
+        proposals = self.root / "proposals.json"
+        proposals.write_text(json.dumps([{
+            "track_id": "t1", "capability": "local-deduplicate", "runner": "local-deduplicate",
+            "payload": {"items": ["a", "a", "b"]}, "reason": "CLI preview",
+        }]), encoding="utf-8")
+        cycle_args = build_parser().parse_args([
+            "research", "cycle", "--database", str(self.ledger), "--campaign-id", "c1",
+            "--proposals-json", str(proposals), "--source-registry", str(self.registry),
+        ])
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(cycle_args.handler(cycle_args), 0)
+        self.assertIn('"persisted": false', output.getvalue())
+        self.assertIsNone(research_state.resume_campaign(self.ledger, "c1")["checkpoint"])
+
+
+if __name__ == "__main__":
+    unittest.main()

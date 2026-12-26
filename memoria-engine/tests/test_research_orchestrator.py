@@ -65,7 +65,7 @@ class ResearchOrchestratorTests(unittest.TestCase):
              "payload": {"items": [{"id": 1}, {"id": 1}, {"id": 2}]}, "reason": "deterministic local dedup"},
         ]
         result = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
-                                    runtime_verified=True)
+                                    runtime_verified=True, apply=True)
         states = {item["track_id"]: item["status"] for item in result["outcomes"]}
         self.assertEqual(states, {"remote": "BUDGET_EXHAUSTED", "unknown": "BLOCKED",
                                   "review": "AWAITING_REVIEW", "offline": "SUCCEEDED"})
@@ -74,7 +74,7 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.assertFalse(result["dispatch_allowed"])
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 0)
         replay = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
-                                    runtime_verified=True)
+                                    runtime_verified=True, apply=True)
         self.assertEqual(replay["status"], "REPLAYED")
         self.assertTrue(replay["idempotent"])
 
@@ -97,6 +97,13 @@ class ResearchOrchestratorTests(unittest.TestCase):
         )
         self.assertEqual(blocked["blockers"], ["runtime_not_verified"])
         self.assertEqual(calls, [])
+        review_blocked = dispatch_ready_action(
+            self.ledger, "c1", proposal | {"review_status": "pending"}, source_registry=self.registry,
+            authorization_ref="fixture-consent", runtime_verified=True,
+            resource_policy_verified=True, executor=executor,
+        )
+        self.assertEqual(review_blocked["blockers"], ["review_pending"])
+        self.assertEqual(calls, [])
         completed = dispatch_ready_action(
             self.ledger, "c1", proposal, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
@@ -112,6 +119,21 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.assertEqual(replay["blockers"], ["action_not_dispatchable"])
         self.assertEqual(len(calls), 1)
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 1)
+
+    def test_preview_does_not_write_actions_or_checkpoints(self):
+        self.campaign(budget=2)
+        self.track("offline")
+        result = run_campaign_cycle(
+            self.ledger, "c1", [{"track_id": "offline", "capability": "local-deduplicate",
+                                "runner": "local-deduplicate", "payload": {"items": [1, 1, 2]},
+                                "reason": "preview"}],
+            source_registry=self.registry,
+        )
+        self.assertEqual(result["outcomes"][0]["status"], "PREVIEW")
+        self.assertFalse(result["persisted"])
+        resumed = research_state.resume_campaign(self.ledger, "c1")
+        self.assertIsNone(resumed["checkpoint"])
+        self.assertEqual(resumed["status"], "CREATED")
 
     def test_feedback_preview_remains_pending_human_review(self):
         plan = {"@type": "FeedbackSearchPlanSet", "actions_sha256": "plan-digest", "plans": [
