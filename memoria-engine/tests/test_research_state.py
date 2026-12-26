@@ -94,7 +94,9 @@ class ResearchStateTests(unittest.TestCase):
         replay = research_state.reserve_action(self.ledger, **kwargs, action_id=first["action_id"], attempt_id="a1")
         blocked = research_state.reserve_action(self.ledger, **kwargs, action_id=second["action_id"], attempt_id="a2")
         self.assertEqual(one["status"], "reserved")
+        self.assertTrue(one["execution_allowed"])
         self.assertEqual(replay["status"], "already_reserved")
+        self.assertFalse(replay["execution_allowed"])
         self.assertEqual(blocked["status"], "budget_exhausted")
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 6)
 

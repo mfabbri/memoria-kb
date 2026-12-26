@@ -18,6 +18,7 @@ _ACTION_STATES = {"PROPOSED", "VALIDATED", "READY", "RESERVED", "EXECUTING", "RE
                   "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _ATTEMPT_STATES = {"RESERVED", "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _TERMINAL_ATTEMPT_STATES = _ATTEMPT_STATES - {"RESERVED"}
+_LOCAL_ACTIONS = {"local-deduplicate"}
 
 
 def _json(value: object) -> str:
@@ -362,8 +363,13 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
                                     _required_id(runner, "runner"))
     if not isinstance(payload, dict) or not isinstance(reason, str) or not reason.strip():
         raise ValueError("Action payload and rationale are required")
-    from .bibliographic_discovery import bounded_runner_cost
-    cost = bounded_runner_cost(runner, payload)
+    if runner in _LOCAL_ACTIONS:
+        if capability != runner or not isinstance(payload.get("items"), list) or payload.get("source_id"):
+            raise ValueError("Invalid deterministic local action")
+        cost = 0
+    else:
+        from .bibliographic_discovery import bounded_runner_cost
+        cost = bounded_runner_cost(runner, payload)
     payload_json, payload_sha = _json(payload), _digest(payload)
     dedup_key = _digest([capability, runner, payload])
     action_id = "action:" + _digest([track_id, dedup_key])[:32]
@@ -374,14 +380,14 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
         track = db.execute("SELECT status FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
         if not track or track[0] not in {"open", "ready"}:
             raise ValueError("Open research track required")
-        row = db.execute("SELECT track_id,capability,runner,payload_sha256,max_cost FROM rcp_actions WHERE action_id=?",
+        row = db.execute("SELECT track_id,capability,runner,payload_sha256,max_cost,state FROM rcp_actions WHERE action_id=?",
                          (action_id,)).fetchone()
         candidate = (track_id, capability, runner, payload_sha, cost)
         if row:
-            if row != candidate:
+            if row[:5] != candidate:
                 raise ValueError("Action identity collision")
             db.commit()
-            return {"action_id": action_id, "status": "already_registered", "max_cost": cost}
+            return {"action_id": action_id, "status": "already_registered", "state": row[5], "max_cost": cost}
         db.execute("INSERT INTO rcp_actions VALUES (?,?,?,?,?,?,?,?, 'PROPOSED',?,?,?)",
                    (action_id, track_id, capability, runner, payload_json, payload_sha, dedup_key,
                     cost, reason.strip(), timestamp, timestamp))
@@ -413,7 +419,10 @@ def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: st
         allowed_sources = scope.get("allowed_sources", [])
         payload = json.loads(payload_json)
         source_id = payload.get("source_id")
-        if runner not in allowed_runners or not source_id or source_id not in allowed_sources:
+        if runner == "local-deduplicate":
+            if runner not in allowed_runners or source_id:
+                raise ValueError("Local action is outside persisted mandate scope")
+        elif runner not in allowed_runners or not source_id or source_id not in allowed_sources:
             raise ValueError("Action is outside persisted mandate scope")
         if state == "READY":
             db.commit()
@@ -423,6 +432,31 @@ def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: st
         db.execute("UPDATE rcp_actions SET state='READY',updated_at=? WHERE action_id=?", (_timestamp(), action_id))
         db.commit()
     return {"action_id": action_id, "status": "READY", "execution_allowed": False}
+
+
+def finish_local_action(path: Path, action_id: str, *, outcome: str) -> dict[str, Any]:
+    """Record a deterministic local action without creating a network reservation."""
+    action_id = _required_id(action_id, "action_id")
+    if outcome not in {"SUCCEEDED", "NO_RESULT", "FAILED", "SKIPPED"}:
+        raise ValueError("Invalid local action outcome")
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT runner,state FROM rcp_actions WHERE action_id=?", (action_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown action")
+        runner, state = row
+        if runner not in _LOCAL_ACTIONS:
+            raise ValueError("Only deterministic local actions can use this transition")
+        if state == outcome:
+            db.commit()
+            return {"action_id": action_id, "status": outcome, "idempotent": True, "budget_charged": 0}
+        if state != "READY":
+            raise ValueError("Local action must be ready before completion")
+        db.execute("UPDATE rcp_actions SET state=?,updated_at=? WHERE action_id=?",
+                   (outcome, _timestamp(), action_id))
+        db.commit()
+    return {"action_id": action_id, "status": outcome, "budget_charged": 0}
 
 
 def _budget_used(db: sqlite3.Connection, mandate_id: str) -> int:
@@ -465,7 +499,7 @@ def reserve_action(path: Path, *, mandate_id: str, campaign_id: str, action_id: 
             db.commit()
             return {"reservation_id": existing[0], "status": "already_" + existing[5],
                     "cost_charged": existing[4], "budget_used": used, "budget_limit": limit,
-                    "execution_allowed": existing[5] == "reserved"}
+                    "execution_allowed": False}
         if mandate_status != "active" or action_state != "READY":
             raise ValueError("Active mandate and ready action required")
         used = _budget_used(db, mandate_id)
@@ -484,7 +518,7 @@ def reserve_action(path: Path, *, mandate_id: str, campaign_id: str, action_id: 
         db.execute("UPDATE rcp_actions SET state='RESERVED',updated_at=? WHERE action_id=?", (timestamp, action_id))
         db.commit()
     return {"reservation_id": reservation_id, "status": "reserved", "cost_charged": cost,
-            "budget_used": used + cost, "budget_limit": limit, "execution_allowed": False}
+            "budget_used": used + cost, "budget_limit": limit, "execution_allowed": True}
 
 
 def finish_attempt(path: Path, reservation_id: str, *, outcome: str) -> dict[str, Any]:
