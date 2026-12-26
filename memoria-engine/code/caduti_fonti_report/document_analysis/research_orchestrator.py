@@ -173,6 +173,8 @@ def dispatch_ready_action(ledger: Path, campaign_id: str, proposal: dict[str, An
                           runtime_verified: bool, resource_policy_verified: bool,
                           executor) -> dict[str, Any]:
     """Dispatch one action only after persisted consent and the explicit runtime gates."""
+    if proposal.get("review_status", "not_required") in {"pending", "unreviewed"}:
+        return {"status": "BLOCKED", "blockers": ["review_pending"], "dispatch_allowed": False}
     if not callable(executor):
         return {"status": "BLOCKED", "blockers": ["runner_unavailable"], "dispatch_allowed": False}
     if not runtime_verified:
@@ -231,7 +233,8 @@ def dispatch_ready_action(ledger: Path, campaign_id: str, proposal: dict[str, An
 
 
 def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str, Any]], *,
-                       source_registry: Path, runtime_verified: bool = False) -> dict[str, Any]:
+                       source_registry: Path, runtime_verified: bool = False,
+                       apply: bool = False) -> dict[str, Any]:
     """Plan a deterministic multi-track cycle; only local deterministic work executes here."""
     if not isinstance(proposals, list) or any(not isinstance(item, dict) for item in proposals):
         raise ValueError("Action proposals must be objects")
@@ -246,7 +249,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
     registry_sha = hashlib.sha256(Path(source_registry).read_bytes()).hexdigest()
     cycle_id = _digest({"campaign_id": campaign_id, "proposals": proposals,
                         "runtime_verified": runtime_verified, "registry_sha256": registry_sha,
-                        "mandate_revision": mandate["revision"], "budget_remaining": remaining})
+                        "mandate_revision": mandate["revision"], "budget_remaining": remaining,
+                        "apply": apply})
     if prior_checkpoint and prior_checkpoint["payload"].get("cycle_id") == cycle_id:
         return {**prior_checkpoint["payload"], "status": "REPLAYED", "idempotent": True,
                 "dispatch_allowed": False}
@@ -289,6 +293,14 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             outcomes.append({"track_id": track_id, "status": "BUDGET_EXHAUSTED",
                              "network_blocked": True})
             continue
+        if not apply:
+            if resolution["network"]:
+                planned_cost += resolution["max_cost"]
+            result = (_local_deduplicate(proposal["payload"]["items"]) if not resolution["network"] else None)
+            outcomes.append({"track_id": track_id, "status": "PREVIEW", "network": resolution["network"],
+                             "max_cost": resolution["max_cost"], "items": result,
+                             "execution_allowed": False})
+            continue
         created = research_state.create_action(
             ledger, track_id=track_id, capability=proposal["capability"], runner=proposal["runner"],
             payload=proposal["payload"], reason=proposal.get("reason", "deterministic orchestration"),
@@ -317,6 +329,9 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                "budget_remaining": remaining, "planned_network_cost": planned_cost,
                "next_action": ("resolve action blockers or continue offline work" if blockers else "review outcomes"),
                "dispatch_allowed": False}
-    research_state.append_checkpoint(ledger, campaign_id, payload,
-                                     expected_version=prior_checkpoint["version"] if prior_checkpoint else 0)
+    if apply:
+        research_state.append_checkpoint(ledger, campaign_id, payload,
+                                         expected_version=prior_checkpoint["version"] if prior_checkpoint else 0)
+    else:
+        payload["persisted"] = False
     return {**payload, "status": "PARTIAL" if blockers else "READY", "idempotent": False}

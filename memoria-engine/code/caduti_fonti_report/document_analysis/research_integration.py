@@ -1,0 +1,152 @@
+"""Read-only scientific context and exact source-resource integration helpers."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+import yaml
+
+from . import research_state
+from .research_orchestrator import _digest
+
+
+def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit: int = 20) -> dict[str, Any]:
+    """Build a model-independent, paginated context bound to the latest state digest."""
+    if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Invalid context pagination")
+    state = research_state.resume_campaign(ledger, campaign_id)
+    audit = research_state.audit(ledger, state["mandate_id"])
+    if audit.get("status") != "GO" or not audit.get("mandates"):
+        return {"status": "BLOCKED", "blockers": ["research_state_audit_failed"],
+                "execution_allowed": False}
+    mandate = audit["mandates"][0]
+    with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        tracks = db.execute(
+            "SELECT track_id,question,gaps_json,priority,status FROM rcp_tracks "
+            "WHERE campaign_id=? ORDER BY priority DESC,track_id", (campaign_id,),
+        ).fetchall()
+        actions = db.execute(
+            "SELECT a.action_id,a.track_id,a.capability,a.runner,a.payload_sha256,a.max_cost,a.state,a.reason "
+            "FROM rcp_actions a JOIN rcp_tracks t ON t.track_id=a.track_id "
+            "WHERE t.campaign_id=? ORDER BY t.priority DESC,a.created_at,a.action_id", (campaign_id,),
+        ).fetchall()
+    track_items = [{"kind": "track", "track_id": row[0], "question": row[1], "gaps": json.loads(row[2]),
+                    "priority": row[3], "status": row[4]} for row in tracks]
+    action_items = [{"kind": "action", "action_id": row[0], "track_id": row[1], "capability": row[2], "runner": row[3],
+                     "payload_sha256": row[4], "max_cost": row[5], "status": row[6], "reason": row[7]}
+                    for row in actions]
+    checkpoint = state.get("checkpoint")
+    context_state = {"campaign_id": campaign_id, "mandate_id": state["mandate_id"],
+                     "mandate_revision": mandate["revision"], "budget_used": mandate["budget_used"],
+                     "budget_remaining": mandate["budget_remaining"], "campaign_status": state["status"],
+                     "scientific_outcome": state["scientific_outcome"],
+                     "checkpoint_sha256": checkpoint["digest"] if checkpoint else None,
+                     "pending_reconciliation": state["pending_reconciliation"],
+                     "tracks": track_items, "actions": action_items}
+    state_digest = _digest(context_state)
+    combined = [*track_items, *action_items]
+    page = combined[offset:offset + limit]
+    return {"status": "READY", "context_schema_version": 1, "context_sha256": state_digest,
+            "campaign_id": campaign_id, "mandate_id": state["mandate_id"],
+            "mandate_revision": mandate["revision"], "checkpoint_sha256": context_state["checkpoint_sha256"],
+            "offset": offset, "limit": limit, "total_items": len(combined),
+            "next_offset": offset + len(page) if offset + len(page) < len(combined) else None,
+            "items": page, "execution_allowed": False, "claim_promotion": False}
+
+
+def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
+    """Reject proposals based on stale context; approval and dispatch remain separate."""
+    if not isinstance(proposal, dict):
+        return {"status": "BLOCKED", "blockers": ["proposal_must_be_object"], "execution_allowed": False}
+    current = build_context_page(ledger, campaign_id, offset=0, limit=100)
+    if current.get("status") != "READY":
+        return {"status": "BLOCKED", "blockers": current.get("blockers", ["context_unavailable"]),
+                "execution_allowed": False}
+    if proposal.get("base_context_sha256") != current["context_sha256"]:
+        return {"status": "STALE", "blockers": ["context_digest_changed"], "execution_allowed": False}
+    proposed_actions = proposal.get("actions", [])
+    if not isinstance(proposed_actions, list) or any(not isinstance(item, dict) for item in proposed_actions):
+        return {"status": "BLOCKED", "blockers": ["proposal_actions_invalid"], "execution_allowed": False}
+    with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        known_tracks = {row[0] for row in db.execute(
+            "SELECT track_id FROM rcp_tracks WHERE campaign_id=?", (campaign_id,))}
+    if any(item.get("track_id") not in known_tracks for item in proposed_actions):
+        return {"status": "STALE", "blockers": ["proposal_track_missing"], "execution_allowed": False}
+    return {"status": "VALIDATED_FOR_REVIEW", "context_sha256": current["context_sha256"],
+            "action_count": len(proposed_actions), "execution_allowed": False, "claim_promotion": False}
+
+
+def resolve_registered_resource(source_registry: Path, source_id: str, url: str) -> dict[str, Any]:
+    """Check only registry-declared exact URLs, prefixes, and bibliographic endpoints."""
+    try:
+        value = yaml.safe_load(Path(source_registry).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {"status": "BLOCKED", "reason": "source_registry_unavailable", "network_started": False}
+    if not isinstance(source_id, str) or not isinstance(url, str):
+        return {"status": "BLOCKED", "reason": "invalid_resource_binding", "network_started": False}
+    sources = value.get("sources", []) if isinstance(value, dict) else []
+    source = next((item for item in sources if isinstance(item, dict) and item.get("id") == source_id), None)
+    if source is None:
+        return {"status": "BLOCKED", "reason": "source_not_registered", "network_started": False}
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+        return {"status": "BLOCKED", "reason": "unsafe_or_non_https_url", "network_started": False}
+    rules = []
+    consultation = source.get("public_consultation", {})
+    if isinstance(consultation, dict):
+        rules.extend(("exact", item) for item in consultation.get("exact_urls", []) if isinstance(item, str))
+        rules.extend(("prefix", item) for item in consultation.get("url_prefixes", []) if isinstance(item, str))
+    caps = source.get("bibliographic_capabilities", {})
+    if isinstance(caps, dict):
+        rules.extend(("endpoint", item) for key, item in caps.items()
+                     if key.endswith("endpoint") and isinstance(item, str))
+    for kind, rule in rules:
+        registered = urlparse(rule)
+        if kind == "exact" and url == rule:
+            return {"status": "AUTHORIZED_RESOURCE", "source_id": source_id,
+                    "rule": kind, "registered_url": rule, "network_started": False}
+        if kind == "prefix" and parsed.netloc == registered.netloc:
+            target_path, prefix_path = unquote(parsed.path), unquote(registered.path)
+            target_segments = target_path.split("/")
+            if ("\\" not in target_path and ".." not in target_segments
+                    and (target_path == prefix_path.rstrip("/")
+                         or target_path.startswith(prefix_path.rstrip("/") + "/"))):
+                return {"status": "AUTHORIZED_RESOURCE", "source_id": source_id,
+                        "rule": kind, "registered_url": rule, "network_started": False}
+        if (kind == "endpoint" and parsed.scheme == registered.scheme == "https"
+                and parsed.netloc == registered.netloc and parsed.path == registered.path):
+            return {"status": "AUTHORIZED_RESOURCE", "source_id": source_id,
+                    "rule": kind, "registered_url": rule, "network_started": False}
+    return {"status": "BLOCKED", "reason": "url_not_registered_by_exact_policy", "network_started": False}
+
+
+def retrieve_profile_context(database: Path, profile_id: str, *, offset: int = 0, limit: int = 20) -> dict[str, Any]:
+    """Use the existing read-only Evidence Store retrieval API; never create claims."""
+    if (not Path(database).is_file() or not isinstance(profile_id, str) or not profile_id.strip()
+            or type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100):
+        return {"status": "BLOCKED", "blockers": ["existing_store_and_profile_required"],
+                "claim_promotion": False}
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"source_documents", "evidence_records"}.issubset(tables):
+        return {"status": "BLOCKED", "blockers": ["evidence_store_schema_required"],
+                "claim_promotion": False}
+    from .research_import import retrieve_research
+    result = retrieve_research(database=Path(database), profile_id=profile_id)
+    records = result.get("stored_records", [])
+    page = records[offset:offset + limit]
+    result = {"@type": result.get("@type"), "source_mode": result.get("source_mode"),
+              "profile_ids": result.get("profile_ids", []), "record_count": len(records),
+              "stored_records": page, "offset": offset, "limit": limit,
+              "next_offset": offset + len(page) if offset + len(page) < len(records) else None,
+              "context_sha256": _digest({"profile_id": profile_id,
+                                         "records": [{"record_id": item.get("record_id"),
+                                                      "record_kind": item.get("record_kind"),
+                                                      "payload": item.get("payload")} for item in records]}),
+              "claim_promotion_allowed": False, "canonical_write_allowed": False}
+    return {"status": "READY", "profile_id": profile_id, "result": result,
+            "claim_promotion": False, "execution_allowed": False}
