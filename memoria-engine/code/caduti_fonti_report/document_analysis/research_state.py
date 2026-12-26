@@ -535,7 +535,7 @@ def finish_attempt(path: Path, reservation_id: str, *, outcome: str) -> dict[str
         if row[3] != "reserved":
             if row[3] == outcome.lower():
                 db.commit()
-            return {"reservation_id": reservation_id, "status": outcome.lower(), "idempotent": True}
+                return {"reservation_id": reservation_id, "status": outcome.lower(), "idempotent": True}
             raise ValueError("Reservation already reconciled")
         timestamp = _timestamp()
         db.execute("UPDATE rcp_budget_reservations SET status=?,updated_at=? WHERE reservation_id=?",
