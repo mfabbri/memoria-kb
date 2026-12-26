@@ -1,0 +1,44 @@
+"""CLI registration for conservative SQLite integrity and backup commands."""
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+from pathlib import Path
+
+
+def _integrity(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.database_safety import integrity_check
+
+    try:
+        report = integrity_check(args.database)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        print(json.dumps({"status": "NO-GO", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["ok"] else 2
+
+
+def _backup(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.database_safety import verified_backup
+
+    repository_root = Path(__file__).resolve().parents[3]
+    try:
+        report = verified_backup(args.database, args.destination, repository_root=repository_root)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        print(json.dumps({"status": "NO-GO", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def register_database_group(subparsers: argparse._SubParsersAction) -> None:
+    database = subparsers.add_parser("database", help="Verifiche conservative dello store SQLite.")
+    commands = database.add_subparsers(dest="database_command", required=True)
+    integrity = commands.add_parser("integrity", help="Verifica integrità e foreign key senza scrivere.")
+    integrity.add_argument("--database", required=True, type=Path)
+    integrity.set_defaults(handler=_integrity)
+    backup = commands.add_parser("backup", help="Crea un nuovo backup online SQLite e lo verifica.")
+    backup.add_argument("--database", required=True, type=Path)
+    backup.add_argument("--destination", required=True, type=Path)
+    backup.set_defaults(handler=_backup)
