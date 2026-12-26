@@ -2690,6 +2690,15 @@ def _command_documents_register(args: argparse.Namespace) -> int:
 
 
 def _command_documents_process(args: argparse.Namespace) -> int:
+    if bool(args.corpus_index) != bool(args.corpus_root) or (args.corpus_index and not args.apply):
+        print("Errore documents process: --corpus-index e --corpus-root richiedono insieme --apply.", file=sys.stderr)
+        return 1
+    def update_corpus():
+        if not args.corpus_index:
+            return
+        from caduti_fonti_report.document_analysis.local_corpus import update
+        print(json.dumps(update(Path(args.corpus_root), Path(args.corpus_index)), ensure_ascii=False))
+
     if args.workflow_manifest:
         from caduti_fonti_report.document_analysis.ocr_workflow import run_ocr_workflow
 
@@ -2700,9 +2709,18 @@ def _command_documents_process(args: argparse.Namespace) -> int:
             print(f"Errore documents process: {exc}", file=sys.stderr)
             return 1
         print(json.dumps(report, ensure_ascii=False, indent=2))
+        if args.apply:
+            try:
+                update_corpus()
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                print(f"Errore aggiornamento indice: {exc}", file=sys.stderr)
+                return 1
         return 1 if report["status"] in {"partial_unreviewed", "manual_review_cap_exceeded"} else 0
     if args.resume:
         print("Errore documents process: --resume richiede --workflow-manifest.", file=sys.stderr)
+        return 1
+    if args.retry_policy == "raw_pixels_only" and (args.preprocess_before_ocr or args.enable_region_ocr):
+        print("Errore documents process: raw_pixels_only esclude preprocessing e OCR di regioni.", file=sys.stderr)
         return 1
     root_dir = Path(args.root)
     output_dir = Path(args.output_dir)
@@ -2715,6 +2733,7 @@ def _command_documents_process(args: argparse.Namespace) -> int:
                 tesseract_path=args.tesseract_path, page_segmentation_mode=args.psm,
                 engine_mode=args.oem, dpi=args.dpi, preprocess_before_ocr=args.preprocess_before_ocr,
                 enable_region_ocr=args.enable_region_ocr, review_status=args.review_status,
+                retry_policy=args.retry_policy,
                 overwrite=args.overwrite, max_workers=args.max_workers, progress_callback=print,
                 progress_every=args.progress_every,
             )
@@ -2747,6 +2766,12 @@ def _command_documents_process(args: argparse.Namespace) -> int:
             print(f"- {item.get('status', '')}: {item.get('file', '')}{suffix}")
     if not args.apply:
         print("Per eseguire OCR e scrivere gli output, ripeti il comando con --apply.")
+    else:
+        try:
+            update_corpus()
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            print(f"Errore aggiornamento indice: {exc}", file=sys.stderr)
+            return 1
     return 0
 
 
@@ -4215,6 +4240,8 @@ def build_parser() -> argparse.ArgumentParser:
     register_database_group(subparsers)
     from caduti_fonti_report.memoria_cli_ops_group import register_ops_group
     register_ops_group(subparsers)
+    from caduti_fonti_report.corpus_cli import register_corpus_group
+    register_corpus_group(subparsers)
 
     bibliography = subparsers.add_parser("bibliography", help="Preview bibliografica da metadati offline.")
     bibliography_subparsers = bibliography.add_subparsers(dest="bibliography_command", required=True)
@@ -4942,6 +4969,11 @@ def build_parser() -> argparse.ArgumentParser:
     documents_process.add_argument("--dpi", default="", help="DPI sorgente opzionale.")
     documents_process.add_argument("--preprocess-before-ocr", action="store_true", help="Abilita preprocessing gia' supportato dal runner.")
     documents_process.add_argument("--enable-region-ocr", action="store_true", help="Abilita OCR per regioni gia' supportato dal runner.")
+    documents_process.add_argument("--retry-policy", choices=("legacy_quality", "raw_pixels_only"),
+                                   default="legacy_quality",
+                                   help="raw_pixels_only conserva testo diagnostico non vuoto sotto soglia, senza preprocessing automatico.")
+    documents_process.add_argument("--corpus-index", default="", help="Indice derivato da aggiornare dopo OCR con --apply.")
+    documents_process.add_argument("--corpus-root", default="", help="Data root per aggiornamento indice derivato.")
     documents_process.add_argument("--review-status", default="unreviewed", help="Stato iniziale dei testi OCR.")
     documents_process.add_argument("--overwrite", action="store_true", help="Consenti al runner di sostituire output OCR esistenti.")
     documents_process.add_argument("--max-workers", type=int, default=2, help="Numero massimo di worker OCR.")

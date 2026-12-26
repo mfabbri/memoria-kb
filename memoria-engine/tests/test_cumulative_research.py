@@ -16,6 +16,21 @@ from caduti_fonti_report.document_analysis.research_import import prepare_source
 from caduti_fonti_report.document_analysis.local_source_registration import register_local_source_document
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 from caduti_fonti_report.document_analysis.bibliographic_discovery import campaign_memory, extend_campaign
+from caduti_fonti_report.document_analysis.local_corpus import research, update
+
+
+def local_discovery_fixture(root, store):
+    corpus = root / 'corpus'
+    (corpus / 'documenti_processati').mkdir(parents=True)
+    (corpus / 'risultati').mkdir()
+    (corpus / 'documenti_processati' / 'fixture.text.json').write_text(json.dumps({
+        '@type': 'ProcessedDocumentText', 'source_document_id': 'fixture',
+        'transcription_method': 'external_ocr_unreviewed', 'text': 'fixture',
+    }), encoding='utf-8')
+    index = root / 'derived.sqlite'
+    update(corpus, index)
+    research(index, 'fixture', [], store, 'c')
+    return str(index)
 
 
 class CumulativeBudgetTests(unittest.TestCase):
@@ -159,6 +174,7 @@ class CumulativeBudgetTests(unittest.TestCase):
                       'allowed_sources': ['open_library'], 'allowed_runners': ['campaign-run'],
                       'memory': {'database': str(store), 'profiles_index': str(index),
                                  'tracks': {'track': ['person:fixture']}}}
+            config['memory']['local_corpus_index'] = local_discovery_fixture(root, store)
             campaign_checkpoint(ledger, 'c', config, 'initial', max_attempts=3)
             campaign_memory(ledger, 'c')
             payload = {'source_id': 'open_library', 'queries': ['test'], 'max_requests': 2}
@@ -184,6 +200,7 @@ class CumulativeBudgetTests(unittest.TestCase):
                       'allowed_runners': ['z3950-search', 'bnf-search'],
                       'memory': {'database': str(store), 'profiles_index': str(index),
                                  'tracks': {'track': ['person:fixture']}}}
+            config['memory']['local_corpus_index'] = local_discovery_fixture(root, store)
             campaign_checkpoint(ledger, 'c', config, 'initial', max_attempts=3)
             campaign_memory(ledger, 'c')
             sbn = {'source_id': 'opac_sbn', 'query': 'fixture', 'max_records': 1}

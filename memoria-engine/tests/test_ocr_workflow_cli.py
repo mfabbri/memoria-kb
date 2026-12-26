@@ -26,6 +26,7 @@ class OcrWorkflowCliTests(unittest.TestCase):
     def test_v10_jpeg_dispatcher_produces_transcript_and_structure_offline(self) -> None:
         from test_ocr_workflow import OcrWorkflowJpegTests
         from caduti_fonti_report.document_analysis import ocr_workflow as workflow
+        from caduti_fonti_report.document_analysis import local_corpus
         jpeg_fixture = OcrWorkflowJpegTests()
         jpeg_fixture.setUp()
         self.addCleanup(jpeg_fixture.doCleanups)
@@ -35,8 +36,9 @@ class OcrWorkflowCliTests(unittest.TestCase):
                      "--output-dir", str(fixture.output), "--apply"]
         with redirect_stdout(io.StringIO()), patch.object(
             workflow.pilot, "create_local_paddle_ocr_v5_runner", return_value=fixture.runner
-        ) as factory:
+        ) as factory, patch.object(local_corpus, "update") as update:
             self.assertEqual(memoria_main(arguments), 0)
+            update.assert_not_called()
             factory.assert_called_once()
             self.assertTrue((fixture.output / "t37/evidence/p0.evidence.json").is_file())
             self.assertTrue((fixture.output / "t37/structure/p0.structure.json").is_file())
@@ -46,6 +48,18 @@ class OcrWorkflowCliTests(unittest.TestCase):
             self.assertEqual(memoria_main(arguments + ["--resume"]), 0)
             factory.assert_not_called()
             self.assertEqual(fixture.snapshot(), before)
+
+    def test_documents_process_updates_only_explicitly_requested_corpus(self) -> None:
+        from caduti_fonti_report.document_analysis import local_corpus, ocr_workflow
+
+        arguments = ["documents", "process", "--workflow-manifest", "workflow.json",
+                     "--output-dir", "run", "--apply", "--corpus-root", "corpus",
+                     "--corpus-index", "derived/ocr-search.sqlite"]
+        with redirect_stdout(io.StringIO()), patch.object(
+            ocr_workflow, "run_ocr_workflow", return_value={"status": "completed_unreviewed"}
+        ), patch.object(local_corpus, "update", return_value={"updated": True}) as update:
+            self.assertEqual(memoria_main(arguments), 0)
+        update.assert_called_once_with(Path("corpus"), Path("derived/ocr-search.sqlite"))
 
     def test_v11_dispatcher_runs_and_resumes_both_engines_offline(self) -> None:
         from test_ocr_workflow import OcrWorkflowV11Tests
