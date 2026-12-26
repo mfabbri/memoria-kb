@@ -78,9 +78,10 @@ La struttura contiene `outcome`, `next_action`, `entries` e `updates`.
 Ogni entry contiene `class`, `text` e `provenance`. Le classi ammesse sono
 approved_decision, evidence, anomaly, hypothesis, proposal e task.
 Gli aggiornamenti sono una mappa da percorso documentale a testo del blocco
-di stato. Sono consentiti solo i due documenti dichiarati nel lifecycle e
-solo se indicati con `--allow-document` allo start. Una mappa vuota produce
-una chiusura del solo checkpoint.
+di stato. Sono consentiti solo i percorsi nell'allowlist `DOCUMENTS` di
+`memoria_ops_session.py` e solo se indicati con `--allow-document` allo start.
+Il documento deve essere pulito allo start e non deve cambiare prima del close.
+Una mappa vuota produce una chiusura del solo checkpoint.
 
 Il close conserva prima la proposta esterna. Blocca documenti sporchi,
 variazioni di HEAD/index, drift rilevato, percorsi non autorizzati e reparse
@@ -90,13 +91,65 @@ il tentativo precedente. Un lock lasciato da un processo interrotto richiede
 verifica prima della rimozione. Il controllo del filesystem è cooperativo e
 non offre una transazione atomica multi-file contro writer esterni.
 
+## Confine Git della sessione
+
+La sessione è legata al digest del percorso assoluto della checkout. Una
+worktree con percorso diverso ha uno stato AgentOps distinto; la CLI non
+coordina sessioni o writer tra worktree. Il lock serializza le scritture dello
+stato, ma `session start` non impedisce più sessioni vive nella stessa worktree.
+Prima di iniziare, l'operatore controlla `ops status` e mantiene un solo writer
+e una sola sessione attiva per workspace.
+
+Lo snapshot confronta HEAD, digest dello status e digest dell'index. Il digest
+dello status deriva da `git status --porcelain` per i percorsi esclusi i quattro
+documenti nell'allowlist `DOCUMENTS`; per questi conserva hash separati. Per
+gli altri file non calcola un digest del contenuto: una modifica ai byte di un
+file già marcato `M` può lasciare invariato il porcelain. Il close confronta lo
+snapshot corrente con l'ultimo checkpoint, oppure con lo start se non esistono
+checkpoint, e confronta sempre HEAD/index con lo start. Non rileva ogni
+mutazione transitoria o ogni writer esterno. Il branch non è un campo dello
+snapshot; perciò la policy vieta anche cambi branch che la CLI potrebbe non
+rilevare. Qualunque staging cambia l'index; commit o avanzamento del branch
+checkout cambiano HEAD e il close li rifiuta. Un fetch può aggiornare
+remote-tracking refs senza cambiare HEAD/index e fuori dallo snapshot: eseguirlo
+prima della sessione o dopo il close. La sequenza supportata è: fissare
+base/branch/worktree, avviare AgentOps, modificare e verificare, checkpoint,
+close, poi staging e commit. Gli aggiornamenti gestiti da `close` sono solo
+quelli autorizzati allo start, in documenti puliti e senza modifiche
+preesistenti; negli altri casi usare `updates: {}`.
+
+La chiusura precede la commit, quindi non può attestare uno SHA di commit che
+ancora non esiste. Il candidato è legato in seguito alla PR e ai check per
+quello SHA. Se il candidato cambia, la certificazione non vale più. La squash
+crea uno SHA integrato distinto: registrare entrambi e verificare lo SHA
+integrato prima di considerare `main` certificata. Una verifica post-merge che
+deve comparire nello stato AgentOps usa una nuova sessione sullo SHA integrato.
+
+## Provenienza runtime e limiti esterni
+
+Per test e CLI registrare l'eseguibile Python, l'entry point e i percorsi dei
+moduli importati. Un wrapper che manca in un worktree non va riparato in questa
+procedura; un'installazione esistente è utilizzabile solo se una configurazione
+di processo temporanea dimostra che il codice importato proviene dal worktree.
+La provenance non è dimostrata da `runtime: not_verified`: la CLI non può
+osservare l'esecuzione dello strumento host. Una receipt di handoff resta
+parziale e non sostituisce test o review indipendente.
+
 ## Governance esterna
 
-Il workflow PR usa il checker dalla base e richiede review per cambiamenti
-protetti. Il primo bootstrap necessita review umana perché la base precedente
-non contiene il checker. Il job locale non garantisce da solo enforcement
-esterno. Proporre al mantenitore un required workflow/check dalla base
-protetta, review obbligatoria per profili, policy, validator, test, baseline e
-workflow, invalidazione delle approvazioni dopo nuovi push e divieto di bypass.
-Verificare disponibilità e configurazione del piano GitHub prima di dichiarare
-la protezione effettiva. Non sono state modificate impostazioni remote.
+La policy locale è operativa subito; GitHub la applica soltanto se ruleset,
+branch protection e check richiesti sono stati letti e configurati. Rilevazione
+del 2026-12-26: il ruleset `Protect main` richiede PR e risoluzione dei thread,
+non richiede approvazioni o check e consente merge, squash e rebase. La branch
+protection classica non era leggibile dall'integrazione. Il workflow
+`AgentOps checks` parte su PR, ma non è richiesto dal ruleset e non certifica i
+test di prodotto. Fino a nuova verifica, l'enforcement esterno resta
+`unverified`; non presentare una regola osservata come gate effettivo.
+
+Per modifiche a `AGENTS.md` o `memoria-bootstrap/planning/`, il checker della
+base restituisce `review_required`; il workflow `.github/workflows/agentops.yml`
+termina allora con esito non-zero. Una review umana ordinaria non cambia da sola
+il risultato del job. È possibile aprire una PR autorizzata per ottenere review,
+ma non dichiarare il gate superato né fare merge finché il check resta rosso o
+la sua risoluzione non è supportata e verificata. Non aggirare il job né
+interpretare il ruleset attuale come se imponesse approvazioni o check.

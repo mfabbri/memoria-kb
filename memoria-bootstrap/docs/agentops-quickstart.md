@@ -17,6 +17,7 @@ interpretato dall'host tramite le skill operative. La CLI resta deterministica.
 | Chiedi all'architetto | `ops agents invoke mmr_architect` con envelope, tool nativo dell'host, poi `ops agents receipt` |
 | Salva un checkpoint | `ops session checkpoint ID --summary FILE` |
 | Chiudi la sessione | `ops session checkpoint ID --summary FILE`, poi `ops session close ID --summary FILE` e `ops session status ID` |
+| Prepara un incremento Git | preflight del workspace, branch da `origin/main` aggiornato, sessione AgentOps, controlli, checkpoint e close prima dello staging; procedura in `developer-playbook.md` |
 
 La ripresa senza ID restituisce la sessione pertinente. In assenza di sessioni
 vive crea un nuovo ID collegato al checkpoint chiuso, con digest e summary
@@ -40,18 +41,36 @@ necessario per eseguire un'azione. Lo stato da solo non costituisce un increment
 ./memoria.ps1 ops doctor
 ./memoria.ps1 ops agents list
 ./memoria.ps1 ops roadmap next
-./memoria.ps1 ops session resume
+# Nuova sessione, solo se non ce n'e' una da riprendere:
 ./memoria.ps1 ops session start --task "Incremento autorizzato" --reason "Mandato" --tier standard
+# In alternativa, ripresa (senza ID puo' creare una sessione collegata):
+./memoria.ps1 ops session resume
 ./memoria.ps1 ops session resume $id
 ./memoria.ps1 ops session checkpoint $id --summary $summaryFile
 ./memoria.ps1 ops session close $id --summary $summaryFile
 ./memoria.ps1 ops session status $id
 ```
 
+`session start` e `session resume` sono alternative per lo stesso task; non
+eseguirle in sequenza senza avere verificato lo status e l'ID attivo. In un
+worktree senza `memoria.ps1` funzionante, usa soltanto una CLI e un'installazione
+Python già disponibili: imposta `PYTHONPATH` per il singolo processo alla
+directory `memoria-engine/code`, verifica `sys.executable` e i percorsi importati
+di `memoria_cli` e `memoria_ops_session`, poi passa `--root` esplicito alla
+worktree. Se i moduli non provengono dal worktree, fermati; non modificare
+wrapper, virtualenv o configurazioni permanenti.
+
 Il summary JSON contiene `outcome`, `next_action`, `entries` e `updates`.
 Ogni entry contiene `class`, `text`, `provenance`. Usare `updates: {}` per
 chiudere solo lo stato esterno. Le scritture documentali richiedono
 `--allow-document` allo start e documenti puliti.
+
+Per lo sviluppo Git, `ops status` va eseguito nella worktree autorizzata. Non
+cambiare branch/HEAD o index durante la sessione. Chiudere AgentOps prima di
+`git add` e commit. La certificazione deve riportare lo SHA esatto del candidato;
+dopo Squash and Merge verificare anche lo SHA integrato. I passaggi completi e
+gli arresti sono in `memoria-bootstrap/docs/developer-playbook.md` e
+`memoria-bootstrap/planning/agentops-operations.md`.
 
 ```powershell
 ./memoria.ps1 ops agents invoke mmr_architect --task "Review scope" --artifact "Parere" --stop "Parere restituito" --test "Read-only" --authorization "Richiesta utente" --reason "Trade-off" --tier standard

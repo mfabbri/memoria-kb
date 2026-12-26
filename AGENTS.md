@@ -41,9 +41,19 @@ Leggere `memoria-bootstrap/docs/current-next-increment.md` per l'obiettivo
 corrente; per task puntuali leggere i soli target e contratti necessari.
 `memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md` è la roadmap
 attiva di prodotto. Il planner JSON precedente è storico, non un dispatcher.
-Un obiettivo concreto di sviluppo per sessione; autonomia nei passaggi tecnici interni,
-non micro-approvazioni. Riutilizzare CLI e componenti esistenti, test offline
-positivi e negativi, diff minimo. Per il recupero AgentOps V2.7 autorizzato
+Un obiettivo concreto di sviluppo per sessione; autonomia nei passaggi tecnici
+interni, non micro-approvazioni. Usare Trunk-Based Development: `main` è la
+baseline integrata e viene dichiarata certificata solo dopo i controlli sullo
+SHA integrato. Ogni unità di lavoro ha un branch breve e un worktree esclusivo,
+con un solo writer. Eseguire il preflight e creare il branch da `origin/main`
+aggiornato prima di avviare AgentOps. Durante una sessione AgentOps non cambiare
+branch o HEAD e non modificare l'index; chiudere la sessione prima dello staging
+e del commit. Usare staging selettivo e Squash and Merge come modalità ordinaria.
+Le regole e la procedura di recovery sono in
+`memoria-bootstrap/docs/developer-playbook.md`; i limiti tecnici AgentOps sono in
+`memoria-bootstrap/planning/agentops-operations.md`.
+Riutilizzare CLI e componenti esistenti, test offline positivi e negativi,
+diff minimo. Per il recupero AgentOps V2.7 autorizzato
 consultare `memoria-bootstrap/planning/agentops-wp27-recovery.md`.
 La guida CLI corrente è `memoria-bootstrap/docs/agentops-quickstart.md`.
 Per stato e ripresa usare `./memoria.ps1 ops status` e
@@ -68,5 +78,5 @@ reale o esaurimento risorse; per la ricerca applicare le condizioni sopra.
 Nessun retry indiscriminato. Riportare test, esiti e limiti senza chiamare
 una fixture risultato storico. Aggiornare solo obiettivo attivo e roadmap se
 necessario. Non fare commit/push/merge senza autorizzazione alla pubblicazione;
-staging selettivo, mai corpus o segreti. MVP T29-T33 chiuso; OCR T41 e pCloud
+staging selettivo, mai corpus, dati operativi o segreti. MVP T29-T33 chiuso; OCR T41 e pCloud
 T27/T28 sospesi. Nessuna nuova ricerca live deriva dal solo contratto o dalla roadmap.
