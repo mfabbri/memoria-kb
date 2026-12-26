@@ -1,4 +1,18 @@
-# Obiettivo corrente — dossier storico R2/R3 Purocielo
+# Obiettivo corrente — consolidamento documenti Galassi
+
+L'obiettivo attivo è consolidare offline i documenti locali attribuiti a
+Galassi, mantenendo OCR, divergenze e attribuzioni come materiale non
+revisionato. Il riepilogo delle evidenze e dei limiti è nel
+[rapporto Galassi](reports/galassi-documenti-consolidamento-offline-2026-12-26.md).
+Il recupero selettivo T170–T173 aggiunge un indice locale derivato e
+ricostruibile, discovery confrontabile con l'Evidence Store in sola lettura,
+conservazione esplicita dell'OCR diagnostico a bassa confidenza e aggiornamento
+dell'indice solo su richiesta esplicita. Nessun dato operativo o claim è stato
+applicato; nessun budget di rete è attivo. Prossimo passo: usare, quando i file
+sono disponibili nel contesto autorizzato, l'indice sul solo perimetro Galassi
+e verificare gli originali indicati nel rapporto.
+
+# Obiettivo precedente — dossier storico R2/R3 Purocielo
 
 ## Secondo mandato del 22 dicembre
 
@@ -32,6 +46,14 @@ Nessun claim, relazione storica o promozione canonica aggiunti. Restano aperte
 le verifiche delle fonti originali e delle identità già indicate sotto.
 
 <!-- memoria-ops:status:start -->
+**Obiettivo attivo — Galassi, 26 dicembre 2026.** Il rapporto
+[consolidamento offline](reports/galassi-documenti-consolidamento-offline-2026-12-26.md)
+registra i passaggi già annotati e le divergenze aperte. Le scansioni restano
+attribuite dalla cartella, senza edizione verificata; OCR non revisionato.
+Nessun file reale o database è stato aperto in questo worktree, nessuna query
+esterna eseguita, nessun dato canonico scritto. Prossimo passo: indicizzazione
+esplicita e verifica degli originali nel contesto autorizzato.
+
 **Campagna del 22 dicembre:** [rapporto R2/R3](reports/r2-r3-purocielo-campagna-2026-12-22.md). Identificati fondi CIDRA e nuove edizioni bibliografiche. Rete arrestata dopo uno scostamento prudenziale di 5 operazioni dal limite di 40. Prossimo passo consultare inventari individuali e originali di Galassi e Cenni con accesso legittimo. Nessuna promozione canonica.
 
 **Riesame del 22 dicembre:** [correlazioni offline](reports/r2-r3-purocielo-riesame-2026-12-22.md) completate. Cronologia per fasi e identità restano distinte. Priorità alle pagine 355 di Galassi (1995), 75–76 di Cenni e alle segnature individuali. Nessun nuovo budget di rete comunicato, nessuna promozione canonica.

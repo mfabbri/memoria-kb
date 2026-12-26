@@ -1,5 +1,19 @@
 # Research delivery roadmap — consolidamento 2026-12-13
 
+## Obiettivo attivo — documenti Galassi, 26 dicembre 2026
+
+Il [rapporto offline](../reports/galassi-documenti-consolidamento-offline-2026-12-26.md)
+separa i passaggi già registrati dalle lacune bibliografiche e cronologiche.
+T170–T173 recupera selettivamente il codice locale di discovery OCR, conserva
+le letture diagnostiche non vuote senza promuoverle, confronta i risultati con
+lo Evidence Store in sola lettura e richiede un checkpoint locale prima di un
+dispatch esterno governato. L'indice derivato si aggiorna soltanto su comando
+esplicito. Nessuna scansione o scrittura sul corpus operativo è stata eseguita
+in questo worktree; nessun claim canonico è stato creato. Prossimo passo:
+verificare gli originali Galassi e completare l'identificazione dell'edizione
+nel perimetro di ricerca autorizzato, senza nuove richieste di rete finché non
+è fornito un budget.
+
 ## Incremento tecnico — discovery locale delle trascrizioni
 
 Mandato utente del 23 dicembre 2026. Implementati inventario cumulativo,

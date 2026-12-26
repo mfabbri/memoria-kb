@@ -8,6 +8,7 @@ import unittest
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
@@ -33,6 +34,33 @@ def completed(stdout: str = "", stderr: str = "", returncode: int = 0) -> subpro
 
 
 class DocumentOcrBatchTests(unittest.TestCase):
+    def test_raw_policy_preserves_low_confidence_text_without_preprocessing(self) -> None:
+        def runner(command):
+            if command[-1] == "tsv":
+                return completed(stdout=(
+                    "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+                    "1\t1\t0\t0\t0\t0\t0\t0\t1000\t1400\t-1\t\n"
+                    "5\t1\t1\t1\t1\t1\t0\t0\t50\t10\t2\tTesto\n"
+                    "5\t1\t1\t1\t1\t2\t50\t0\t50\t10\t3\tincerto\n"
+                ))
+            return completed(stdout="Testo incerto")
+
+        with workspace_temp_dir() as tmp:
+            raw = tmp / "raw"
+            raw.mkdir()
+            image = raw / "scan.jpg"
+            Image.new("RGB", (1000, 1400), "white").save(image)
+            register_manual_document(file_path=image, source_id="manual_uploads", title="Scan", archival_reference="A")
+            with patch("caduti_fonti_report.document_analysis.ocr_tesseract.preprocess_dark_foreground_for_ocr",
+                       side_effect=AssertionError("unexpected preprocessing")):
+                report = run_document_ocr_batch(root_dir=raw, output_dir=tmp / "out",
+                    retry_policy="raw_pixels_only", command_runner=runner)
+            self.assertEqual(report["summary"]["processed"], 1)
+            payload = json.loads(Path(report["documents"][0]["text_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(payload["ocr_quality_gate_status"], "diagnostic_insufficient")
+            self.assertEqual(payload["review_status"], "unreviewed")
+            self.assertFalse(payload["machine_pass"])
+
     def test_batch_processes_registered_images_recursively_and_reports_skips(self) -> None:
         calls: list[list[str]] = []
 

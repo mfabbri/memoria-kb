@@ -408,6 +408,14 @@ def guarded_dispatch(db_path: Path, campaign_id: str, attempt_id: str, runner: s
         if (_digest(snapshot) != row[0] or snapshot.get("config_sha256") != _digest(config)
                 or approved.get("track_id") not in snapshot["tracks"]):
             raise ValueError("Dispatch must be linked to a retrieved campaign track")
+        # A reason must be recorded in the mandate for an exception.
+        memory = config.get("memory", {})
+        if cost > 0 and not str(memory.get("local_discovery_exception", "")).strip():
+            from .local_corpus import check_checkpoint
+            index = memory.get("local_corpus_index")
+            if not index:
+                raise ValueError("Local corpus discovery required before external dispatch")
+            check_checkpoint(Path(index), campaign_id, Path(memory["database"]))
     from .campaign_recovery import inspect_campaign
     audit = inspect_campaign(db_path, campaign_id)
     if audit["status"] != "INSPECTED":
