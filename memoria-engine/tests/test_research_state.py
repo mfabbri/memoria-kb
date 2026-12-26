@@ -1,11 +1,21 @@
 import sqlite3
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import closing
+from multiprocessing import get_context
 from pathlib import Path
 
 from caduti_fonti_report.document_analysis import research_state
+
+
+def reserve_in_child_process(args):
+    ledger, action_id, attempt_id = args
+    result = research_state.reserve_action(
+        ledger, mandate_id="mandate-1", campaign_id="campaign-1",
+        action_id=action_id, attempt_id=attempt_id,
+    )
+    return result["status"]
 
 
 class ResearchStateTests(unittest.TestCase):
@@ -113,6 +123,16 @@ class ResearchStateTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda pair: reserve(*pair), zip(actions, ("a1", "a2"), strict=True)))
         self.assertCountEqual([item["status"] for item in results], ["reserved", "budget_exhausted"])
+        self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 6)
+
+    def test_independent_processes_cannot_overspend_mandate(self):
+        self.campaign()
+        actions = [self.action("a", 6), self.action("b", 6)]
+        inputs = [(self.ledger, actions[0]["action_id"], "process-a"),
+                  (self.ledger, actions[1]["action_id"], "process-b")]
+        with ProcessPoolExecutor(max_workers=2, mp_context=get_context("spawn")) as pool:
+            statuses = list(pool.map(reserve_in_child_process, inputs))
+        self.assertCountEqual(statuses, ["reserved", "budget_exhausted"])
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 6)
 
     def test_checkpoint_resume_never_replays_reserved_action(self):
