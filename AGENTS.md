@@ -42,7 +42,10 @@ corrente; per task puntuali leggere i soli target e contratti necessari.
 `memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md` è la roadmap
 attiva di prodotto. Il planner JSON precedente è storico, non un dispatcher.
 Un obiettivo concreto di sviluppo per sessione; autonomia nei passaggi tecnici
-interni, non micro-approvazioni. Usare Trunk-Based Development: `main` è la
+interni, non micro-approvazioni. Me.Mo.Ri.A. è un progetto di ricerca storica,
+non una piattaforma AgentOps: ogni incremento tecnico deve rispondere a una
+necessità scientifica, operativa o di integrità concretamente riscontrata.
+Usare Trunk-Based Development: `main` è la
 baseline integrata e viene dichiarata certificata solo dopo i controlli sullo
 SHA integrato. Ogni unità di lavoro ha un branch breve e un worktree esclusivo,
 con un solo writer. Eseguire il preflight e creare il branch da `origin/main`

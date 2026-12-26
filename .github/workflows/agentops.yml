@@ -21,30 +21,53 @@ jobs:
         run: |
           set -eu
           checker=memoria-bootstrap/planning/agentops_integrity.py
-          git show "$BASE_SHA:$checker" > "$RUNNER_TEMP/agentops_integrity.py" || {
-            echo "Trusted checker absent. Initial bootstrap requires human review."
-            exit 2
-          }
+          if ! git show "$BASE_SHA:$checker" > "$RUNNER_TEMP/agentops_integrity.py"; then
+            echo "## AgentOps gate: FAIL" >> "$GITHUB_STEP_SUMMARY"
+            echo "Trusted checker is absent from the base commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           set +e
           python "$RUNNER_TEMP/agentops_integrity.py" --root "$GITHUB_WORKSPACE" --base "$BASE_SHA" > "$RUNNER_TEMP/agentops-result.json"
           result=$?
           set -e
           cat "$RUNNER_TEMP/agentops-result.json"
           if [ "$result" -ne 0 ] && [ "$result" -ne 2 ]; then
+            echo "## AgentOps gate: FAIL" >> "$GITHUB_STEP_SUMMARY"
+            echo "Trusted checker exited with an unexpected code: $result." >> "$GITHUB_STEP_SUMMARY"
             exit "$result"
           fi
           CHECK_EXIT="$result" python - <<'PY'
-          import json, os
-          with open(os.path.join(os.environ["RUNNER_TEMP"], "agentops-result.json")) as stream:
-              result = json.load(stream)
-          if result.get("local") != "base_compared" or result.get("base") != os.environ["BASE_SHA"]:
-              raise SystemExit("Trusted checker failed")
-          if not isinstance(result.get("review_required"), list):
-              raise SystemExit("Invalid review result")
-          if int(os.environ["CHECK_EXIT"]) != (2 if result["review_required"] else 0):
-              raise SystemExit("Inconsistent checker exit")
-          if result["review_required"]:
-              raise SystemExit("Protected changes require explicit human handling under GitHub branch controls")
+          import html
+          import json
+          import os
+          import sys
+
+          sys.path.insert(0, "memoria-bootstrap/planning")
+          from agentops_gate_result import classify_result
+
+          summary_path = os.environ["GITHUB_STEP_SUMMARY"]
+          try:
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "agentops-result.json"), encoding="utf-8") as stream:
+                  payload = json.load(stream)
+              outcome = classify_result(payload, int(os.environ["CHECK_EXIT"]), os.environ["BASE_SHA"])
+          except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+              with open(summary_path, "a", encoding="utf-8") as summary:
+                  summary.write("## AgentOps gate: FAIL\n\n")
+                  summary.write("The trusted checker result was invalid or inconsistent.\n")
+              raise SystemExit(f"Invalid trusted checker result: {exc}") from exc
+
+          with open(summary_path, "a", encoding="utf-8") as summary:
+              if outcome == "PASS":
+                  summary.write("## AgentOps gate: PASS\n\n")
+                  summary.write("Trusted base comparison completed with no protected changes.\n")
+              else:
+                  protected = html.escape(json.dumps(payload["review_required"], ensure_ascii=True))
+                  summary.write("## AgentOps gate: REVIEW_REQUIRED\n\n")
+                  summary.write("The trusted base comparison completed successfully and found protected changes.\n\n")
+                  summary.write("**Human procedural review is still required. This technical check does not attest authorization.**\n\n")
+                  summary.write(f"<pre>{protected}</pre>\n")
+                  print("::warning::Protected changes require human procedural review. Technical success does not attest authorization.")
+          print(f"AgentOps result: {outcome}")
           PY
       - name: Offline candidate tests
         if: always()

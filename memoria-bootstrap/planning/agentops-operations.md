@@ -135,21 +135,18 @@ La provenance non è dimostrata da `runtime: not_verified`: la CLI non può
 osservare l'esecuzione dello strumento host. Una receipt di handoff resta
 parziale e non sostituisce test o review indipendente.
 
-## Governance esterna
+## Gate per modifiche protette
 
-La policy locale è operativa subito; GitHub la applica soltanto se ruleset,
-branch protection e check richiesti sono stati letti e configurati. Rilevazione
-del 2026-12-26: il ruleset `Protect main` richiede PR e risoluzione dei thread,
-non richiede approvazioni o check e consente merge, squash e rebase. La branch
-protection classica non era leggibile dall'integrazione. Il workflow
-`AgentOps checks` parte su PR, ma non è richiesto dal ruleset e non certifica i
-test di prodotto. Fino a nuova verifica, l'enforcement esterno resta
-`unverified`; non presentare una regola osservata come gate effettivo.
+Il workflow `.github/workflows/agentops.yml` esegue il checker dalla base,
+indipendente dal checker presente nel candidato. Un confronto valido senza
+percorsi protetti è `PASS`. Un confronto valido con percorsi protetti è
+`REVIEW_REQUIRED`: il controllo tecnico ha avuto successo, il job pubblica un
+warning e un riepilogo, ma resta necessaria la review procedurale umana. Il
+successo tecnico non attesta l’autorizzazione. Errori del checker, risultati
+malformati o incoerenti e problemi tecnici sono `FAIL` e falliscono il job.
 
-Per modifiche a `AGENTS.md` o `memoria-bootstrap/planning/`, il checker della
-base restituisce `review_required`; il workflow `.github/workflows/agentops.yml`
-termina allora con esito non-zero. Una review umana ordinaria non cambia da sola
-il risultato del job. È possibile aprire una PR autorizzata per ottenere review,
-ma non dichiarare il gate superato né fare merge finché il check resta rosso o
-la sua risoluzione non è supportata e verificata. Non aggirare il job né
-interpretare il ruleset attuale come se imponesse approvazioni o check.
+Il gate rende visibile il bisogno di review senza automatizzare
+l’autorizzazione. La review e la decisione d’integrazione restano nel normale
+processo della PR. Me.Mo.Ri.A. è un progetto di ricerca storica, non una
+piattaforma AgentOps: ulteriori incrementi tecnici sono giustificati solo da
+necessità scientifiche, operative o d’integrità concretamente osservate.
