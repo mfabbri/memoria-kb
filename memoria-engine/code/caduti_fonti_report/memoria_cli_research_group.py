@@ -10,10 +10,12 @@ from .document_analysis import research_state
 from .document_analysis.research_integration import (
     build_context_page,
     resolve_registered_resource,
+    retrieve_document_context,
     retrieve_profile_context,
     validate_context_proposal,
 )
 from .document_analysis.research_orchestrator import run_campaign_cycle
+from .workspace_resolver import resolve_data_root
 
 
 def register_research_group(subparsers) -> None:
@@ -27,17 +29,22 @@ def register_research_group(subparsers) -> None:
     initialize.add_argument("--create", action="store_true", required=True)
     initialize.set_defaults(handler=_run)
     preflight = state_commands.add_parser("preflight", help="Controllo read-only, fail-closed del ledger.")
-    preflight.add_argument("--database", type=Path, required=True)
+    preflight.add_argument("--database", type=Path)
     preflight.add_argument("--workspace-id")
     preflight.set_defaults(handler=_run)
     audit = state_commands.add_parser("audit", help="Audit read-only di budget, revisioni e checkpoint.")
-    audit.add_argument("--database", type=Path, required=True)
+    audit.add_argument("--database", type=Path)
     audit.add_argument("--mandate-id")
     audit.set_defaults(handler=_run)
     resume = state_commands.add_parser("resume", help="Riprendi da checkpoint senza replay di dispatch.")
-    resume.add_argument("--database", type=Path, required=True)
-    resume.add_argument("--campaign-id", required=True)
+    resume.add_argument("--database", type=Path)
+    resume.add_argument("--campaign-id")
     resume.set_defaults(handler=_run)
+    adopt = state_commands.add_parser("adopt", help="Adotta la prossima campagna legacy verificata nel workspace risolto.")
+    adopt.add_argument("--database", type=Path)
+    adopt.add_argument("--actor", default="local-operator")
+    adopt.add_argument("--confirm-quiescent", action="store_true")
+    adopt.set_defaults(handler=_run)
 
     cycle = commands.add_parser("cycle", help="Preview o applicazione locale di un ciclo deterministico.")
     cycle.add_argument("--database", type=Path, required=True)
@@ -64,8 +71,11 @@ def register_research_group(subparsers) -> None:
     resource.add_argument("--url", required=True)
     resource.set_defaults(handler=_run)
     evidence = commands.add_parser("evidence-context", help="Recupera memoria esistente senza promuovere claim.")
-    evidence.add_argument("--database", type=Path, required=True, help="Evidence Store già esistente, in sola lettura.")
-    evidence.add_argument("--profile-id", required=True)
+    evidence.add_argument("--database", type=Path, help="Evidence Store già esistente; default dal workspace risolto.")
+    evidence_target = evidence.add_mutually_exclusive_group(required=True)
+    evidence_target.add_argument("--profile-id")
+    evidence_target.add_argument("--source-document-id")
+    evidence_target.add_argument("--document-title")
     evidence.add_argument("--offset", type=int, default=0)
     evidence.add_argument("--limit", type=int, default=20)
     evidence.set_defaults(handler=_run)
@@ -78,17 +88,198 @@ def _read_json(path: Path) -> dict:
     return value
 
 
+def _resolved_database(args, *, evidence: bool = False) -> Path:
+    if args.database is not None:
+        return args.database
+    root = resolve_data_root().path
+    if evidence:
+        return root / "database" / "evidence.sqlite"
+    # Research State is colocated with run ledgers. Existing callers can still
+    # pass --database; automatic resolution never creates this file.
+    return root / "risultati" / "research-state.sqlite"
+
+
+def _campaign_attempt_for(run_name: str, charged_by_attempt: dict[str, int]) -> str | None:
+    if run_name in charged_by_attempt:
+        return run_name
+    prefix = run_name.removesuffix("-v1")
+    candidates = [attempt_id for attempt_id, cost in charged_by_attempt.items()
+                  if cost > 0 and attempt_id.startswith(prefix + "-")]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _discover_legacy_state(root: Path) -> dict:
+    from .document_analysis.campaign_recovery import inspect_campaigns, inspect_title_search
+    from .document_analysis.research_state import stable_workspace_id
+
+    runs = root / "risultati" / "runs"
+    campaigns = {}
+    for campaign_id_file in sorted(runs.glob("*/campaign-id.json")):
+        ledger = campaign_id_file.parent / "campaign-ledger.sqlite"
+        if not ledger.is_file():
+            continue
+        for campaign in inspect_campaigns(ledger):
+            campaigns[campaign["campaign_id"]] = campaign
+
+    linked = []
+    for start_file in sorted(runs.glob("*/campaign-start.json")):
+        start = _read_json(start_file)
+        campaign_id = start.get("campaign_id")
+        campaign_config = start.get("config", {})
+        cumulative = campaign_config.get("cumulative_budget", {})
+        parent_id = campaign_config.get("parent_campaign_id")
+        if not isinstance(campaign_id, str) or not isinstance(cumulative, dict):
+            continue
+        parent = campaigns.get(parent_id)
+        child = campaigns.get(campaign_id)
+        charged_by_attempt = child.get("requests_by_attempt", {}) if child else {}
+        run_root = start_file.parent
+        title_ledgers = sorted(run_root.glob("*/title-search.sqlite"))
+        audits = [inspect_title_search(path) for path in title_ledgers]
+        breakdown = {"title_search": 0,
+                     "bnf": 0, "z3950": 0, "sources_consult": 0}
+        native_operations = 0
+        issues = []
+
+        from .document_analysis.bibliographic_bnf import audit_bnf_run
+        from .document_analysis.campaign_recovery import _sbn_proof, _title_proof
+        for ledger, audit in zip(title_ledgers, audits, strict=True):
+            try:
+                report_path = ledger.with_name("title-search-report.json")
+                report = _read_json(report_path)
+                _title_proof(report_path, report.get("config", {}))
+                attempt_id = _campaign_attempt_for(ledger.parent.name, charged_by_attempt)
+                if attempt_id is None:
+                    issues.append("title_search_campaign_attempt_missing:" + ledger.parent.name)
+                    attempt_id = ledger.parent.name
+                breakdown["title_search"] += charged_by_attempt.get(attempt_id, 0)
+                native_operations += audit.get("requests_consumed", 0)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                issues.append("title_search_receipt_invalid:" + str(exc))
+        for report_path in sorted(run_root.glob("*/bnf-report.json")):
+            try:
+                audit_bnf_run({"run_dir": str(report_path.parent)})
+                attempt_id = _campaign_attempt_for(report_path.parent.name, charged_by_attempt)
+                if attempt_id is None:
+                    issues.append("bnf_campaign_attempt_missing:" + report_path.parent.name)
+                    attempt_id = report_path.parent.name
+                breakdown["bnf"] += charged_by_attempt.get(attempt_id, 0)
+                native_operations += 1
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                issues.append("bnf_ledger_invalid:" + str(exc))
+        for config_path in sorted(run_root.glob("*/z3950-config.json")):
+            try:
+                config = _read_json(config_path)
+                proofs = _sbn_proof(config_path, config)
+                report = _read_json(Path(proofs[1]))
+                attempt_id = _campaign_attempt_for(config_path.parent.name, charged_by_attempt)
+                if attempt_id is None:
+                    issues.append("z3950_campaign_attempt_missing:" + config_path.parent.name)
+                    attempt_id = config_path.parent.name
+                breakdown["z3950"] += charged_by_attempt.get(attempt_id, 0)
+                native_operations += int(report["operation_upper_bound"])
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                issues.append("z3950_ledger_invalid:" + str(exc))
+        source_ledgers = sorted(run_root.glob("*/*-ledger.json")) + sorted(run_root.glob("*-ledger.json"))
+        source_consult_ledgers = [ledger_path for ledger_path in source_ledgers
+                                  if not ledger_path.name.startswith(("bnf-", "z3950-"))]
+        for ledger_path in source_ledgers:
+            if ledger_path.name.startswith(("bnf-", "z3950-")):
+                continue
+            try:
+                ledger_data = _read_json(ledger_path)
+                attempts = ledger_data.get("attempts")
+                if not isinstance(attempts, list):
+                    issues.append("unrecognized_ledger:" + ledger_path.parent.name)
+                    continue
+                native_operations += sum(
+                    max(1, int(item.get("transport_attempts", 1)))
+                    for item in attempts if isinstance(item, dict)
+                )
+                prefix = ledger_path.stem.removesuffix("-ledger")
+                matching_attempts = [attempt_id for attempt_id in charged_by_attempt
+                                     if attempt_id == prefix or attempt_id.startswith(prefix + "-")]
+                if len(matching_attempts) != 1:
+                    issues.append("source_campaign_attempt_missing_or_ambiguous:" + ledger_path.name)
+                else:
+                    breakdown["sources_consult"] += charged_by_attempt[matching_attempts[0]]
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                issues.append("source_ledger_invalid:" + str(exc))
+        native_receipts = sum(breakdown.values())
+        child_used = child.get("requests_consumed") if child else None
+        pending_reserved_cost = 0
+        if child:
+            pending_reserved_cost = sum(
+                child.get("requests_by_attempt", {}).get(attempt_id, 0)
+                for attempt_id, state in child.get("attempts", {}).items() if state == "reserved"
+            )
+        total = cumulative.get("total_requests")
+        parent_used = cumulative.get("parent_requests_consumed")
+        successor_limit = cumulative.get("successor_limit")
+        if not parent or parent.get("status") != "INSPECTED":
+            issues.append("linked_parent_campaign_unavailable_or_unclean")
+        elif parent.get("requests_consumed") != parent_used:
+            issues.append("parent_reservation_total_mismatch")
+        if type(total) is not int or type(parent_used) is not int or type(successor_limit) is not int:
+            issues.append("cumulative_budget_manifest_invalid")
+        elif total != parent_used + successor_limit or campaign_config.get("max_requests") != successor_limit:
+            issues.append("cumulative_budget_relationship_invalid")
+        if any(item.get("status") != "INSPECTED" for item in audits):
+            issues.append("title_search_ledger_audit_failed")
+        if child is None or child.get("status") != "INSPECTED":
+            issues.append("linked_child_campaign_unavailable_or_unclean")
+        elif native_receipts + pending_reserved_cost != child_used:
+            issues.append("child_reservations_not_reconciled_to_native_ledgers")
+        remaining = total - parent_used - child_used if type(total) is int and type(parent_used) is int else None
+        if remaining is not None and remaining < 0:
+            issues.append("cumulative_budget_exceeded")
+        linked.append({"campaign_id": campaign_id, "parent_campaign_id": parent_id,
+                       "status": "NO-GO" if issues else "INSPECTED",
+                       "budget": {"total": total, "parent_consumed": parent_used,
+                                  "child_consumed": child_used, "campaign_charges_by_runner": breakdown,
+                                  "native_operations": native_operations,
+                                  "pending_reserved_cost": pending_reserved_cost, "remaining": remaining,
+                                  "successor_limit": successor_limit},
+                       "ledger_count": len(title_ledgers) + len(list(run_root.glob("*/bnf-report.json"))) +
+                                       len(list(run_root.glob("*/z3950-config.json"))) +
+                                       len(source_consult_ledgers), "ledger_breakdown": breakdown,
+                       "ledgers": audits,
+                       "issues": issues, "execution_allowed": False})
+    discovered = list(campaigns.values())
+    all_statuses = [item.get("status") for item in discovered] + [item.get("status") for item in linked]
+    return {"status": "BLOCKED" if not discovered else
+            "NO-GO" if any(status != "INSPECTED" for status in all_statuses) else "INSPECTED",
+            "blockers": ["research_state_missing"] if not discovered else [],
+            "campaigns": discovered,
+            "cumulative_reconciliation": linked,
+            "workspace_id": stable_workspace_id("local", str(root.resolve())),
+            "source": "workspace_resolver", "execution_allowed": False}
+
+
 def _run(args) -> int:
     try:
         if args.research_command == "state":
+            if args.state_command == "audit" and args.database is None:
+                root = resolve_data_root().path
+                database = root / "risultati" / "research-state.sqlite"
+                if not database.is_file():
+                    result = _discover_legacy_state(root)
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                    return 2 if result.get("status") == "NO-GO" else 0
+            database = _resolved_database(args)
             if args.state_command == "init":
-                result = research_state.initialize(args.database, create=args.create)
+                result = research_state.initialize(database, create=args.create)
             elif args.state_command == "preflight":
-                result = research_state.preflight(args.database, workspace_id=args.workspace_id)
+                result = research_state.preflight(database, workspace_id=args.workspace_id)
             elif args.state_command == "audit":
-                result = research_state.audit(args.database, args.mandate_id)
+                result = research_state.audit(database, args.mandate_id)
+            elif args.state_command == "resume":
+                result = (research_state.resume_campaign(database, args.campaign_id)
+                          if args.campaign_id else research_state.resume_latest_campaign(database))
             else:
-                result = research_state.resume_campaign(args.database, args.campaign_id)
+                result = research_state.adopt_discovered_legacy_campaign(
+                    database, actor=args.actor, confirm_quiescent=args.confirm_quiescent,
+                )
         elif args.research_command == "cycle":
             proposals = json.loads(args.proposals_json.read_text(encoding="utf-8"))
             result = run_campaign_cycle(args.database, args.campaign_id, proposals,
@@ -100,7 +291,12 @@ def _run(args) -> int:
         elif args.research_command == "resource-check":
             result = resolve_registered_resource(args.source_registry, args.source_id, args.url)
         else:
-            result = retrieve_profile_context(args.database, args.profile_id, offset=args.offset, limit=args.limit)
+            database = _resolved_database(args, evidence=True)
+            result = (retrieve_document_context(database, args.source_document_id)
+                      if args.source_document_id else
+                      retrieve_document_context(database, title_query=args.document_title)
+                      if args.document_title else
+                      retrieve_profile_context(database, args.profile_id, offset=args.offset, limit=args.limit))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 2 if result.get("status") in {"BLOCKED", "NO-GO", "STALE"} else 0
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:

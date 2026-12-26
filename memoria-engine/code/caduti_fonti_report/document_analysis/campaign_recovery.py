@@ -26,7 +26,7 @@ def _rows(db, table: str, columns: str, campaign_id: str):
     return list(db.execute(f"SELECT {columns} FROM {table} WHERE campaign_id=?", (campaign_id,)))
 
 
-def inspect_campaign(path: Path, campaign_id: str) -> dict:
+def inspect_campaign(path: Path, campaign_id: str | None = None) -> dict:
     """Read one SQLite snapshot. Never create or modify a ledger."""
     issues = []
     with closing(_read_connection(path)) as db:
@@ -37,6 +37,11 @@ def inspect_campaign(path: Path, campaign_id: str) -> dict:
             return {"campaign_id": campaign_id, "integrity": integrity,
                     "foreign_key_errors": foreign_keys, "issues": ["SQLite integrity failed"],
                     "status": "NO-GO", "execution_allowed": False}
+        if campaign_id is None:
+            candidates = [item[0] for item in db.execute("SELECT id FROM campaigns ORDER BY id")]
+            if len(candidates) != 1:
+                raise ValueError("Campaign ID is ambiguous or missing")
+            campaign_id = candidates[0]
         row = db.execute(
             "SELECT c.config_hash,m.payload,m.max_attempts FROM campaigns c "
             "JOIN campaign_mandates m ON m.campaign_id=c.id WHERE c.id=?", (campaign_id,)
@@ -89,9 +94,51 @@ def inspect_campaign(path: Path, campaign_id: str) -> dict:
     return {"campaign_id": campaign_id, "integrity": integrity, "foreign_key_errors": foreign_keys,
             "config_sha256": row[0], "max_requests": limit, "requests_consumed": len(requests),
             "requests_remaining": limit - len(requests) if type(limit) is int else None,
+            "requests_by_attempt": {attempt: sum(1 for _, owner in requests if owner == attempt)
+                                    for attempt in sorted(attempts)},
             "memory_checkpoint_sha256": memory[0] if memory else None, "checkpoint_versions": len(versions),
             "attempts": attempts, "issues": issues, "status": "NO-GO" if issues else "INSPECTED",
             "execution_allowed": False}
+
+
+def inspect_campaigns(path: Path) -> list[dict]:
+    """Inspect every persisted campaign identity in one existing ledger."""
+    with closing(_read_connection(path)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaigns'").fetchone():
+            raise ValueError("Campaign table missing")
+        campaign_ids = [row[0] for row in db.execute("SELECT id FROM campaigns ORDER BY id")]
+    return [inspect_campaign(path, campaign_id) for campaign_id in campaign_ids]
+
+
+def inspect_title_search(path: Path) -> dict:
+    """Read and validate the native request counters in one title-search ledger."""
+    with closing(_read_connection(path)) as db:
+        db.execute("BEGIN")
+        integrity = [row[0] for row in db.execute("PRAGMA integrity_check")]
+        if integrity != ["ok"]:
+            return {"status": "NO-GO", "issues": ["SQLite integrity failed"],
+                    "execution_allowed": False}
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"config", "calls", "attempts"}.issubset(tables):
+            return {"status": "NO-GO", "issues": ["Title-search ledger schema missing"],
+                    "execution_allowed": False}
+        config_row = db.execute("SELECT body FROM config").fetchone()
+        if not config_row:
+            return {"status": "NO-GO", "issues": ["Title-search config missing"],
+                    "execution_allowed": False}
+        config = json.loads(config_row[0])
+        limit = config.get("max_requests")
+        consumed = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
+        attempts = db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
+        issues = []
+        if type(limit) is not int or limit < 0 or consumed > limit:
+            issues.append("Request budget invalid or exceeded")
+        if attempts < consumed:
+            issues.append("Transport attempt count below charged calls")
+    return {"status": "NO-GO" if issues else "INSPECTED", "integrity": integrity,
+            "max_requests": limit, "requests_consumed": consumed,
+            "requests_remaining": limit - consumed if type(limit) is int else None,
+            "transport_attempts": attempts, "issues": issues, "execution_allowed": False}
 
 
 def _json(path: Path):

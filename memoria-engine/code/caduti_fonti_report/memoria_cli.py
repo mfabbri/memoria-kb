@@ -3957,10 +3957,12 @@ def _cached_dispatch_blocked(*args, **kwargs):
 
 
 def _command_campaign_recovery(args: argparse.Namespace) -> int:
-    from .document_analysis.campaign_recovery import inspect_campaign, recover_campaign
+    from .document_analysis.campaign_recovery import inspect_campaign, inspect_campaigns, recover_campaign
     try:
         if args.bibliography_command == "campaign-audit":
-            result = inspect_campaign(args.database, args.campaign_id)
+            result = (inspect_campaign(args.database, args.campaign_id) if args.campaign_id
+                      else {"status": "INSPECTED", "campaigns": inspect_campaigns(args.database),
+                            "execution_allowed": False})
         else:
             result = recover_campaign(args.database, args.campaign_id, args.run_root,
                                       backup_dir=args.backup_dir, apply=args.apply,
@@ -4354,7 +4356,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("campaign-audit", "campaign-recover"):
         command = bibliography_subparsers.add_parser(name, help="Verifica o recupera offline il ledger di campagna.")
         command.add_argument("--database", type=Path, required=True)
-        command.add_argument("--campaign-id", required=True)
+        command.add_argument("--campaign-id", required=name == "campaign-recover")
         if name == "campaign-recover":
             command.add_argument("--run-root", type=Path, required=True)
             command.add_argument("--backup-dir", type=Path)

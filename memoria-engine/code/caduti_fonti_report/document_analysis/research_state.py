@@ -176,6 +176,11 @@ def register_workspace(path: Path, *, provider: str, workspace_ref: str,
         raise ValueError("Invalid workspace binding") from exc
     workspace_id = stable_workspace_id(provider, workspace_ref)
     digest = hashlib.sha256(binding_json.encode("utf-8")).hexdigest()
+    binding_path = Path(path).expanduser().resolve().with_suffix(".workspace.json")
+    binding_record = {"workspace_id": workspace_id, "provider": provider.lower(),
+                      "workspace_ref": workspace_ref.strip(), "binding": binding,
+                      "binding_sha256": digest}
+    binding_ref = _json({"binding_file": binding_path.name})
     with closing(_database(path)) as db:
         db.execute("BEGIN IMMEDIATE")
         _initialized(db)
@@ -184,10 +189,23 @@ def register_workspace(path: Path, *, provider: str, workspace_ref: str,
         if existing:
             if existing != (provider.lower(), workspace_ref.strip(), digest):
                 raise ValueError("Workspace binding changed; explicit rebind required")
+            if binding_path.exists():
+                existing_binding = json.loads(binding_path.read_text(encoding="utf-8"))
+                if existing_binding != binding_record:
+                    raise ValueError("Workspace binding changed; explicit rebind required")
+            else:
+                binding_path.write_text(json.dumps(binding_record, ensure_ascii=False, indent=2), encoding="utf-8")
+            db.execute("UPDATE rcp_workspaces SET binding_json=? WHERE workspace_id=?", (binding_ref, workspace_id))
             db.commit()
             return {"workspace_id": workspace_id, "status": "already_registered", "binding_sha256": digest}
+        if binding_path.exists():
+            existing_binding = json.loads(binding_path.read_text(encoding="utf-8"))
+            if existing_binding != binding_record:
+                raise ValueError("Workspace binding changed; explicit rebind required")
+        else:
+            binding_path.write_text(json.dumps(binding_record, ensure_ascii=False, indent=2), encoding="utf-8")
         db.execute("INSERT INTO rcp_workspaces VALUES (?,?,?,?,?,?)",
-                   (workspace_id, provider.lower(), workspace_ref.strip(), binding_json, digest, _timestamp()))
+                   (workspace_id, provider.lower(), workspace_ref.strip(), binding_ref, digest, _timestamp()))
         db.commit()
     return {"workspace_id": workspace_id, "status": "registered", "binding_sha256": digest}
 
@@ -599,6 +617,17 @@ def resume_campaign(path: Path, campaign_id: str) -> dict[str, Any]:
             "pending_reconciliation": pending, "dispatch_allowed": False}
 
 
+def resume_latest_campaign(path: Path) -> dict[str, Any]:
+    """Resume the most recently checkpointed campaign in a resolved workspace."""
+    with closing(_database(path, read_only=True)) as db:
+        _initialized(db)
+        row = db.execute("SELECT campaign_id FROM rcp_campaigns ORDER BY updated_at DESC,campaign_id LIMIT 1").fetchone()
+    if not row:
+        return {"status": "BLOCKED", "blockers": ["research_campaign_missing"],
+                "dispatch_allowed": False}
+    return resume_campaign(path, row[0])
+
+
 def preflight(path: Path, *, workspace_id: str | None = None) -> dict[str, Any]:
     """Fail-closed, read-only validation. Missing files are never created."""
     path = Path(path).expanduser().resolve()
@@ -677,9 +706,9 @@ def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
         raise ValueError("Existing legacy ledger required")
     from .campaign_recovery import inspect_campaign
     legacy = inspect_campaign(path, campaign_id)
-    if legacy.get("status") != "GO":
-        raise ValueError("Legacy campaign audit is not GO")
-    if any(item.get("status") == "reserved" for item in legacy.get("attempts", {}).values()):
+    if legacy.get("status") != "INSPECTED":
+        raise ValueError("Legacy campaign audit is not clean")
+    if any(state == "reserved" for state in legacy.get("attempts", {}).values()):
         raise ValueError("Reserved legacy attempts must be recovered before adoption")
     with closing(_database(path)) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -693,8 +722,6 @@ def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
             db.commit()
             return {"campaign_id": campaign_id, "status": "already_adopted"}
         config = json.loads(mandate_row[0])
-        if config.get("max_requests") != mandate[0]:
-            raise ValueError("Legacy campaign limit differs from RCP mandate")
         attempts = db.execute("SELECT attempt_id,status FROM attempts WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall()
         if any(state == "reserved" for _, state in attempts):
             raise ValueError("Legacy campaign is not quiescent")
@@ -702,6 +729,9 @@ def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
         dispatches = db.execute("SELECT attempt_id,payload FROM campaign_dispatches WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall() if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_dispatches'").fetchone() else []
         keys = db.execute("SELECT resource_key,attempt_id FROM dispatch_keys WHERE campaign_id=? ORDER BY resource_key", (campaign_id,)).fetchall()
         used = _budget_used(db, mandate_id)
+        campaign_limit = config.get("max_requests")
+        if type(campaign_limit) is not int or campaign_limit < 0 or used + campaign_limit != mandate[0]:
+            raise ValueError("Legacy campaign limit does not match cumulative mandate remainder")
         charged = len(requests)
         if used + charged > mandate[0]:
             raise ValueError("Legacy reservations exceed remaining mandate budget")
@@ -722,3 +752,38 @@ def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
         db.commit()
     return {"campaign_id": campaign_id, "mandate_id": mandate_id, "charged_cost": charged,
             "audit_sha256": audit_sha, "status": "adopted", "legacy_dispatch_blocked": True}
+
+
+def adopt_discovered_legacy_campaign(path: Path, *, actor: str,
+                                     confirm_quiescent: bool) -> dict[str, Any]:
+    """Adopt the next unadopted campaign using the sole active persisted mandate."""
+    with closing(_database(path, read_only=True)) as db:
+        _initialized(db)
+        mandates = db.execute("SELECT mandate_id FROM rcp_mandates WHERE status='active' ORDER BY mandate_id").fetchall()
+        if len(mandates) != 1:
+            raise ValueError("Exactly one active research mandate is required for automatic adoption")
+        mandate_id = mandates[0][0]
+        candidates = db.execute(
+            "SELECT c.id,m.payload FROM campaigns c JOIN campaign_mandates m ON m.campaign_id=c.id "
+            "LEFT JOIN rcp_campaigns r ON r.campaign_id=c.id WHERE r.campaign_id IS NULL ORDER BY c.id"
+        ).fetchall()
+        if not candidates:
+            raise ValueError("No unadopted legacy campaign is available")
+        if len(candidates) > 1:
+            roots = [row for row in candidates if not json.loads(row[1]).get("parent_campaign_id")]
+            if len(roots) == 1:
+                candidates = roots
+            else:
+                raise ValueError("Legacy campaign selection is ambiguous")
+        campaign_id, payload = candidates[0]
+        config = json.loads(payload)
+        parent_campaign_id = config.get("parent_campaign_id")
+        consent = db.execute(
+            "SELECT consent_ref FROM rcp_mandate_revisions WHERE mandate_id=? ORDER BY revision DESC LIMIT 1",
+            (mandate_id,),
+        ).fetchone()
+        if not consent:
+            raise ValueError("Persisted mandate consent reference is missing")
+    return adopt_legacy_campaign(path, campaign_id=campaign_id, mandate_id=mandate_id,
+                                 parent_campaign_id=parent_campaign_id, actor=actor,
+                                 consent_ref=consent[0], confirm_quiescent=confirm_quiescent)

@@ -4,15 +4,18 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
 from caduti_fonti_report.document_analysis.research_integration import (
     build_context_page,
     resolve_registered_resource,
+    retrieve_document_context,
     retrieve_profile_context,
     validate_context_proposal,
 )
 from caduti_fonti_report.memoria_cli import build_parser
+from caduti_fonti_report.models import SourceDocument
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
 
@@ -122,6 +125,37 @@ class ResearchIntegrationTests(unittest.TestCase):
         self.assertIn('"persisted": false', output.getvalue())
         self.assertIsNone(research_state.resume_campaign(self.ledger, "c1")["checkpoint"])
 
+    def test_cli_resolves_evidence_store_from_workspace_without_database_argument(self):
+        database = self.root / "database" / "evidence.sqlite"
+        database.parent.mkdir()
+        SQLiteEvidenceStore(database).init_schema()
+        before = database.read_bytes()
+        args = build_parser().parse_args(["research", "evidence-context", "--profile-id", "event:fixture"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0)
+        self.assertIn('"status": "READY"', output.getvalue())
+        self.assertEqual(database.read_bytes(), before)
+
+    def test_registered_source_document_retrieval_is_read_only(self):
+        database = self.root / "document-evidence.sqlite"
+        store = SQLiteEvidenceStore(database)
+        store.init_schema()
+        store.insert_source_document("run-1", SourceDocument(
+            document_id="local_docx:fixture", source_id="local_docx", title="Tozzi document",
+            url="", access_date="2026-12-26", content_hash="abc123", local_path="",
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            metadata={}, raw_text="",
+        ))
+        before = database.read_bytes()
+        result = retrieve_document_context(database, "local_docx:fixture")
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["source_document"]["title"], "Tozzi document")
+        self.assertFalse(result["claim_promotion"])
+        by_title = retrieve_document_context(database, title_query="Tozzi document")
+        self.assertEqual(by_title["source_document_id"], "local_docx:fixture")
+        self.assertEqual(database.read_bytes(), before)
 
 if __name__ == "__main__":
     unittest.main()
