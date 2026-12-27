@@ -20,6 +20,231 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ResearchCycleEndToEndTests(unittest.TestCase):
+    def test_existing_cycle_apply_does_not_dispatch_external_actions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir()
+            research_state.initialize(ledger, create=True)
+            workspace = research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger)},
+            )
+            research_state.create_mandate(
+                ledger, mandate_id="m-local-cycle", workspace_id=workspace["workspace_id"],
+                objective_ref="Purocielo", consent_ref="exact-test-consent",
+                scope={"allowed_runners": ["campaign-run"], "allowed_sources": ["open_library"],
+                       "manual_queries": {"open_library": ["Purocielo"]}},
+                budget_limit=2, actor="test",
+            )
+            research_state.create_campaign(
+                ledger, campaign_id="c-local-cycle", mandate_id="m-local-cycle", parent_campaign_id=None,
+                config={"max_requests": 2}, max_attempts=2,
+            )
+            research_state.create_track(
+                ledger, track_id="t-local-cycle", campaign_id="c-local-cycle", question="Purocielo",
+                scope={}, gaps=[], priority=1,
+            )
+            proposals = root / "proposals.json"
+            proposals.write_text(json.dumps([{
+                "track_id": "t-local-cycle", "capability": "search", "runner": "campaign-run",
+                "payload": {"authorized": True, "source_id": "open_library", "queries": ["Purocielo"],
+                            "max_requests": 1, "max_pages": 1}, "reason": "legacy preview boundary",
+            }]), encoding="utf-8")
+            args = build_parser().parse_args([
+                "research", "cycle", "--database", str(ledger), "--campaign-id", "c-local-cycle",
+                "--proposals-json", str(proposals), "--source-registry",
+                str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"), "--apply",
+            ])
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0, output.getvalue())
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["outcomes"][0]["status"], "READY")
+            self.assertFalse(result["outcomes"][0]["dispatch_allowed"])
+            self.assertEqual(research_state.audit(ledger, "m-local-cycle")["mandates"][0]["budget_used"], 0)
+            with closing(sqlite3.connect(ledger)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_budget_reservations").fetchone()[0], 0)
+
+    def test_minimal_prompt_drives_dynamic_incremental_research_to_completion(self):
+        """The host answers each model request from current state; actions are not pre-seeded."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            evidence = root / "database" / "evidence.sqlite"
+            evidence.parent.mkdir(parents=True)
+            store = SQLiteEvidenceStore(evidence)
+            store.init_schema()
+            store.insert_source_document("isolated-fixture", SourceDocument(
+                document_id="fixture:source-document", source_id="fixture-local",
+                title="Purocielo local reference", access_date="2026-12-27",
+                content_hash="fixture-content-sha256", metadata={"review_status": "reviewed"},
+            ))
+            prompt = "Prosegui la ricerca storica su Purocielo. Budget: 40 richieste esterne."
+            parser = build_parser()
+            preview_args = parser.parse_args(["research", "run", "--prompt", prompt, "--preview"])
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(io.StringIO()) as preview_output:
+                self.assertEqual(preview_args.handler(preview_args), 0)
+                preview = json.loads(preview_output.getvalue())
+            self.assertFalse(ledger.exists())
+            self.assertFalse(preview["writes"])
+            self.assertEqual(preview["evaluation_request"]["context"]["objective"], "Purocielo")
+            args = parser.parse_args(["research", "run", "--prompt", prompt])
+            outputs = []
+            model_responses = []
+            native_calls = []
+            response_number = 0
+
+            def invoke(current_args):
+                output = io.StringIO()
+                with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                        redirect_stdout(output):
+                    code = current_args.handler(current_args)
+                outputs.append((code, json.loads(output.getvalue())))
+                return outputs[-1][1]
+
+            # First invocation is only the user prompt. It should produce a minimal,
+            # context-bound evaluation request rather than requiring a prebuilt campaign.
+            first = invoke(args)
+            self.assertEqual(first["status"], "EVALUATION_REQUIRED", first)
+            self.assertIn("context", first["evaluation_request"])
+            self.assertEqual(first["evaluation_request"]["context"]["objective"], "Purocielo")
+
+            # A controlled host/model responder creates the next action from each current
+            # request. Negative Open Library evidence selects Internet Archive next.
+            while response_number < 5:
+                request = outputs[-1][1]["evaluation_request"]
+                context = request["context"]
+                previous = context.get("previous_increment", {}).get("outcomes", [])
+                tracks = context.get("tracks", [])
+                track_id = next((item["track_id"] for item in tracks
+                                 if item.get("status") in {"open", "ready"}), None)
+                decision = "continue"
+                rationale = "continue while an independent useful action remains"
+                if not previous:
+                    runner = "local-evidence-document"
+                    source = None
+                    payload = {"source_document_id": "fixture:source-document"}
+                elif any(item.get("runner") == "local-evidence-document" and item.get("status") == "SUCCEEDED"
+                         for item in previous):
+                    runner = "campaign-run"
+                    source = "open_library"
+                    payload = {"authorized": True, "source_id": source, "queries": ["Purocielo"],
+                               "max_requests": 1, "max_pages": 1}
+                elif any(item.get("runner") == "campaign-run" and item.get("status") == "NO_RESULT"
+                         for item in previous):
+                    runner = "archive-title-search"
+                    source = "internet_archive"
+                    payload = {"authorized": True, "source_id": source, "titles": ["Purocielo"],
+                               "max_requests": 1, "max_metadata_requests": 0}
+                elif any(item.get("runner") == "local-deduplicate" and item.get("status") == "SUCCEEDED"
+                         for item in previous):
+                    decision = "stop"
+                    rationale = "the controlled source comparison and local duplicate check are complete"
+                    runner = source = None
+                    payload = None
+                elif any(item.get("runner") == "archive-title-search" and item.get("status") == "SUCCEEDED"
+                         for item in previous):
+                    runner = "local-deduplicate"
+                    source = None
+                    payload = {"items": ["purocielo-fixture"]}
+                else:
+                    break
+                if decision == "continue" and track_id is None:
+                    break
+                action = ({"track_id": track_id,
+                           "capability": runner if runner == "local-evidence-document" else
+                           "local-deduplicate" if source is None else "search",
+                           "runner": runner, "payload": payload,
+                           "reason": "controlled hypothesis derived from current checkpoint",
+                           "priority": 10 - response_number, "expected_gain": 0.8}
+                          if decision == "continue" else None)
+                if action:
+                    model_responses.append(action)
+                response_number += 1
+                response_file = root / f"host-response-{response_number}.json"
+                response_file.write_text(json.dumps({
+                    "base_context_sha256": request["context_sha256"], "decision": decision,
+                    "rationale": rationale, "actions": [action] if action else [],
+                }), encoding="utf-8")
+                next_args = parser.parse_args([
+                    "research", "run", "--prompt", prompt,
+                    "--evaluation-response-json", str(response_file),
+                ])
+
+                def controlled_executors(data_root):
+                    def open_library(_url):
+                        native_calls.append("open_library")
+                        return {"docs": []}
+
+                    def internet_archive(_url):
+                        native_calls.append("internet_archive")
+                        return {"response": {"numFound": 1,
+                                              "docs": [{"identifier": "purocielo-controlled",
+                                                        "title": "Purocielo"}]}}
+
+                    return native_runner_executors(
+                        data_root, fetch_by_runner={"campaign-run": open_library,
+                                                    "internet_archive": internet_archive},
+                    )
+
+                with patch.object(research_cli, "native_runner_executors", side_effect=controlled_executors):
+                    output = io.StringIO()
+                    with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                            redirect_stdout(output):
+                        code = next_args.handler(next_args)
+                    result = json.loads(output.getvalue())
+                outputs.append((code, result))
+                if decision == "continue":
+                    replay_output = io.StringIO()
+                    with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                            redirect_stdout(replay_output):
+                        replay_code = next_args.handler(next_args)
+                    replay = json.loads(replay_output.getvalue())
+                    self.assertEqual(replay_code, 2)
+                    self.assertEqual(replay["status"], "STALE")
+                if result.get("status") != "EVALUATION_REQUIRED":
+                    break
+
+            self.assertGreaterEqual(response_number, 3)
+            self.assertEqual(native_calls[:2], ["open_library", "internet_archive"])
+            self.assertEqual(len(model_responses), 4)
+            increment_runners = [outputs[index][1]["last_increment"]["outcomes"][0]["runner"]
+                                 for index in range(1, 5)]
+            self.assertEqual(increment_runners,
+                             ["local-evidence-document", "campaign-run", "archive-title-search",
+                              "local-deduplicate"])
+            self.assertEqual(len(research_state.audit(ledger)["mandates"]), 1)
+            mandate = research_state.audit(ledger)["mandates"][0]
+            self.assertEqual(mandate["budget_limit"], 40)
+            self.assertEqual(mandate["budget_used"], 2)
+            self.assertEqual(mandate["budget_remaining"], 38)
+            resumed = research_state.resume_latest_campaign(ledger)
+            self.assertGreaterEqual(resumed["checkpoint"]["version"], response_number)
+            self.assertEqual(resumed["checkpoint"]["payload"]["budget_remaining"], 38)
+            self.assertEqual(outputs[-1][1]["status"], "STOPPED")
+            self.assertTrue(outputs[-1][1]["stop_reason"])
+            self.assertEqual(resumed["checkpoint"]["payload"]["stop_condition"]["kind"],
+                             "scientific_assessment")
+            stopped_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(stopped_output):
+                self.assertEqual(args.handler(args), 0)
+            self.assertEqual(json.loads(stopped_output.getvalue())["status"], "STOPPED")
+            self.assertEqual(research_state.resume_campaign(ledger, resumed["campaign_id"])
+                             ["checkpoint"]["version"], resumed["checkpoint"]["version"])
+            with closing(sqlite3.connect(ledger)) as db:
+                track_statuses = {row[0]: row[1] for row in db.execute(
+                    "SELECT track_id,status FROM rcp_tracks")}
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_mandates").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_campaigns").fetchone()[0], 1)
+            self.assertIn("awaiting_review", track_statuses.values())
+            self.assertEqual(list(track_statuses.values()).count("resolved"), 2)
+
     def test_run_starts_campaign_inside_persisted_mandate_without_budget_reset(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "workspace"
@@ -58,7 +283,7 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             with closing(sqlite3.connect(ledger)) as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_mandates").fetchone()[0], 1)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_campaigns").fetchone()[0], 1)
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_tracks").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_tracks").fetchone()[0], 3)
 
     def test_minimal_prompt_entry_runs_controlled_native_cycle_and_resumes(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -297,6 +297,8 @@ class ResearchOrchestratorTests(unittest.TestCase):
     def test_preview_does_not_write_actions_or_checkpoints(self):
         self.campaign(budget=2)
         self.track("offline")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            track_status_before = db.execute("SELECT status FROM rcp_tracks WHERE track_id='offline'").fetchone()[0]
         result = run_campaign_cycle(
             self.ledger, "c1", [{"track_id": "offline", "capability": "local-deduplicate",
                                 "runner": "local-deduplicate", "payload": {"items": [1, 1, 2]},
@@ -308,6 +310,9 @@ class ResearchOrchestratorTests(unittest.TestCase):
         resumed = research_state.resume_campaign(self.ledger, "c1")
         self.assertIsNone(resumed["checkpoint"])
         self.assertEqual(resumed["status"], "CREATED")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            track_status_after = db.execute("SELECT status FROM rcp_tracks WHERE track_id='offline'").fetchone()[0]
+        self.assertEqual(track_status_after, track_status_before)
 
     def test_local_document_preview_reads_exact_document_without_writes(self):
         self.campaign(budget=0, scope={"allowed_runners": [self.DOCUMENT_RUNNER], "allowed_sources": []})

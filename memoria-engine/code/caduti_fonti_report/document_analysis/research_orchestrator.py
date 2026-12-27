@@ -405,7 +405,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                        apply: bool = False, evidence_store: Path | None = None,
                        authorization_ref: str | None = None,
                        runner_executors: dict[str, Any] | None = None,
-                       proposal_validation: dict[str, Any] | None = None) -> dict[str, Any]:
+                       proposal_validation: dict[str, Any] | None = None,
+                       stop_condition: dict[str, str] | None = None) -> dict[str, Any]:
     """Validate and run one persisted multi-track increment, isolating action failures."""
     if not isinstance(proposals, list) or any(not isinstance(item, dict) for item in proposals):
         raise ValueError("Action proposals must be objects")
@@ -426,6 +427,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
     cycle_id = _digest({"campaign_id": campaign_id, "proposals": proposals,
                         "runtime_verified": runtime_verified, "registry_sha256": registry_sha,
                         "mandate_revision": mandate["revision"],
+                        "stop_condition": stop_condition,
                         "apply": apply})
     if prior_checkpoint and prior_checkpoint["payload"].get("cycle_id") == cycle_id:
         return {**prior_checkpoint["payload"], "status": "REPLAYED", "idempotent": True,
@@ -461,29 +463,29 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             continue
         if track_id not in campaign_tracks:
             blockers.append({"code": "track_not_in_campaign", "track_id": track_id})
-            outcomes.append({"track_id": track_id, "status": "BLOCKED",
+            outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "BLOCKED",
                              "blockers": ["track_not_in_campaign"]})
             continue
         review = proposal.get("review_status", "not_required")
         if review in {"pending", "unreviewed"}:
             blockers.append({"code": "review_pending", "track_id": track_id})
-            outcomes.append({"track_id": track_id, "status": "AWAITING_REVIEW"})
+            outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "AWAITING_REVIEW"})
             continue
         resolution = resolver.resolve(proposal, mandate_scope, runtime_verified=runtime_verified)
         if resolution["status"] != "READY":
             blockers.extend({"code": code, "track_id": track_id} for code in resolution["blockers"])
-            outcomes.append({"track_id": track_id, "status": "BLOCKED",
+            outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "BLOCKED",
                              "blockers": resolution["blockers"]})
             continue
         if audit_status == "READY_OFFLINE" and resolution["network"]:
             blockers.append({"code": "offline_mandate_blocks_external_action", "track_id": track_id})
-            outcomes.append({"track_id": track_id, "status": "BLOCKED",
+            outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "BLOCKED",
                              "blockers": ["offline_mandate_blocks_external_action"]})
             continue
         if resolution["network"] and planned_cost + resolution["max_cost"] > remaining:
             blockers.append({"code": "budget_exhausted", "track_id": track_id,
                              "max_cost": resolution["max_cost"], "budget_remaining": remaining - planned_cost})
-            outcomes.append({"track_id": track_id, "status": "BUDGET_EXHAUSTED",
+            outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "BUDGET_EXHAUSTED",
                              "network_blocked": True})
             continue
         local_document_result = None
@@ -500,7 +502,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             result = (_local_deduplicate(proposal["payload"]["items"])
                       if proposal["runner"] == _LOCAL_RUNNER else local_document_result
                       if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else None)
-            outcomes.append({"track_id": track_id, "status": "PREVIEW", "network": resolution["network"],
+            outcomes.append({"track_id": track_id, "runner": proposal["runner"],
+                             "status": "PREVIEW", "network": resolution["network"],
                              "max_cost": resolution["max_cost"],
                              "items": result if proposal["runner"] == _LOCAL_RUNNER else None,
                              "result": result if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else None,
@@ -518,7 +521,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                              "blockers": ["invalid_action_payload"]})
             continue
         if created.get("state") in {"SUCCEEDED", "NO_RESULT", "FAILED", "SKIPPED"}:
-            outcomes.append({"track_id": track_id, "action_id": created["action_id"],
+            outcomes.append({"track_id": track_id, "runner": proposal["runner"],
+                             "action_id": created["action_id"],
                              "status": "ALREADY_TERMINAL", "action_state": created["state"]})
             continue
         research_state.mark_action_ready(
@@ -529,7 +533,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             planned_cost += resolution["max_cost"]
             executor = (runner_executors or {}).get(proposal["runner"])
             if not executor or not authorization_ref:
-                outcomes.append({"track_id": track_id, "action_id": created["action_id"],
+                outcomes.append({"track_id": track_id, "runner": proposal["runner"],
+                                 "action_id": created["action_id"],
                                  "status": "READY", "max_cost": resolution["max_cost"],
                                  "dispatch_allowed": False})
                 continue
@@ -539,7 +544,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                 checkpoint_increment=True,
                 executor=executor,
             )
-            outcomes.append({"track_id": track_id,
+            outcomes.append({"track_id": track_id, "runner": proposal["runner"],
                              "action_id": dispatched.get("action_id", created["action_id"]),
                              **dispatched, "network": True, "max_cost": resolution["max_cost"]})
             if not dispatched.get("dispatch_allowed"):
@@ -565,7 +570,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                  "claim_promotion": False, "canonical_write_allowed": False},
                 expected_version=version,
             )
-        outcomes.append({"track_id": track_id, "action_id": created["action_id"],
+        outcomes.append({"track_id": track_id, "runner": proposal["runner"],
+                         "action_id": created["action_id"],
                          "status": finished["status"],
                          "items": result if proposal["runner"] == _LOCAL_RUNNER else None,
                          "result": result if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else None,
@@ -582,19 +588,24 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                     (isinstance(document_result, dict) and document_result.get("source_document_review_status")
                      in {"unreviewed", "pending"})) and outcome.get("status") == "SUCCEEDED":
                 review_tracks.add(track_id)
-    for track_id, statuses in status_by_track.items():
-        if statuses and all(status == "ALREADY_TERMINAL" for status in statuses):
-            continue
-        if "AWAITING_REVIEW" in statuses or track_id in review_tracks:
-            research_state.set_track_status(ledger, track_id, status="awaiting_review")
-        elif "BUDGET_EXHAUSTED" in statuses:
-            research_state.set_track_status(ledger, track_id, status="ready")
-        else:
-            research_state.set_track_status(ledger, track_id, status="open")
+    if apply:
+        for track_id, statuses in status_by_track.items():
+            if statuses and all(status == "ALREADY_TERMINAL" for status in statuses):
+                continue
+            if "AWAITING_REVIEW" in statuses or track_id in review_tracks:
+                research_state.set_track_status(ledger, track_id, status="awaiting_review")
+            elif "BUDGET_EXHAUSTED" in statuses:
+                research_state.set_track_status(ledger, track_id, status="ready")
+            elif statuses and all(status in {"SUCCEEDED", "ALREADY_TERMINAL"} for status in statuses):
+                research_state.set_track_status(ledger, track_id, status="resolved")
+            else:
+                research_state.set_track_status(ledger, track_id, status="open")
 
     awaiting_review = sorted(track_id for track_id, statuses in status_by_track.items()
                               if "AWAITING_REVIEW" in statuses or track_id in review_tracks)
-    if awaiting_review:
+    if stop_condition:
+        next_action = "campaign stopped by persisted scientific assessment: " + stop_condition["reason"]
+    elif awaiting_review:
         next_action = "human review remains pending on " + ", ".join(awaiting_review) + "; continue other eligible tracks"
     elif mandate["budget_remaining"] - planned_cost <= 0:
         next_action = "continue eligible offline work; external budget is exhausted"
@@ -606,6 +617,9 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                "outcomes": outcomes, "blockers": blockers,
                "proposal_validation": proposal_validation,
                "budget_remaining": remaining, "planned_network_cost": planned_cost,
+               "stop_condition": stop_condition,
+               "stop_reason": stop_condition["reason"] if stop_condition else None,
+               "status": "STOPPED" if stop_condition else "COMPLETED",
                "next_action": next_action,
                "dispatch_allowed": False}
     if apply:
@@ -618,4 +632,5 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                                          expected_version=latest["version"] if latest else 0)
     else:
         payload["persisted"] = False
-    return {**payload, "status": "PARTIAL" if blockers else "READY", "idempotent": False}
+    status = "STOPPED" if stop_condition else "PARTIAL" if blockers else "READY"
+    return {**payload, "status": status, "idempotent": False}

@@ -12,7 +12,7 @@ interpretato dall'host tramite le skill operative. La CLI resta deterministica.
 |---|---|
 | Riprendiamo Me.Mo.Ri.A. | `ops status`, poi `ops session resume` per riusare o collegare una nuova sessione |
 | A che punto siamo? | `ops status` e `ops roadmap status` |
-| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | l'host recupera il contesto persistito, genera proposte strutturate e invoca `memoria research run --prompt <mandato> --proposals-json <file>`; il comando valida, seleziona, dispatcha, registra ricevute e checkpoint, poi restituisce residuo e prossima azione |
+| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | l'host invoca `memoria research run --prompt <mandato>`; il motore risolve consenso/workspace/campagna, restituisce richieste di valutazione strutturate all'host e governa validazione, selezione, dispatch, ricevute, budget e checkpoint |
 | Procedi con il prossimo incremento autorizzato | `ops roadmap next`; l'host verifica il mandato, esegue l'azione eleggibile e ne verifica l'esito |
 | Chiedi all'architetto | `ops agents invoke mmr_architect` con envelope, tool nativo dell'host, poi `ops agents receipt` |
 | Salva un checkpoint | `ops session checkpoint ID --summary FILE` |
@@ -28,14 +28,16 @@ Con `LOCALAPPDATA` virtualizzato dalla sandbox, la CLI richiede accesso
 autorizzato allo stato operativo. Per i soli test usare uno stato temporaneo
 esplicito tramite `MEMORIA_OPS_STATE_ROOT`.
 
-`memoria research run` risolve il ledger e la campagna dal workspace legato,
-verifica che obiettivo e budget del prompt corrispondano al mandato persistito,
-recupera il checkpoint e convalida le proposte contro il digest del contesto
-corrente prima di applicare il ciclo. Il file di proposte è gestito dall'host
-nel turno corrente; non richiedere all'utente ID, path del ledger o passaggi
-CLI intermedi. Un mandato o un runtime non verificabile resta bloccato; query
+`memoria research run` risolve il ledger e il workspace legato. Se non esiste
+un mandato corrispondente, registra il prompt utente come riferimento di
+consenso verificabile, ne limita l'ambito alla query esatta e avvia una
+campagna con piste iniziali, senza riattivare campagne storiche. L'host invia
+la risposta del modello alla richiesta strutturata di valutazione nel proprio
+turno; il motore controlla il digest del contesto, valida e seleziona le azioni,
+applica solo quelle ammissibili e restituisce il checkpoint successivo. Query
 manual_only devono corrispondere al consenso esatto persistito. BnF mantiene
-il dispatcher e il manifest dedicati.
+il dispatcher e il manifest dedicati. `--preview` non modifica il ledger e
+non effettua dispatch.
 
 `ops roadmap status` distingue progetto, focus, completati, eseguibili,
 dipendenze esterne, sospesi e verifiche residue. Il registro nella roadmap
