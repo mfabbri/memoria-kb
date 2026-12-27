@@ -246,14 +246,18 @@ def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, object
     return research_state.resume_campaign(database, campaign_id)
 
 
-def _prompt_consent_scope(objective: str, prompt: str) -> dict:
+def _prompt_consent_scope(objective: str, prompt: str,
+                          historical_queries: dict[str, list[str]] | None = None,
+                          historical_query_sources: dict[str, list[str]] | None = None) -> dict:
     """Record only the exact objective query contained in the user's prompt."""
     prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
     sources = {"open_library": "campaign-run", "google_books": "google-books-search",
                "internet_archive": "archive-title-search"}
     return {"allowed_sources": list(sources), "allowed_runners": [*sources.values(),
             "local-deduplicate", "local-evidence-document"],
-            "manual_queries": {source_id: [objective] for source_id in sources},
+            "manual_queries": {source_id: list(dict.fromkeys(
+                [objective, *(historical_queries or {}).get(source_id, [])])) for source_id in sources},
+            "historical_query_provenance": historical_query_sources or {},
             "consent_provenance": {"kind": "user_prompt", "sha256": prompt_sha}}
 
 
@@ -285,19 +289,54 @@ def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budge
     if check.get("status") != "READY":
         return {"status": "BLOCKED", "blockers": ["research_state_preflight_failed"],
                 "dispatch_allowed": False}
+    audit = research_state.audit(database)
+    if audit.get("status") not in {"GO", "READY_OFFLINE"}:
+        return {"status": "BLOCKED", "blockers": ["research_state_audit_failed"],
+                "dispatch_allowed": False}
     resumed = _start_campaign_from_persisted_mandate(root, database, objective=objective, budget=budget)
     if resumed.get("status") != "BLOCKED" or resumed.get("blockers") != ["persisted_mandate_missing_or_ambiguous"]:
         return resumed
     with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        active = db.execute("SELECT COUNT(*) FROM rcp_mandates WHERE status IN ('active','paused')").fetchone()[0]
-    if active:
+        existing_active = [row[0] for row in db.execute(
+            "SELECT mandate_id FROM rcp_mandates WHERE status IN ('active','paused')")]
+        historical_payloads = db.execute(
+            "SELECT mandate_id,payload_json FROM rcp_mandates WHERE status='paused' "
+            "AND mandate_id IN ('R23','R24','R25')").fetchall()
+    if any(not {"r23", "r24", "r25"}.intersection(re.split(r"[^a-z0-9]+", item.casefold()))
+           for item in existing_active):
         return resumed
+    native_sources = {"open_library": "campaign-run", "google_books": "google-books-search",
+                      "internet_archive": "archive-title-search"}
+    historical_queries: dict[str, list[str]] = {}
+    historical_query_sources: dict[str, list[str]] = {}
+    for historical_mandate_id, payload_json in historical_payloads:
+        payload = json.loads(payload_json)
+        if objective.casefold() not in str(payload.get("objective_ref", "")).casefold():
+            continue
+        scope = payload.get("scope", {})
+        if not isinstance(scope, dict):
+            continue
+        allowed_sources = scope.get("allowed_sources", [])
+        allowed_runners = scope.get("allowed_runners", [])
+        queries = scope.get("manual_queries", {})
+        if not isinstance(queries, dict):
+            continue
+        for source_id, values in queries.items():
+            if (source_id not in native_sources or source_id not in allowed_sources
+                    or native_sources[source_id] not in allowed_runners or not isinstance(values, list)):
+                continue
+            accepted = [item for item in values if isinstance(item, str) and item.strip() == item
+                        and objective.casefold() in item.casefold()]
+            historical_queries.setdefault(source_id, []).extend(accepted)
+            if accepted:
+                historical_query_sources.setdefault(source_id, []).append(historical_mandate_id)
     prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
     mandate_id = "mandate:prompt-sha256:" + prompt_sha[:32]
     registered = research_state.create_mandate(
         database, mandate_id=mandate_id, workspace_id=workspace_id,
         objective_ref=objective, consent_ref="user-prompt-sha256:" + prompt_sha,
-        scope=_prompt_consent_scope(objective, prompt), budget_limit=budget,
+        scope=_prompt_consent_scope(objective, prompt, historical_queries, historical_query_sources),
+        budget_limit=budget,
         actor="codex-user-prompt",
     )
     if registered.get("status") not in {"created", "already_registered"}:
@@ -318,11 +357,29 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
         mandate_payload = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?",
                                      (context["mandate_id"],)).fetchone()
     scope = json.loads(mandate_payload[0]).get("scope", {}) if mandate_payload else {}
+    prior_knowledge = None
+    workspace_root = resolve_data_root().path.resolve()
+    binding = _resolved_workspace_binding(workspace_root)
+    evidence_ref = binding.get("evidence_store_database") if binding else None
+    evidence_path = Path(evidence_ref).expanduser().resolve() if isinstance(evidence_ref, str) else None
+    if evidence_path and evidence_path.is_relative_to(workspace_root) and evidence_path.is_file():
+        from .document_analysis.research_integration import retrieve_document_context
+        retrieved = retrieve_document_context(evidence_path, title_query=objective)
+        if retrieved.get("status") == "READY":
+            source_document = retrieved["source_document"]
+            prior_knowledge = {"source_document_id": retrieved["source_document_id"],
+                               "source_id": source_document.get("source_id"),
+                               "title": source_document.get("title"),
+                               "content_hash": source_document.get("content_hash"),
+                               "linked_record_count": retrieved.get("linked_record_count", 0),
+                               "linked_records": retrieved.get("linked_records", [])}
     minimal_context = {"objective": objective, "budget_remaining": mandate["budget_remaining"],
                        "tracks": tracks, "previous_increment": context["previous_increment"],
                        "actions": actions,
                        "authorized_sources": scope.get("allowed_sources", []),
-                       "authorized_runners": scope.get("allowed_runners", [])}
+                       "authorized_runners": scope.get("allowed_runners", []),
+                       "authorized_queries": scope.get("manual_queries", {}),
+                       "prior_knowledge": prior_knowledge}
     return {"status": "EVALUATION_REQUIRED", "campaign_id": campaign_id,
             "mandate_id": context["mandate_id"], "context_sha256": context["context_sha256"],
             "evaluation_request": {"task": "select_next_scientific_increment",

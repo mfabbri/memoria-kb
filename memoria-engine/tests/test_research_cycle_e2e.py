@@ -74,6 +74,7 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             root = Path(temporary) / "workspace"
             root.mkdir()
             ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
             evidence = root / "database" / "evidence.sqlite"
             evidence.parent.mkdir(parents=True)
             store = SQLiteEvidenceStore(evidence)
@@ -83,14 +84,37 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
                 title="Purocielo local reference", access_date="2026-12-27",
                 content_hash="fixture-content-sha256", metadata={"review_status": "reviewed"},
             ))
+            research_state.initialize(ledger, create=True)
+            workspace = research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger),
+                         "evidence_store_database": str(evidence)},
+            )
+            old_mandates = (
+                ("R23", 38, {"allowed_sources": ["open_library"],
+                             "allowed_runners": ["campaign-run"],
+                             "manual_queries": {"open_library": ["Purocielo 1944"]}}),
+                ("R24", 40, {"allowed_sources": ["internet_archive"],
+                             "allowed_runners": ["archive-title-search"],
+                             "manual_queries": {"internet_archive": ["Purocielo village"]}}),
+            )
+            for mandate_id, historical_budget, historical_scope in old_mandates:
+                research_state.import_legacy_mandate_offline(
+                    ledger, mandate_id=mandate_id, workspace_id=workspace["workspace_id"],
+                    objective_ref="Purocielo historical campaign", consent_ref=f"legacy:{mandate_id}",
+                    consent_provenance={"source_file": f"isolated:{mandate_id}", "sha256": mandate_id.lower()},
+                    scope=historical_scope,
+                    budget_limit=historical_budget, actor="isolated-historical-fixture",
+                )
             prompt = "Prosegui la ricerca storica su Purocielo. Budget: 40 richieste esterne."
             parser = build_parser()
+            before_preview = ledger.read_bytes()
             preview_args = parser.parse_args(["research", "run", "--prompt", prompt, "--preview"])
             with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
                     redirect_stdout(io.StringIO()) as preview_output:
                 self.assertEqual(preview_args.handler(preview_args), 0)
                 preview = json.loads(preview_output.getvalue())
-            self.assertFalse(ledger.exists())
+            self.assertEqual(ledger.read_bytes(), before_preview)
             self.assertFalse(preview["writes"])
             self.assertEqual(preview["evaluation_request"]["context"]["objective"], "Purocielo")
             args = parser.parse_args(["research", "run", "--prompt", prompt])
@@ -113,6 +137,12 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             self.assertEqual(first["status"], "EVALUATION_REQUIRED", first)
             self.assertIn("context", first["evaluation_request"])
             self.assertEqual(first["evaluation_request"]["context"]["objective"], "Purocielo")
+            self.assertEqual(first["evaluation_request"]["context"]["prior_knowledge"]["source_document_id"],
+                             "fixture:source-document")
+            self.assertIn("Purocielo 1944",
+                          first["evaluation_request"]["context"]["authorized_queries"]["open_library"])
+            self.assertIn("Purocielo village",
+                          first["evaluation_request"]["context"]["authorized_queries"]["internet_archive"])
 
             # A controlled host/model responder creates the next action from each current
             # request. Negative Open Library evidence selects Internet Archive next.
@@ -133,13 +163,17 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
                          for item in previous):
                     runner = "campaign-run"
                     source = "open_library"
-                    payload = {"authorized": True, "source_id": source, "queries": ["Purocielo"],
+                    query = next(value for value in context["authorized_queries"][source]
+                                 if value != "Purocielo")
+                    payload = {"authorized": True, "source_id": source, "queries": [query],
                                "max_requests": 1, "max_pages": 1}
                 elif any(item.get("runner") == "campaign-run" and item.get("status") == "NO_RESULT"
                          for item in previous):
                     runner = "archive-title-search"
                     source = "internet_archive"
-                    payload = {"authorized": True, "source_id": source, "titles": ["Purocielo"],
+                    query = next(value for value in context["authorized_queries"][source]
+                                 if value != "Purocielo")
+                    payload = {"authorized": True, "source_id": source, "titles": [query],
                                "max_requests": 1, "max_metadata_requests": 0}
                 elif any(item.get("runner") == "local-deduplicate" and item.get("status") == "SUCCEEDED"
                          for item in previous):
@@ -213,13 +247,16 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             self.assertGreaterEqual(response_number, 3)
             self.assertEqual(native_calls[:2], ["open_library", "internet_archive"])
             self.assertEqual(len(model_responses), 4)
+            self.assertEqual(model_responses[1]["payload"]["queries"], ["Purocielo 1944"])
+            self.assertEqual(model_responses[2]["payload"]["titles"], ["Purocielo village"])
             increment_runners = [outputs[index][1]["last_increment"]["outcomes"][0]["runner"]
                                  for index in range(1, 5)]
             self.assertEqual(increment_runners,
                              ["local-evidence-document", "campaign-run", "archive-title-search",
                               "local-deduplicate"])
-            self.assertEqual(len(research_state.audit(ledger)["mandates"]), 1)
-            mandate = research_state.audit(ledger)["mandates"][0]
+            mandates = research_state.audit(ledger)["mandates"]
+            self.assertEqual(len(mandates), 3)
+            mandate = next(item for item in mandates if item["mandate_id"] not in {"R23", "R24"})
             self.assertEqual(mandate["budget_limit"], 40)
             self.assertEqual(mandate["budget_used"], 2)
             self.assertEqual(mandate["budget_remaining"], 38)
@@ -240,8 +277,15 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             with closing(sqlite3.connect(ledger)) as db:
                 track_statuses = {row[0]: row[1] for row in db.execute(
                     "SELECT track_id,status FROM rcp_tracks")}
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_mandates").fetchone()[0], 1)
+                historical = dict(db.execute("SELECT mandate_id,status FROM rcp_mandates "
+                                              "WHERE mandate_id IN ('R23','R24')"))
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_campaigns").fetchone()[0], 1)
+            self.assertEqual(historical, {"R23": "paused", "R24": "paused"})
+            audited_mandates = {item["mandate_id"]: item for item in research_state.audit(ledger)["mandates"]}
+            self.assertEqual(audited_mandates["R23"]["budget_limit"], 38)
+            self.assertEqual(audited_mandates["R24"]["budget_limit"], 40)
+            self.assertEqual(audited_mandates["R23"]["budget_used"], 0)
+            self.assertEqual(audited_mandates["R24"]["budget_used"], 0)
             self.assertIn("awaiting_review", track_statuses.values())
             self.assertEqual(list(track_statuses.values()).count("resolved"), 2)
 
