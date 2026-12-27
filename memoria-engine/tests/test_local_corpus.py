@@ -6,9 +6,12 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
-from caduti_fonti_report.document_analysis.local_corpus import check_checkpoint, research, search, update
+from caduti_fonti_report.document_analysis.local_corpus import (
+    check_checkpoint, recover_research, research, search, update,
+)
 
 
 class LocalCorpusTests(unittest.TestCase):
@@ -85,6 +88,56 @@ class LocalCorpusTests(unittest.TestCase):
         update(self.root, self.index)
         with self.assertRaises(ValueError):
             check_checkpoint(self.index, "campaign:a")
+
+    def test_recover_research_reads_and_deduplicates_persisted_versions(self):
+        update(self.root, self.index)
+        evidence = Path(self.tmp.name) / "evidence.sqlite"
+        with closing(sqlite3.connect(evidence)) as db, db:
+            db.executescript("CREATE TABLE source_documents(document_id TEXT);"
+                             "CREATE TABLE evidence_records(source_document_id TEXT, record_kind TEXT, "
+                             "record_id TEXT, review_status TEXT, payload_hash TEXT);")
+        first = research(self.index, "Purocielo", [], evidence, "campaign:resume")
+        second = research(self.index, "ottobre", [], evidence, "campaign:resume")
+        before = self.index.read_bytes()
+
+        with patch("caduti_fonti_report.document_analysis.local_corpus.search",
+                   side_effect=AssertionError("resume must not execute a discovery query")):
+            resumed = recover_research(self.index, "campaign:resume", evidence)
+
+        self.assertEqual(self.index.read_bytes(), before)
+        self.assertEqual(resumed["status"], "RECOVERED")
+        self.assertEqual(resumed["checkpoint_count"], 2)
+        self.assertEqual(resumed["checkpoint_digests"], [
+            hashlib.sha256(json.dumps(first, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
+            hashlib.sha256(json.dumps(second, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
+        ])
+        self.assertEqual(resumed["hit_count"], 1)
+        hit = resumed["hits"][0]
+        self.assertEqual(hit["document_id"], "doc:a")
+        self.assertEqual(hit["metadata"]["review_status"], "unreviewed")
+        self.assertEqual(set(hit["matched_queries"]), {"Purocielo", "ottobre"})
+        self.assertEqual(len(hit["checkpoint_provenance"]), 2)
+        self.assertEqual({item["review_status"] for item in hit["checkpoint_provenance"]}, {"unreviewed"})
+        self.assertEqual({item["evidence_memory"]["status"] for item in hit["checkpoint_provenance"]},
+                         {"not_registered"})
+        self.assertEqual(resumed["corpus_fingerprint"], first["coverage"]["fingerprint"])
+        self.assertNotEqual(resumed["corpus_fingerprint"], resumed["checkpoint_digests"][0])
+
+    def test_recover_research_rejects_tampered_prior_version(self):
+        update(self.root, self.index)
+        evidence = Path(self.tmp.name) / "evidence.sqlite"
+        with closing(sqlite3.connect(evidence)) as db, db:
+            db.executescript("CREATE TABLE source_documents(document_id TEXT);"
+                             "CREATE TABLE evidence_records(source_document_id TEXT, record_kind TEXT, "
+                             "record_id TEXT, review_status TEXT, payload_hash TEXT);")
+        first = research(self.index, "Purocielo", [], evidence, "campaign:tamper")
+        research(self.index, "ottobre", [], evidence, "campaign:tamper")
+        first_digest = hashlib.sha256(json.dumps(first, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        with closing(sqlite3.connect(self.index)) as db, db:
+            db.execute("UPDATE discovery_checkpoint_versions SET payload='{}' WHERE campaign=? AND digest=?",
+                       ("campaign:tamper", first_digest))
+        with self.assertRaisesRegex(ValueError, "version digest mismatch"):
+            recover_research(self.index, "campaign:tamper", evidence)
 
     def test_refuse_evidence_database_as_index(self):
         with closing(sqlite3.connect(self.index)) as db, db:

@@ -721,17 +721,113 @@ def check_checkpoint(index: Path, campaign: str, database: Path | None = None) -
         raise ValueError("Local corpus index missing")
     with closing(sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         row = db.execute("SELECT digest,payload FROM discovery_checkpoints WHERE campaign=?", (campaign,)).fetchone()
-        if not row or digest(row[1].encode()) != row[0]:
+        if not row or not isinstance(row[1], str) or digest(row[1].encode()) != row[0]:
             raise ValueError("Valid local discovery checkpoint required")
         result = json.loads(row[1])
-        if result["coverage"].get("scope") != "full":
+        coverage = result.get("coverage") if isinstance(result, dict) else None
+        if not isinstance(coverage, dict) or coverage.get("scope") != "full":
             raise ValueError("Full local corpus discovery required")
-        if not result["coverage"].get("artifacts"):
+        if not coverage.get("artifacts"):
             raise ValueError("Empty local corpus requires a documented exception")
         if database and result.get("evidence_database") != str(database.resolve()):
             raise ValueError("Local discovery used a different Evidence Store")
-        if result["coverage"]["fingerprint"] != _fingerprint(db):
+        if coverage.get("fingerprint") != _fingerprint(db):
             raise ValueError("Local corpus changed; repeat discovery")
+
+
+def recover_research(index: Path, campaign: str, database: Path) -> dict:
+    """Recover verified, persisted campaign results without searching or writing."""
+    index = index.expanduser().resolve()
+    database = database.expanduser().resolve()
+    if not campaign or not campaign.strip() or not index.is_file():
+        raise ValueError("Existing index and campaign required")
+    if not database.is_file() or database == index:
+        raise ValueError("Existing distinct evidence database required")
+
+    with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
+        tables = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+            "('discovery_checkpoints','discovery_checkpoint_versions')"
+        )}
+        if not tables:
+            return {"status": "NOT_FOUND", "campaign_id": campaign, "checkpoint_count": 0,
+                    "hit_count": 0, "hits": [], "network_used": False, "writes": False,
+                    "claim_eligible": False}
+        if tables != {"discovery_checkpoints", "discovery_checkpoint_versions"}:
+            raise ValueError("Local discovery checkpoint schema is incomplete")
+        current = db.execute(
+            "SELECT digest,payload FROM discovery_checkpoints WHERE campaign=?", (campaign,)
+        ).fetchone()
+        version_rows = db.execute(
+            "SELECT digest,payload FROM discovery_checkpoint_versions WHERE campaign=? ORDER BY rowid", (campaign,)
+        ).fetchall()
+        if current is None and not version_rows:
+            return {"status": "NOT_FOUND", "campaign_id": campaign, "checkpoint_count": 0,
+                    "hit_count": 0, "hits": [], "network_used": False, "writes": False,
+                    "claim_eligible": False}
+
+    # Keep the existing latest-checkpoint integrity contract, including the
+    # separation between the scientific checkpoint and the index fingerprint.
+    check_checkpoint(index, campaign, database)
+    current_digest, current_payload = current
+    versions = list(version_rows)
+    if current_digest not in {row[0] for row in versions}:
+        versions.append((current_digest, current_payload))
+
+    with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
+        fingerprint = _fingerprint(db)
+    merged: dict[str, dict] = {}
+    checkpoint_digests = []
+    for checkpoint_digest, encoded in versions:
+        if not isinstance(encoded, str) or digest(encoded.encode("utf-8")) != checkpoint_digest:
+            raise ValueError("Persisted local discovery checkpoint version digest mismatch")
+        try:
+            checkpoint = json.loads(encoded)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError("Persisted local discovery checkpoint version is invalid") from exc
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Persisted local discovery checkpoint version is invalid")
+        coverage = checkpoint.get("coverage")
+        if (checkpoint.get("campaign_id") != campaign
+                or checkpoint.get("evidence_database") != str(database)
+                or not isinstance(coverage, dict)
+                or coverage.get("scope") != "full"
+                or not coverage.get("artifacts")
+                or coverage.get("fingerprint") != fingerprint):
+            raise ValueError("Persisted local discovery checkpoint version binding mismatch")
+        hits = checkpoint.get("hits")
+        if not isinstance(hits, list):
+            raise ValueError("Persisted local discovery checkpoint hits are invalid")
+        checkpoint_digests.append(checkpoint_digest)
+        for hit in hits:
+            if not isinstance(hit, dict):
+                raise ValueError("Persisted local discovery hit is invalid")
+            identity = digest(json.dumps(
+                [hit.get("document_id"), hit.get("path"), hit.get("page_id"),
+                 hit.get("locator"), hit.get("text")],
+                ensure_ascii=False, sort_keys=True,
+            ).encode("utf-8"))
+            provenance = {"kind": "local_corpus_checkpoint", "campaign_id": campaign,
+                          "checkpoint_sha256": checkpoint_digest,
+                          "query": hit.get("query"),
+                          "evidence_database": checkpoint["evidence_database"],
+                          "review_status": (hit.get("metadata", {}).get("review_status")
+                                            if isinstance(hit.get("metadata"), dict) else None),
+                          "evidence_memory": hit.get("evidence_memory")}
+            if identity not in merged:
+                merged[identity] = {**hit, "matched_queries": [], "checkpoint_provenance": []}
+            target = merged[identity]
+            query = hit.get("query")
+            if isinstance(query, str) and query not in target["matched_queries"]:
+                target["matched_queries"].append(query)
+            if provenance not in target["checkpoint_provenance"]:
+                target["checkpoint_provenance"].append(provenance)
+
+    return {"status": "RECOVERED", "campaign_id": campaign,
+            "checkpoint_count": len(checkpoint_digests), "checkpoint_digests": checkpoint_digests,
+            "corpus_fingerprint": fingerprint, "evidence_database": str(database),
+            "hit_count": len(merged), "hits": list(merged.values()), "network_used": False,
+            "writes": False, "claim_eligible": False}
 
 
 def expand_queries(index: Path, queries: list[str]) -> list[str]:
