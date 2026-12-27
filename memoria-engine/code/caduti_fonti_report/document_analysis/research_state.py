@@ -500,7 +500,8 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
             if row[:5] != candidate:
                 raise ValueError("Action identity collision")
             db.commit()
-            return {"action_id": action_id, "status": "already_registered", "state": row[5], "max_cost": cost}
+            return {"action_id": action_id, "status": "already_registered", "state": row[5],
+                    "max_cost": cost, "payload_sha256": payload_sha, "execution_allowed": False}
         db.execute("INSERT INTO rcp_actions VALUES (?,?,?,?,?,?,?,?, 'PROPOSED',?,?,?)",
                    (action_id, track_id, capability, runner, payload_json, payload_sha, dedup_key,
                     cost, reason.strip(), timestamp, timestamp))

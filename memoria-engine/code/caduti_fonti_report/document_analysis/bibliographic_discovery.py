@@ -509,6 +509,16 @@ def _mandate(db, campaign_id: str) -> dict:
     return json.loads(row[0])
 
 
+def campaign_configuration(db_path: Path, campaign_id: str) -> dict:
+    """Read the persisted campaign mandate configuration without changing its ledger."""
+    if not db_path.is_file():
+        raise ValueError("Campaign ledger does not exist")
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM campaigns WHERE id=?", (campaign_id,)).fetchone():
+            raise ValueError("Unknown campaign")
+        return _mandate(db, campaign_id)
+
+
 def _approved_dispatch(db, config: dict, campaign_id: str, attempt_id: str) -> dict:
     initial = config.get("dispatches", {}).get(attempt_id)
     if initial:
