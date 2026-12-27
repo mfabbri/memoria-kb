@@ -461,6 +461,24 @@ def create_track(path: Path, *, track_id: str, campaign_id: str, question: str,
     return {"track_id": track_id, "status": "open"}
 
 
+def set_track_status(path: Path, track_id: str, *, status: str) -> dict[str, Any]:
+    """Persist a conservative piste status without changing mandate or budget."""
+    allowed = {"open", "ready", "running", "awaiting_review", "blocked", "exhausted", "resolved"}
+    if status not in allowed:
+        raise ValueError("Invalid research track status")
+    track_id = _required_id(track_id, "track_id")
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT status FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown research track")
+        db.execute("UPDATE rcp_tracks SET status=?,updated_at=? WHERE track_id=?",
+                   (status, _timestamp(), track_id))
+        db.commit()
+    return {"track_id": track_id, "previous_status": row[0], "status": status}
+
+
 def create_action(path: Path, *, track_id: str, capability: str, runner: str,
                   payload: dict[str, Any], reason: str) -> dict[str, Any]:
     track_id, capability, runner = (_required_id(track_id, "track_id"), _required_id(capability, "capability"),
@@ -490,9 +508,6 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
     with closing(_database(path)) as db:
         db.execute("BEGIN IMMEDIATE")
         _initialized(db)
-        track = db.execute("SELECT status FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
-        if not track or track[0] not in {"open", "ready"}:
-            raise ValueError("Open research track required")
         row = db.execute("SELECT track_id,capability,runner,payload_sha256,max_cost,state FROM rcp_actions WHERE action_id=?",
                          (action_id,)).fetchone()
         candidate = (track_id, capability, runner, payload_sha, cost)
@@ -502,6 +517,9 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
             db.commit()
             return {"action_id": action_id, "status": "already_registered", "state": row[5],
                     "max_cost": cost, "payload_sha256": payload_sha, "execution_allowed": False}
+        track = db.execute("SELECT status FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
+        if not track or track[0] not in {"open", "ready"}:
+            raise ValueError("Open research track required")
         db.execute("INSERT INTO rcp_actions VALUES (?,?,?,?,?,?,?,?, 'PROPOSED',?,?,?)",
                    (action_id, track_id, capability, runner, payload_json, payload_sha, dedup_key,
                     cost, reason.strip(), timestamp, timestamp))

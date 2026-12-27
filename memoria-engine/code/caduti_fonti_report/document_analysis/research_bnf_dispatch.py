@@ -245,7 +245,7 @@ def apply(manifest_path: Path, data_root: Path, source_registry: Path, *, runtim
         return result
     dispatched = dispatch_ready_action(ledger, value["campaign_id"], proposal,
         source_registry=source_registry, authorization_ref=value["authorization_ref"],
-        runtime_verified=runtime_verified, resource_policy_verified=True, executor=execute)
+        runtime_verified=runtime_verified, executor=execute)
     if not dispatched.get("dispatch_allowed"):
         return dispatched
     native = bibliographic_bnf.audit_bnf_run({"run_dir": str(receipt)})

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -11,7 +12,7 @@ from urllib.parse import unquote, urlparse
 import yaml
 
 from . import research_state
-from .research_orchestrator import _digest
+from .research_orchestrator import CapabilityResolver, _digest
 
 
 def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit: int = 20) -> dict[str, Any]:
@@ -20,7 +21,7 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
         raise ValueError("Invalid context pagination")
     state = research_state.resume_campaign(ledger, campaign_id)
     audit = research_state.audit(ledger, state["mandate_id"])
-    if audit.get("status") != "GO" or not audit.get("mandates"):
+    if audit.get("status") not in {"GO", "READY_OFFLINE"} or not audit.get("mandates"):
         return {"status": "BLOCKED", "blockers": ["research_state_audit_failed"],
                 "execution_allowed": False}
     mandate = audit["mandates"][0]
@@ -47,6 +48,14 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
                      "checkpoint_sha256": checkpoint["digest"] if checkpoint else None,
                      "pending_reconciliation": state["pending_reconciliation"],
                      "tracks": track_items, "actions": action_items}
+    checkpoint_payload = checkpoint.get("payload", {}) if isinstance(checkpoint, dict) else {}
+    prior_outcomes = checkpoint_payload.get("outcomes", []) if isinstance(checkpoint_payload, dict) else []
+    context_state["previous_increment"] = {
+        "checkpoint_version": checkpoint.get("version") if isinstance(checkpoint, dict) else None,
+        "outcomes": prior_outcomes,
+        "budget_remaining": checkpoint_payload.get("budget_remaining") if isinstance(checkpoint_payload, dict) else None,
+        "next_action": checkpoint_payload.get("next_action") if isinstance(checkpoint_payload, dict) else None,
+    }
     state_digest = _digest(context_state)
     combined = [*track_items, *action_items]
     page = combined[offset:offset + limit]
@@ -55,7 +64,8 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
             "mandate_revision": mandate["revision"], "checkpoint_sha256": context_state["checkpoint_sha256"],
             "offset": offset, "limit": limit, "total_items": len(combined),
             "next_offset": offset + len(page) if offset + len(page) < len(combined) else None,
-            "items": page, "execution_allowed": False, "claim_promotion": False}
+            "items": page, "previous_increment": context_state["previous_increment"],
+            "execution_allowed": False, "claim_promotion": False}
 
 
 def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
@@ -74,10 +84,48 @@ def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str
     with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         known_tracks = {row[0] for row in db.execute(
             "SELECT track_id FROM rcp_tracks WHERE campaign_id=?", (campaign_id,))}
+        mandate_id = db.execute("SELECT mandate_id FROM rcp_campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
+        mandate_json = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()[0]
     if any(item.get("track_id") not in known_tracks for item in proposed_actions):
         return {"status": "STALE", "blockers": ["proposal_track_missing"], "execution_allowed": False}
+    scope = json.loads(mandate_json).get("scope", {})
+    resolver = CapabilityResolver(Path(__file__).resolve().parents[4] / "memoria-sources/registry/camalanca_fonti.yaml")
+    validated = []
+    seen = set()
+    for action in proposed_actions:
+        key = _digest({name: action.get(name) for name in ("track_id", "capability", "runner", "payload")})
+        if key in seen:
+            continue
+        seen.add(key)
+        reason = action.get("reason")
+        gain = action.get("expected_gain", 0.0)
+        priority = action.get("priority", 0)
+        malformed = (not all(isinstance(action.get(name), str) and action.get(name).strip()
+                             for name in ("track_id", "capability", "runner"))
+                     or not isinstance(action.get("payload"), dict)
+                     or not isinstance(reason, str) or not reason.strip()
+                     or type(priority) is not int
+                     or type(gain) not in {int, float} or not math.isfinite(gain) or not 0 <= gain <= 1)
+        if malformed:
+            validated.append({"track_id": action.get("track_id"), "status": "BLOCKED",
+                              "blockers": ["structured_proposal_invalid"], "max_cost": 0,
+                              "priority": priority if type(priority) is int else 0,
+                              "expected_gain": gain if type(gain) in {int, float} and math.isfinite(gain) else 0,
+                              "rationale": reason if isinstance(reason, str) else "",
+                              "dedup_key": key})
+            continue
+        resolution = resolver.resolve(
+            action, scope,
+            runtime_verified=CapabilityResolver._runtime_available(str(action.get("runner", ""))),
+        )
+        validated.append({"track_id": action.get("track_id"), "status": resolution["status"],
+                          "blockers": resolution.get("blockers", []),
+                          "max_cost": resolution.get("max_cost", 0), "dedup_key": key,
+                          "priority": priority, "expected_gain": gain, "rationale": reason,
+                          "hypothesis": action.get("hypothesis") if isinstance(action.get("hypothesis"), str) else None})
     return {"status": "VALIDATED_FOR_REVIEW", "context_sha256": current["context_sha256"],
-            "action_count": len(proposed_actions), "execution_allowed": False, "claim_promotion": False}
+            "action_count": len(validated), "actions": validated,
+            "execution_allowed": False, "claim_promotion": False}
 
 
 def resolve_registered_resource(source_registry: Path, source_id: str, url: str) -> dict[str, Any]:

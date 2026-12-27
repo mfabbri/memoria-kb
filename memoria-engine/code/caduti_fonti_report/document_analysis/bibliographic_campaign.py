@@ -38,6 +38,21 @@ def http_json(url: str) -> dict:
     return json.loads(raw)
 
 
+def validate_config(config: dict) -> None:
+    """Validate an Open Library campaign without creating files or calling its API."""
+    if not isinstance(config, dict) or config.get("authorized") is not True or config.get("source_id") != "open_library":
+        raise ValueError("Explicit Open Library campaign authorization required")
+    queries = config.get("queries", [])
+    limit = config.get("max_requests", 6)
+    pages = config.get("max_pages", 2)
+    if (not queries or len(queries) > 20 or not all(isinstance(q, str) and q.strip() for q in queries)
+            or type(limit) is not int or not 1 <= limit <= 200
+            or type(pages) is not int or not 1 <= pages <= 3):
+        raise ValueError("Invalid bounded campaign")
+    if len(queries) != len(set(queries)):
+        raise ValueError("Duplicate queries")
+
+
 def check_asset_url(url: str) -> dict:
     """A bounded prefix check of public provider hosts, never a full acquisition."""
     def transport(target: str) -> dict:
@@ -52,8 +67,7 @@ def check_asset_url(url: str) -> dict:
 def run_campaign(config: dict, root: Path, *, fetch: Callable[[str], dict] = http_json,
                  pause: Callable[[float], None] = time.sleep) -> dict:
     """Each dispatch is charged in a transaction, cached and journaled before resume."""
-    if not config.get("authorized") or config.get("source_id") != "open_library":
-        raise ValueError("Explicit Open Library campaign authorization required")
+    validate_config(config)
     registry = Path(__file__).resolve().parents[4] / "memoria-sources" / "registry" / "camalanca_fonti.yaml"
     sources = yaml.safe_load(registry.read_text(encoding="utf-8"))["sources"]
     source = next((s for s in sources if s["id"] == config["source_id"]), None)
@@ -62,11 +76,6 @@ def run_campaign(config: dict, root: Path, *, fetch: Callable[[str], dict] = htt
     queries = config.get("queries", [])
     limit = config.get("max_requests", 6)
     pages = config.get("max_pages", 2)
-    if (not queries or len(queries) > 20 or not all(isinstance(q, str) and q.strip() for q in queries)
-            or not isinstance(limit, int) or not 1 <= limit <= 200 or not 1 <= pages <= 3):
-        raise ValueError("Invalid bounded campaign")
-    if len(queries) != len(set(queries)):
-        raise ValueError("Duplicate queries")
     root.mkdir(parents=True, exist_ok=True)
     db_path = root / "discovery.sqlite"
     config_hash = _digest(config)
