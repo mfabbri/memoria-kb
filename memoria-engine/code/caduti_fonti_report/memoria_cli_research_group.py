@@ -64,13 +64,17 @@ def register_research_group(subparsers) -> None:
     dispatch_bnf = commands.add_parser(
         "dispatch-bnf", help="Prepara offline o applica una singola ricerca BnF autorizzata via RCP.")
     dispatch_mode = dispatch_bnf.add_mutually_exclusive_group(required=True)
-    dispatch_mode.add_argument("--prepare", action="store_true", help="Prepara ledger e campagna senza rete.")
-    dispatch_mode.add_argument("--apply", action="store_true", help="Prenota una richiesta e invoca il runner BnF.")
-    dispatch_bnf.add_argument("--database", type=Path, required=True, help="Ledger RCP dedicato al collaudo.")
-    dispatch_bnf.add_argument("--run-dir", type=Path, required=True, help="Directory esterna per ricevute BnF.")
+    dispatch_mode.add_argument("--prepare", action="store_true", help="Verifica offline l'autorizzazione persistita.")
+    dispatch_mode.add_argument("--apply", action="store_true", help="Prenota una sola richiesta con manifest persistito.")
+    dispatch_mode.add_argument("--recover", action="store_true", help="Verifica soltanto un checkpoint e ricevuta precedenti.")
+    dispatch_bnf.add_argument("--authorization-manifest", type=Path,
+                              help="Manifest di autorizzazione persistito sotto il data root.")
+    dispatch_bnf.add_argument("--data-root", type=Path, help="Data root che contiene manifest, ledger e ricevute.")
+    dispatch_bnf.add_argument("--database", type=Path, help="Solo per recupero read-only di un ledger precedente.")
+    dispatch_bnf.add_argument("--campaign-id", help="Solo per recupero read-only di una campagna precedente.")
+    dispatch_bnf.add_argument("--run-dir", type=Path, help="Solo per recupero read-only di una ricevuta precedente.")
     dispatch_bnf.add_argument("--source-registry", type=Path,
                               default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
-    dispatch_bnf.add_argument("--consent-ref", default="", help="Riferimento esatto al consenso T176.2 persistito.")
     dispatch_bnf.set_defaults(handler=_run)
 
     context = commands.add_parser("context", help="Leggi contesto scientifico paginato, indipendente dal modello.")
@@ -418,22 +422,27 @@ def _run(args) -> int:
                                         source_registry=args.source_registry, apply=args.apply,
                                         evidence_store=evidence_store)
         elif args.research_command == "dispatch-bnf":
-            if args.prepare:
-                result = research_bnf_dispatch.prepare(
-                    args.database, args.run_dir, args.source_registry, consent_ref=args.consent_ref,
-                    data_root=resolve_data_root().path)
+            if args.recover:
+                if not args.database or not args.campaign_id or not args.run_dir or args.authorization_manifest:
+                    raise ValueError("Read-only recovery requires only --database, --campaign-id and --run-dir")
+                result = research_bnf_dispatch.recover(args.database, args.campaign_id, args.run_dir,
+                                                       args.source_registry)
             else:
-                runner = importlib.import_module(
-                    ".document_analysis.bibliographic_bnf", package=__package__)
-                repository_root = Path(__file__).resolve().parents[3]
-                runtime_verified = (Path(sys.executable).is_file()
-                                    and Path(runner.__file__).resolve().is_relative_to(repository_root)
-                                    and callable(getattr(runner, "run_bnf_search", None)))
-                campaign_id = research_bnf_dispatch._ids(args.database)["campaign"]
-                result = research_bnf_dispatch.apply(
-                    args.database, campaign_id, args.run_dir, args.source_registry,
-                    consent_ref=args.consent_ref, runtime_verified=runtime_verified,
-                    data_root=resolve_data_root().path)
+                if args.database or args.campaign_id or args.run_dir or not args.authorization_manifest:
+                    raise ValueError("Future dispatch requires a persisted authorization manifest; path overrides are rejected")
+                data_root = resolve_data_root(explicit_data_root=str(args.data_root or "")).path
+                if args.prepare:
+                    result = research_bnf_dispatch.prepare(args.authorization_manifest, data_root,
+                                                           args.source_registry)
+                else:
+                    runner = importlib.import_module(
+                        ".document_analysis.bibliographic_bnf", package=__package__)
+                    repository_root = Path(__file__).resolve().parents[3]
+                    runtime_verified = (Path(sys.executable).is_file()
+                                        and Path(runner.__file__).resolve().is_relative_to(repository_root)
+                                        and callable(getattr(runner, "run_bnf_search", None)))
+                    result = research_bnf_dispatch.apply(args.authorization_manifest, data_root,
+                        args.source_registry, runtime_verified=runtime_verified)
         elif args.research_command == "context":
             result = build_context_page(args.database, args.campaign_id, offset=args.offset, limit=args.limit)
         elif args.research_command == "proposal-check":
