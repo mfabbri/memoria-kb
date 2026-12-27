@@ -262,6 +262,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
 
     with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         row = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?", (state["mandate_id"],)).fetchone()
+        campaign_tracks = {item[0] for item in db.execute(
+            "SELECT track_id FROM rcp_tracks WHERE campaign_id=?", (campaign_id,))}
     if row is None:
         raise ValueError("Mandate state disappeared")
     mandate_scope = json.loads(row[0]).get("scope", {})
@@ -280,6 +282,11 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
         track_id = proposal.get("track_id")
         if not isinstance(track_id, str) or not track_id.strip():
             blockers.append({"code": "invalid_track", "action_id": proposal.get("action_id")})
+            continue
+        if track_id not in campaign_tracks:
+            blockers.append({"code": "track_not_in_campaign", "track_id": track_id})
+            outcomes.append({"track_id": track_id, "status": "BLOCKED",
+                             "blockers": ["track_not_in_campaign"]})
             continue
         review = proposal.get("review_status", "not_required")
         if review in {"pending", "unreviewed"}:

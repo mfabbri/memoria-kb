@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -6,6 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis.bibliographic_discovery import _digest as legacy_digest
+from caduti_fonti_report.document_analysis.bibliographic_discovery import campaign_checkpoint
+from caduti_fonti_report.document_analysis.campaign_recovery import _digest as recovery_digest
 from caduti_fonti_report.document_analysis.research_orchestrator import (
     dispatch_ready_action,
     feedback_plan_candidates,
@@ -44,9 +48,9 @@ class ResearchOrchestratorTests(unittest.TestCase):
             config={"max_requests": budget}, max_attempts=budget,
         )
 
-    def track(self, track_id):
+    def track(self, track_id, campaign_id="c1"):
         research_state.create_track(
-            self.ledger, track_id=track_id, campaign_id="c1", question="fixture",
+            self.ledger, track_id=track_id, campaign_id=campaign_id, question="fixture",
             scope={}, gaps=[],
         )
 
@@ -54,13 +58,36 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.campaign(budget=40)
         self.track("offline")
         self.track("remote")
+        research_state.create_campaign(
+            self.ledger, campaign_id="c2", mandate_id="m1", parent_campaign_id=None,
+            config={"max_requests": 40}, max_attempts=40,
+        )
+        self.track("foreign", campaign_id="c2")
+        legacy_config = {"max_requests": 2, "offline_fixture": True}
+        campaign_checkpoint(self.ledger, "legacy-offline", legacy_config,
+                            "fixture-completed-attempt", max_attempts=2)
+        campaign_checkpoint(self.ledger, "legacy-offline", legacy_config,
+                            "fixture-completed-attempt", max_attempts=2, outcome="completed")
+        snapshot = {"campaign_id": "legacy-offline", "config_sha256": legacy_digest(legacy_config),
+                    "tracks": {}, "profiles": {}}
         with closing(sqlite3.connect(self.ledger)) as db:
-            db.execute("BEGIN")
-            db.execute("UPDATE rcp_mandates SET status='paused' WHERE mandate_id='m1'")
+            db.execute("CREATE TABLE campaign_memory (campaign_id TEXT, digest TEXT, payload TEXT)")
+            db.execute("CREATE TABLE campaign_memory_versions (campaign_id TEXT, digest TEXT, payload TEXT)")
+            db.execute("INSERT INTO campaign_memory VALUES (?,?,?)",
+                       ("legacy-offline", recovery_digest(snapshot), json.dumps(snapshot, sort_keys=True)))
+            db.execute("INSERT INTO campaign_memory_versions VALUES (?,?,?)",
+                       ("legacy-offline", recovery_digest(snapshot), json.dumps(snapshot, sort_keys=True)))
             db.execute(
                 "INSERT INTO rcp_legacy_adoptions VALUES (?,?,?,?,?,?,?)",
                 ("c1", "m1", 38, "fixture-audit-sha", "fixture", "fixture-consent", "fixture-time"),
             )
+            db.commit()
+        research_state.adopt_legacy_campaign(
+            self.ledger, campaign_id="legacy-offline", mandate_id="m1", parent_campaign_id=None,
+            actor="fixture", consent_ref="fixture-consent", confirm_quiescent=True,
+        )
+        with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("UPDATE rcp_mandates SET status='paused' WHERE mandate_id='m1'")
             db.commit()
         proposals = [
             {"track_id": "offline", "capability": "local-deduplicate", "runner": "local-deduplicate",
@@ -68,17 +95,19 @@ class ResearchOrchestratorTests(unittest.TestCase):
             {"track_id": "remote", "capability": "search", "runner": "campaign-run",
              "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
              "reason": "external fixture", "attempt_id": "new-external-attempt"},
+            {"track_id": "foreign", "capability": "local-deduplicate", "runner": "local-deduplicate",
+             "payload": {"items": ["foreign"]}, "reason": "other campaign fixture"},
         ]
-        offline_audit = {"status": "READY_OFFLINE", "mandates": [{
-            "mandate_id": "m1", "revision": 1, "status": "paused", "budget_used": 38,
-            "budget_limit": 40, "budget_remaining": 2,
-        }]}
-        with patch.object(research_state, "audit", return_value=offline_audit):
-            result = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
-                                        runtime_verified=True, apply=True)
+        offline_audit = research_state.audit(self.ledger, "m1")
+        self.assertEqual(offline_audit["status"], "READY_OFFLINE")
+        self.assertEqual(offline_audit["mandates"][0]["status"], "paused")
+        self.assertEqual(offline_audit["mandates"][0]["budget_used"], 38)
+        result = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
+                                    runtime_verified=True, apply=True)
         states = {item["track_id"]: item["status"] for item in result["outcomes"]}
         self.assertEqual(states["offline"], "SUCCEEDED")
         self.assertEqual(states["remote"], "BLOCKED")
+        self.assertEqual(states["foreign"], "BLOCKED")
         self.assertFalse(result["dispatch_allowed"])
         offline = next(item for item in result["outcomes"] if item["track_id"] == "offline")
         self.assertEqual(offline["items"], [{"id": 1}, {"id": 2}])
@@ -88,6 +117,9 @@ class ResearchOrchestratorTests(unittest.TestCase):
             self.assertEqual(db.execute(
                 "SELECT state FROM rcp_actions WHERE runner='local-deduplicate'"
             ).fetchone()[0], "SUCCEEDED")
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM rcp_actions WHERE track_id='foreign'"
+            ).fetchone()[0], 0)
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 38)
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["status"], "paused")
         calls = []
@@ -102,9 +134,8 @@ class ResearchOrchestratorTests(unittest.TestCase):
         with closing(sqlite3.connect(self.ledger)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_budget_reservations").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions WHERE runner='campaign-run'").fetchone()[0], 0)
-        with patch.object(research_state, "audit", return_value=offline_audit):
-            replay = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
-                                        runtime_verified=True, apply=True)
+        replay = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
+                                    runtime_verified=True, apply=True)
         self.assertEqual(replay["status"], "REPLAYED")
         self.assertTrue(replay["idempotent"])
 
