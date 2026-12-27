@@ -240,10 +240,15 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
         raise ValueError("Action proposals must be objects")
     state = research_state.resume_campaign(ledger, campaign_id)
     audit = research_state.audit(ledger, state["mandate_id"])
-    if audit.get("status") != "GO" or not audit.get("mandates"):
+    audit_status = audit.get("status")
+    if audit_status not in {"GO", "READY_OFFLINE"} or not audit.get("mandates"):
         return {"status": "BLOCKED", "blockers": [{"code": "mandate_audit_failed"}],
                 "outcomes": [], "dispatch_allowed": False}
     mandate = audit["mandates"][0]
+    expected_mandate_status = "paused" if audit_status == "READY_OFFLINE" else "active"
+    if mandate.get("status") != expected_mandate_status:
+        return {"status": "BLOCKED", "blockers": [{"code": "mandate_status_mismatch"}],
+                "outcomes": [], "dispatch_allowed": False}
     remaining = mandate["budget_remaining"]
     prior_checkpoint = state.get("checkpoint")
     registry_sha = hashlib.sha256(Path(source_registry).read_bytes()).hexdigest()
@@ -257,6 +262,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
 
     with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         row = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?", (state["mandate_id"],)).fetchone()
+        campaign_tracks = {item[0] for item in db.execute(
+            "SELECT track_id FROM rcp_tracks WHERE campaign_id=?", (campaign_id,))}
     if row is None:
         raise ValueError("Mandate state disappeared")
     mandate_scope = json.loads(row[0]).get("scope", {})
@@ -276,6 +283,11 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
         if not isinstance(track_id, str) or not track_id.strip():
             blockers.append({"code": "invalid_track", "action_id": proposal.get("action_id")})
             continue
+        if track_id not in campaign_tracks:
+            blockers.append({"code": "track_not_in_campaign", "track_id": track_id})
+            outcomes.append({"track_id": track_id, "status": "BLOCKED",
+                             "blockers": ["track_not_in_campaign"]})
+            continue
         review = proposal.get("review_status", "not_required")
         if review in {"pending", "unreviewed"}:
             blockers.append({"code": "review_pending", "track_id": track_id})
@@ -286,6 +298,11 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             blockers.extend({"code": code, "track_id": track_id} for code in resolution["blockers"])
             outcomes.append({"track_id": track_id, "status": "BLOCKED",
                              "blockers": resolution["blockers"]})
+            continue
+        if audit_status == "READY_OFFLINE" and resolution["network"]:
+            blockers.append({"code": "offline_mandate_blocks_external_action", "track_id": track_id})
+            outcomes.append({"track_id": track_id, "status": "BLOCKED",
+                             "blockers": ["offline_mandate_blocks_external_action"]})
             continue
         if resolution["network"] and planned_cost + resolution["max_cost"] > remaining:
             blockers.append({"code": "budget_exhausted", "track_id": track_id,
