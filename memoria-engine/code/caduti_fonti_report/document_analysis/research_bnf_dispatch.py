@@ -17,6 +17,8 @@ RUNNER = "bnf-search"
 SOURCE_ID = "bnf_catalogue"
 AUTH_DIR = Path("risultati/authorizations")
 RUNS_DIR = Path("risultati/runs")
+# The fixed T176.2 consent has already been consumed. Keep it revoked for dispatch.
+REVOKED_LEGACY_AUTHORIZATION_REF = "T176.2 user authorization: one bnf-search request for the exact query"
 
 
 def _json(value: object) -> str:
@@ -69,6 +71,7 @@ def _manifest(path: Path, data_root: Path) -> tuple[dict[str, Any], str, Path, P
         raise ValueError("Authorization manifest fields do not match the persisted authorization contract")
     if (value["type"] != "BnFDispatchAuthorization" or value["schema_version"] != 1
             or value["status"] != "authorized" or value["source_id"] != SOURCE_ID
+            or value["authorization_ref"] == REVOKED_LEGACY_AUTHORIZATION_REF
             or value["budget"] != 1 or value["retry"] != 0
             or type(value["max_records"]) is not int or not 1 <= value["max_records"] <= 10
             or type(value["timeout_seconds"]) is not int or not 1 <= value["timeout_seconds"] <= 20

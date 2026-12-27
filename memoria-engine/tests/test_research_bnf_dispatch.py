@@ -153,6 +153,10 @@ class ResearchBnfDispatchTests(unittest.TestCase):
     def test_manifest_consent_payload_and_runtime_mismatches_block(self):
         with self.assertRaisesRegex(ValueError, "runtime"):
             dispatch.apply(self.manifest_path, self.root, REGISTRY, runtime_verified=False)
+        legacy = dict(self.manifest, authorization_ref=dispatch.REVOKED_LEGACY_AUTHORIZATION_REF)
+        self.manifest_path.write_text(json.dumps(legacy), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "scope is invalid"):
+            dispatch.prepare(self.manifest_path, self.root, REGISTRY)
         changed = dict(self.manifest, authorization_ref="different-consent")
         self.manifest_path.write_text(json.dumps(changed), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "consent or RCP scope"):
