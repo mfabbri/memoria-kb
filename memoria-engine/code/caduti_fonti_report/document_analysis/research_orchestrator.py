@@ -21,6 +21,7 @@ RUNNER_SOURCES = {
     "bnf-search": ("bnf_catalogue", "bibliographic_bnf", "run_bnf_search"),
 }
 _LOCAL_RUNNER = "local-deduplicate"
+_LOCAL_DOCUMENT_RUNNER = "local-evidence-document"
 
 
 def _digest(value: object) -> str:
@@ -78,6 +79,18 @@ class CapabilityResolver:
             if capability != _LOCAL_RUNNER or not isinstance(payload.get("items"), list):
                 return {"status": "BLOCKED", "blockers": ["invalid_local_action"]}
             if runner not in allowed_runners or payload.get("source_id"):
+                return {"status": "BLOCKED", "blockers": ["mandate_scope_denied"]}
+            return {"status": "READY", "runner": runner, "source_id": None,
+                    "network": False, "max_cost": 0, "blockers": []}
+
+        if runner == _LOCAL_DOCUMENT_RUNNER:
+            document_id = payload.get("source_document_id")
+            if (capability != _LOCAL_DOCUMENT_RUNNER or set(payload) != {"source_document_id"}
+                    or not isinstance(document_id, str) or not document_id.strip()
+                    or document_id != document_id.strip() or len(document_id) > 512
+                    or "://" in document_id or "/" in document_id or "\\" in document_id):
+                return {"status": "BLOCKED", "blockers": ["invalid_local_document_action"]}
+            if runner not in allowed_runners:
                 return {"status": "BLOCKED", "blockers": ["mandate_scope_denied"]}
             return {"status": "READY", "runner": runner, "source_id": None,
                     "network": False, "max_cost": 0, "blockers": []}
@@ -168,6 +181,39 @@ def _local_deduplicate(items: list[Any]) -> list[Any]:
     return unique
 
 
+def _local_document_context(evidence_store: Path | None, payload: dict[str, Any]) -> dict[str, Any]:
+    """Retrieve an exact registered document and retain only compact provenance metadata."""
+    if evidence_store is None or not Path(evidence_store).is_file():
+        return {"status": "BLOCKED", "blockers": ["bound_evidence_store_unavailable"],
+                "claim_promotion": False, "execution_allowed": False}
+    # research_integration imports this module for its shared digest helper; defer the import
+    # until dispatch to keep the module graph acyclic.
+    from .research_integration import retrieve_document_context
+
+    retrieved = retrieve_document_context(Path(evidence_store), payload["source_document_id"])
+    if retrieved.get("status") != "READY":
+        return {"status": "BLOCKED", "blockers": retrieved.get("blockers", ["source_document_unavailable"]),
+                "source_document_id": payload["source_document_id"],
+                "claim_promotion": False, "execution_allowed": False}
+    document = retrieved.get("source_document", {})
+    document_payload = document.get("payload", {})
+    metadata = document_payload.get("metadata", {}) if isinstance(document_payload, dict) else {}
+    records = retrieved.get("linked_records", [])
+    return {
+        "status": "READY",
+        "source_document_id": retrieved["source_document_id"],
+        "content_hash": document.get("content_hash"),
+        "source_document_review_status": metadata.get("review_status", "unavailable"),
+        "linked_evidence_refs": [
+            {key: record.get(key) for key in ("record_id", "record_kind", "subject_id", "review_status", "payload_hash")}
+            for record in records
+        ],
+        "linked_record_count": retrieved.get("linked_record_count", 0),
+        "claim_promotion": False,
+        "canonical_write_allowed": False,
+    }
+
+
 def dispatch_ready_action(ledger: Path, campaign_id: str, proposal: dict[str, Any], *,
                           source_registry: Path, authorization_ref: str,
                           runtime_verified: bool, resource_policy_verified: bool,
@@ -234,7 +280,7 @@ def dispatch_ready_action(ledger: Path, campaign_id: str, proposal: dict[str, An
 
 def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str, Any]], *,
                        source_registry: Path, runtime_verified: bool = False,
-                       apply: bool = False) -> dict[str, Any]:
+                       apply: bool = False, evidence_store: Path | None = None) -> dict[str, Any]:
     """Plan a deterministic multi-track cycle; only local deterministic work executes here."""
     if not isinstance(proposals, list) or any(not isinstance(item, dict) for item in proposals):
         raise ValueError("Action proposals must be objects")
@@ -310,12 +356,24 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             outcomes.append({"track_id": track_id, "status": "BUDGET_EXHAUSTED",
                              "network_blocked": True})
             continue
+        local_document_result = None
+        if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER:
+            local_document_result = _local_document_context(evidence_store, proposal["payload"])
+            if local_document_result["status"] != "READY":
+                blockers.append({"code": "local_document_unavailable", "track_id": track_id})
+                outcomes.append({"track_id": track_id, "status": "BLOCKED",
+                                 "blockers": local_document_result.get("blockers", ["source_document_unavailable"])})
+                continue
         if not apply:
             if resolution["network"]:
                 planned_cost += resolution["max_cost"]
-            result = (_local_deduplicate(proposal["payload"]["items"]) if not resolution["network"] else None)
+            result = (_local_deduplicate(proposal["payload"]["items"])
+                      if proposal["runner"] == _LOCAL_RUNNER else local_document_result
+                      if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else None)
             outcomes.append({"track_id": track_id, "status": "PREVIEW", "network": resolution["network"],
-                             "max_cost": resolution["max_cost"], "items": result,
+                             "max_cost": resolution["max_cost"],
+                             "items": result if proposal["runner"] == _LOCAL_RUNNER else None,
+                             "result": result if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else None,
                              "execution_allowed": False})
             continue
         created = research_state.create_action(
@@ -336,10 +394,14 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                              "status": "READY", "max_cost": resolution["max_cost"],
                              "dispatch_allowed": False})
             continue
-        result = _local_deduplicate(proposal["payload"]["items"])
+        result = (_local_deduplicate(proposal["payload"]["items"])
+                  if proposal["runner"] == _LOCAL_RUNNER else local_document_result)
         finished = research_state.finish_local_action(ledger, created["action_id"], outcome="SUCCEEDED")
         outcomes.append({"track_id": track_id, "action_id": created["action_id"],
-                         "status": finished["status"], "items": result, "budget_charged": 0})
+                         "status": finished["status"],
+                         "items": result if proposal["runner"] == _LOCAL_RUNNER else None,
+                         "result": result if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else None,
+                         "budget_charged": 0})
 
     payload = {"cycle_id": cycle_id, "campaign_id": campaign_id, "mandate_id": state["mandate_id"],
                "outcomes": outcomes, "blockers": blockers,

@@ -18,7 +18,7 @@ _ACTION_STATES = {"PROPOSED", "VALIDATED", "READY", "RESERVED", "EXECUTING", "RE
                   "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _ATTEMPT_STATES = {"RESERVED", "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _TERMINAL_ATTEMPT_STATES = _ATTEMPT_STATES - {"RESERVED"}
-_LOCAL_ACTIONS = {"local-deduplicate"}
+_LOCAL_ACTIONS = {"local-deduplicate", "local-evidence-document"}
 
 
 def _json(value: object) -> str:
@@ -65,6 +65,26 @@ def read_workspace_binding(binding_path: Path, *, provider: str, workspace_ref: 
             or hashlib.sha256(_json(binding).encode("utf-8")).hexdigest() != record.get("binding_sha256")):
         raise ValueError("Workspace binding identity or digest mismatch")
     return binding
+
+
+def workspace_binding_matches(path: Path, *, provider: str, workspace_ref: str,
+                              binding: dict[str, Any]) -> bool:
+    """Verify the external binding against the immutable workspace registration in this ledger."""
+    if not isinstance(binding, dict) or not binding:
+        return False
+    workspace_id = stable_workspace_id(provider, workspace_ref)
+    binding_sha256 = hashlib.sha256(_json(binding).encode("utf-8")).hexdigest()
+    with closing(_database(path, read_only=True)) as db:
+        _initialized(db)
+        row = db.execute(
+            "SELECT provider,workspace_ref,binding_sha256 FROM rcp_workspaces WHERE workspace_id=?",
+            (workspace_id,),
+        ).fetchone()
+    if not row:
+        return False
+    refs_match = (row[1].casefold() == workspace_ref.strip().casefold()
+                  if provider.lower() == "local" else row[1] == workspace_ref.strip())
+    return row[0] == provider.lower() and refs_match and row[2] == binding_sha256
 
 
 def _database(path: Path, *, read_only: bool = False, create: bool = False) -> sqlite3.Connection:
@@ -448,8 +468,17 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
     if not isinstance(payload, dict) or not isinstance(reason, str) or not reason.strip():
         raise ValueError("Action payload and rationale are required")
     if runner in _LOCAL_ACTIONS:
-        if capability != runner or not isinstance(payload.get("items"), list) or payload.get("source_id"):
-            raise ValueError("Invalid deterministic local action")
+        if runner == "local-deduplicate":
+            if capability != runner or not isinstance(payload.get("items"), list) or payload.get("source_id"):
+                raise ValueError("Invalid deterministic local action")
+        elif (capability != runner or set(payload) != {"source_document_id"}
+              or not isinstance(payload.get("source_document_id"), str)
+              or not payload["source_document_id"].strip()
+              or payload["source_document_id"] != payload["source_document_id"].strip()
+              or len(payload["source_document_id"]) > 512
+              or "://" in payload["source_document_id"] or "/" in payload["source_document_id"]
+              or "\\" in payload["source_document_id"]):
+            raise ValueError("Invalid local document action")
         cost = 0
     else:
         from .bibliographic_discovery import bounded_runner_cost
@@ -506,6 +535,13 @@ def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: st
         if runner == "local-deduplicate":
             if runner not in allowed_runners or source_id:
                 raise ValueError("Local action is outside persisted mandate scope")
+        elif runner == "local-evidence-document":
+            document_id = payload.get("source_document_id")
+            if (runner not in allowed_runners or source_id or set(payload) != {"source_document_id"}
+                    or not isinstance(document_id, str) or not document_id.strip()
+                    or document_id != document_id.strip() or "://" in document_id
+                    or "/" in document_id or "\\" in document_id):
+                raise ValueError("Local document action is outside persisted mandate scope")
         elif runner not in allowed_runners or not source_id or source_id not in allowed_sources:
             raise ValueError("Action is outside persisted mandate scope")
         if state == "READY":
