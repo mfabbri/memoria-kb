@@ -212,12 +212,19 @@ class ResearchIntegrationTests(unittest.TestCase):
         inventory = {"settings": {"root": str(root), "scope": "full"},
                      "totals": {"originals": 1, "text_artifacts": 2}, "kinds": {"ProcessedDocumentText": 2},
                      "quality_or_review": {"unreviewed": 2}, "fingerprint": "corpus-fingerprint"}
+        recovered = {"status": "RECOVERED", "campaign_id": "c-resume", "checkpoint_count": 2,
+                     "checkpoint_digests": ["doc-checkpoint-1", "doc-checkpoint-2"],
+                     "corpus_fingerprint": "corpus-fingerprint", "hit_count": 1,
+                     "hits": [{"document_id": "local_docx:tozzi", "metadata": {"review_status": "unreviewed"},
+                               "checkpoint_provenance": [{"checkpoint_sha256": "doc-checkpoint-1"}]}],
+                     "network_used": False, "writes": False, "claim_eligible": False}
         with patch.object(bibliographic_discovery, "campaign_configuration", return_value=config) as configuration, \
              patch.object(research_state, "audit", return_value=audit), \
              patch("caduti_fonti_report.document_analysis.local_corpus.inventory", return_value=inventory), \
+             patch("caduti_fonti_report.document_analysis.local_corpus.recover_research",
+                   return_value=recovered) as recover, \
              patch("caduti_fonti_report.document_analysis.local_corpus.research",
-                   return_value={"coverage": {"fingerprint": "corpus-fingerprint"}, "hits": [],
-                                 "evidence_database": str(evidence), "campaign_id": ""}), \
+                   side_effect=AssertionError("resume must not run local discovery queries")), \
              patch("caduti_fonti_report.memoria_cli_research_group.retrieve_profile_context",
                    return_value={"status": "READY", "result": {"context_sha256": "retrieval-sha",
                                                                   "record_count": 1,
@@ -227,9 +234,11 @@ class ResearchIntegrationTests(unittest.TestCase):
         self.assertEqual(result["checkpoint"]["digest"], resumed["checkpoint"]["digest"])
         self.assertEqual(result["audit"]["status"], "READY_OFFLINE")
         self.assertEqual(result["scientific_context"]["corpus_index"]["fingerprint"], "corpus-fingerprint")
+        self.assertEqual(result["scientific_context"]["document_discovery"], recovered)
+        self.assertEqual(recover.call_args.args, (index, "c-resume", evidence))
         self.assertEqual(result["scientific_context"]["tracks"][0]["track_id"], "legacy-track")
-        self.assertEqual(result["available_operations"][1]["argv"][-2:], ["--query", "legacy-track"])
-        self.assertNotIn("--campaign", result["available_operations"][1]["argv"])
+        self.assertFalse(any(item["kind"] == "local_corpus_research"
+                             for item in result["available_operations"]))
         self.assertFalse(result["dispatch_allowed"])
         self.assertFalse(result["claim_promotion"])
         self.assertEqual(configuration.call_args.args, (ledger, "c-resume"))

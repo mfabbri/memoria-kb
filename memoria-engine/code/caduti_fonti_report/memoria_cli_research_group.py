@@ -447,6 +447,17 @@ def _resume_research_context(root: Path, database: Path, resumed: dict) -> dict:
     if corpus.get("status") != "VERIFIED":
         blockers.extend(corpus.get("blockers", []))
 
+    document_discovery = {"status": "BLOCKED", "campaign_id": campaign_id,
+                          "hits": [], "hit_count": 0, "network_used": False,
+                          "writes": False, "claim_eligible": False}
+    if corpus.get("status") == "VERIFIED":
+        try:
+            document_discovery = local_corpus.recover_research(index, campaign_id, evidence)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            document_discovery["blocker"] = "local_corpus_checkpoint_recovery_failed"
+            document_discovery["detail"] = str(exc)
+            blockers.append("local_corpus_checkpoint_recovery_failed")
+
     checkpoint_profiles = payload.get("profiles", {}) if isinstance(payload, dict) else {}
     if not isinstance(checkpoint_profiles, dict):
         checkpoint_profiles = {}
@@ -487,25 +498,10 @@ def _resume_research_context(root: Path, database: Path, resumed: dict) -> dict:
     for track_id, profile_ids in sorted(checkpoint_tracks.items()):
         if track_id not in configured_tracks or not isinstance(profile_ids, list):
             continue
-        query = str(track_id)
         track_context.append({"track_id": track_id, "profile_ids": profile_ids,
                               "provenance": {"kind": "legacy_campaign_checkpoint", "campaign_id": campaign_id,
                                              "campaign_config_sha256": config_sha,
                                              "checkpoint_sha256": checkpoint.get("digest")}})
-        if corpus.get("status") == "VERIFIED":
-            argv = ["memoria", "corpus", "research", "--index", str(index),
-                    "--database", str(evidence), "--query", query]
-            try:
-                research = local_corpus.research(index, query, [], evidence, "")
-                operations.append({"kind": "local_corpus_research", "status": "available", "argv": argv,
-                                   "network": False, "writes": False,
-                                   "result": {"coverage": research.get("coverage"),
-                                              "hit_count": len(research.get("hits", [])),
-                                              "evidence_database": research.get("evidence_database"),
-                                              "campaign_id": research.get("campaign_id")}})
-            except (OSError, ValueError, sqlite3.Error) as exc:
-                operations.append({"kind": "local_corpus_research", "status": "BLOCKED", "argv": argv,
-                                   "network": False, "writes": False, "blocker": str(exc)})
     mandate = next((item for item in audit.get("mandates", [])
                     if item.get("mandate_id") == resumed.get("mandate_id")), None)
     ready_offline = audit.get("status") == "READY_OFFLINE"
@@ -521,6 +517,7 @@ def _resume_research_context(root: Path, database: Path, resumed: dict) -> dict:
                "scientific_context": {"objective": config.get("research_objective"), "campaign_id": campaign_id,
                     "parent_campaign_id": config.get("parent_campaign_id"), "tracks": track_context,
                     "profiles": profile_context, "corpus_index": corpus,
+                    "document_discovery": document_discovery,
                     "offline_activity": "allowed_read_only" if not blockers else "blocked_by_integrity_or_resource_check",
                     "network": "not_authorized" if ready_offline else "separately_gated",
                     "writes": "not_allowed_by_resume"},
