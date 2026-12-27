@@ -12,7 +12,7 @@ interpretato dall'host tramite le skill operative. La CLI resta deterministica.
 |---|---|
 | Riprendiamo Me.Mo.Ri.A. | `ops status`, poi `ops session resume` per riusare o collegare una nuova sessione |
 | A che punto siamo? | `ops status` e `ops roadmap status` |
-| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | `ops status`, `ops session resume`, roadmap e ciclo di ricerca in AGENTS.md; mandato e budget nel playbook online |
+| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | `research state resume` riprende il contesto scientifico; `ops session resume` riguarda il ciclo di sviluppo. Poi roadmap e ciclo di ricerca in AGENTS.md; mandato e budget nel playbook online |
 | Procedi con il prossimo incremento autorizzato | `ops roadmap next`; l'host verifica il mandato, esegue l'azione eleggibile e ne verifica l'esito |
 | Chiedi all'architetto | `ops agents invoke mmr_architect` con envelope, tool nativo dell'host, poi `ops agents receipt` |
 | Salva un checkpoint | `ops session checkpoint ID --summary FILE` |

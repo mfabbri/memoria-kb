@@ -1,5 +1,6 @@
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis import bibliographic_discovery
 from caduti_fonti_report.document_analysis.research_integration import (
     build_context_page,
     resolve_registered_resource,
@@ -15,6 +17,7 @@ from caduti_fonti_report.document_analysis.research_integration import (
     validate_context_proposal,
 )
 from caduti_fonti_report.memoria_cli import build_parser
+from caduti_fonti_report.memoria_cli_research_group import _resume_research_context
 from caduti_fonti_report.models import SourceDocument
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
@@ -172,6 +175,91 @@ class ResearchIntegrationTests(unittest.TestCase):
             with redirect_stdout(output):
                 self.assertEqual(audit_args.handler(audit_args), 0)
         self.assertIn('"mandate_id": "bound-mandate"', output.getvalue())
+
+    def test_scientific_resume_reuses_legacy_checkpoint_without_materializing_tracks(self):
+        root = self.root / "resume-workspace"
+        root.mkdir()
+        ledger, evidence = root / "research.sqlite", root / "evidence.sqlite"
+        index = root / "derived_indexes" / "ocr-search.sqlite"
+        index.parent.mkdir()
+        index.touch()
+        evidence.touch()
+        research_state.initialize(ledger, create=True)
+        workspace = research_state.register_workspace(
+            ledger, provider="local", workspace_ref=str(root),
+            binding={"research_state_database": str(ledger), "evidence_store_database": str(evidence)},
+        )
+        research_state.create_mandate(
+            ledger, mandate_id="m-resume", workspace_id=workspace["workspace_id"],
+            objective_ref="offline fixture", consent_ref="persisted fixture",
+            scope={"allowed_runners": [], "allowed_sources": []}, budget_limit=4, actor="test",
+        )
+        research_state.create_campaign(ledger, campaign_id="c-resume", mandate_id="m-resume",
+                                       parent_campaign_id=None, config={"max_requests": 4}, max_attempts=4)
+        tracks = {"legacy-track": ["event:resume"]}
+        config = {"research_objective": "Compare local evidence", "cumulative_budget": {
+                      "total_requests": 4, "parent_requests_consumed": 3, "successor_limit": 1},
+                  "memory": {"database": str(evidence), "local_corpus_index": str(index), "tracks": tracks}}
+        config_sha = bibliographic_discovery._digest(config)
+        research_state.append_checkpoint(ledger, "c-resume", {
+            "campaign_id": "c-resume", "tracks": tracks,
+            "profiles": {"event:resume": {"record_ids": ["rec-1"], "view_sha256": "view-sha", "record_count": 1}},
+            "config_sha256": config_sha,
+        }, expected_version=0)
+        resumed = research_state.resume_campaign(ledger, "c-resume")
+        audit = {"status": "READY_OFFLINE", "mandates": [{"mandate_id": "m-resume",
+                 "budget_used": 3, "budget_remaining": 1}], "issues": [], "execution_allowed": False}
+        inventory = {"settings": {"root": str(root), "scope": "full"},
+                     "totals": {"originals": 1, "text_artifacts": 2}, "kinds": {"ProcessedDocumentText": 2},
+                     "quality_or_review": {"unreviewed": 2}, "fingerprint": "corpus-fingerprint"}
+        with patch.object(bibliographic_discovery, "campaign_configuration", return_value=config) as configuration, \
+             patch.object(research_state, "audit", return_value=audit), \
+             patch("caduti_fonti_report.document_analysis.local_corpus.inventory", return_value=inventory), \
+             patch("caduti_fonti_report.document_analysis.local_corpus.research",
+                   return_value={"coverage": {"fingerprint": "corpus-fingerprint"}, "hits": [],
+                                 "evidence_database": str(evidence), "campaign_id": ""}), \
+             patch("caduti_fonti_report.memoria_cli_research_group.retrieve_profile_context",
+                   return_value={"status": "READY", "result": {"context_sha256": "retrieval-sha",
+                                                                  "record_count": 1,
+                                                                  "stored_records": [{"record_id": "rec-1"}]}}):
+            result = _resume_research_context(root, ledger, resumed)
+        self.assertEqual(result["status"], "CHECKPOINTED")
+        self.assertEqual(result["checkpoint"]["digest"], resumed["checkpoint"]["digest"])
+        self.assertEqual(result["audit"]["status"], "READY_OFFLINE")
+        self.assertEqual(result["scientific_context"]["corpus_index"]["fingerprint"], "corpus-fingerprint")
+        self.assertEqual(result["scientific_context"]["tracks"][0]["track_id"], "legacy-track")
+        self.assertEqual(result["available_operations"][1]["argv"][-2:], ["--query", "legacy-track"])
+        self.assertNotIn("--campaign", result["available_operations"][1]["argv"])
+        self.assertFalse(result["dispatch_allowed"])
+        self.assertFalse(result["claim_promotion"])
+        self.assertEqual(configuration.call_args.args, (ledger, "c-resume"))
+        db = sqlite3.connect(ledger)
+        try:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_tracks").fetchone()[0], 0)
+        finally:
+            db.close()
+
+    def test_scientific_resume_blocks_out_of_workspace_corpus_index(self):
+        root = self.root / "resume-boundary"
+        root.mkdir()
+        ledger, evidence = root / "research.sqlite", root / "evidence.sqlite"
+        ledger.touch()
+        evidence.touch()
+        resumed = {"campaign_id": "c", "mandate_id": "m", "status": "CHECKPOINTED",
+                   "checkpoint": {"digest": "checkpoint-sha", "payload": {"tracks": {}, "profiles": {}}},
+                   "pending_reconciliation": [], "dispatch_allowed": False}
+        config = {"memory": {"database": str(evidence), "local_corpus_index": str(self.root / "outside.sqlite"),
+                             "tracks": {}}}
+        binding = {"research_state_database": str(ledger), "evidence_store_database": str(evidence)}
+        # A registered ledger and the on-disk binding are required for this path.
+        research_state.initialize(ledger, create=True)
+        research_state.register_workspace(ledger, provider="local", workspace_ref=str(root), binding=binding)
+        with patch.object(bibliographic_discovery, "campaign_configuration", return_value=config), \
+             patch.object(research_state, "audit", return_value={"status": "READY_OFFLINE", "mandates": [], "issues": []}), \
+             patch("caduti_fonti_report.document_analysis.local_corpus.inventory") as inventory:
+            result = _resume_research_context(root, ledger, resumed)
+        self.assertIn("corpus_index_outside_workspace", result["blockers"])
+        inventory.assert_not_called()
 
     def test_cli_legacy_preflight_and_audit_fail_closed_without_campaigns(self):
         for command in ("preflight", "audit"):

@@ -351,6 +351,184 @@ def _resume_discovered_legacy(root: Path, campaign_id: str | None) -> dict:
             "dispatch_allowed": False}
 
 
+def _resume_research_context(root: Path, database: Path, resumed: dict) -> dict:
+    """Resolve read-only scientific context from the persisted RCP and legacy checkpoint."""
+    from .document_analysis import bibliographic_discovery, local_corpus
+
+    root = root.expanduser().resolve()
+    database = database.expanduser().resolve()
+    binding = _resolved_workspace_binding(root)
+    if not binding:
+        return {**resumed, "status": "BLOCKED", "blockers": ["workspace_binding_missing"],
+                "workspace": {"root": str(root), "binding_status": "missing"},
+                "execution_allowed": False, "dispatch_allowed": False}
+    evidence_ref = binding.get("evidence_store_database")
+    ledger_ref = binding.get("research_state_database")
+    if not isinstance(evidence_ref, str) or not isinstance(ledger_ref, str):
+        return {**resumed, "status": "BLOCKED", "blockers": ["workspace_binding_database_refs_missing"],
+                "workspace": {"root": str(root), "binding_status": "invalid"},
+                "execution_allowed": False, "dispatch_allowed": False}
+    evidence = Path(evidence_ref).expanduser().resolve()
+    bound_ledger = Path(ledger_ref).expanduser().resolve()
+    if (not evidence.is_relative_to(root) or not bound_ledger.is_relative_to(root)
+            or evidence == bound_ledger or database != bound_ledger):
+        return {**resumed, "status": "BLOCKED", "blockers": ["workspace_binding_path_conflict"],
+                "workspace": {"root": str(root), "binding_status": "conflict"},
+                "execution_allowed": False, "dispatch_allowed": False}
+    if not evidence.is_file() or not database.is_file():
+        missing = [name for name, path in (("evidence_store_missing", evidence),
+                                           ("research_state_missing", database)) if not path.is_file()]
+        return {**resumed, "status": "BLOCKED", "blockers": missing,
+                "workspace": {"root": str(root), "binding_status": "verified"},
+                "execution_allowed": False, "dispatch_allowed": False}
+    if not research_state.workspace_binding_matches(
+            database, provider="local", workspace_ref=str(root), binding=binding):
+        return {**resumed, "status": "BLOCKED", "blockers": ["workspace_binding_ledger_mismatch"],
+                "workspace": {"root": str(root), "binding_status": "mismatch"},
+                "execution_allowed": False, "dispatch_allowed": False}
+
+    campaign_id = resumed.get("campaign_id")
+    checkpoint = resumed.get("checkpoint")
+    if not isinstance(campaign_id, str) or not campaign_id or not isinstance(checkpoint, dict):
+        return {**resumed, "status": "BLOCKED", "blockers": ["scientific_checkpoint_missing"],
+                "execution_allowed": False, "dispatch_allowed": False}
+    try:
+        audit = research_state.audit(database, resumed.get("mandate_id"))
+        config = bibliographic_discovery.campaign_configuration(database, campaign_id)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return {**resumed, "status": "BLOCKED", "blockers": ["legacy_campaign_configuration_unavailable"],
+                "detail": str(exc), "execution_allowed": False, "dispatch_allowed": False}
+    config_sha = bibliographic_discovery._digest(config)
+    payload = checkpoint.get("payload")
+    memory_spec = config.get("memory", {})
+    checkpoint_tracks = payload.get("tracks") if isinstance(payload, dict) else None
+    configured_tracks = memory_spec.get("tracks") if isinstance(memory_spec, dict) else None
+    blockers = []
+    if not isinstance(checkpoint_tracks, dict) or not isinstance(configured_tracks, dict):
+        blockers.append("legacy_track_checkpoint_missing")
+        checkpoint_tracks = checkpoint_tracks if isinstance(checkpoint_tracks, dict) else {}
+        configured_tracks = configured_tracks if isinstance(configured_tracks, dict) else {}
+    if checkpoint_tracks != configured_tracks:
+        blockers.append("legacy_track_scope_mismatch")
+    if isinstance(payload, dict) and payload.get("config_sha256") not in {None, config_sha}:
+        blockers.append("legacy_campaign_configuration_digest_mismatch")
+    if isinstance(memory_spec, dict) and memory_spec.get("database"):
+        if Path(memory_spec["database"]).expanduser().resolve() != evidence:
+            blockers.append("legacy_evidence_store_binding_mismatch")
+
+    declared_index = memory_spec.get("local_corpus_index") if isinstance(memory_spec, dict) else None
+    index = Path(declared_index).expanduser() if isinstance(declared_index, str) and declared_index.strip() else root / "derived_indexes" / "ocr-search.sqlite"
+    if not index.is_absolute():
+        index = root / index
+    index = index.resolve()
+    corpus = {"path": str(index), "status": "BLOCKED", "source": "campaign_configuration"
+              if declared_index else "observed_workspace_default"}
+    if not index.is_relative_to(root):
+        corpus["blockers"] = ["corpus_index_outside_workspace"]
+    elif not index.is_file():
+        corpus["blockers"] = ["corpus_index_missing"]
+    else:
+        try:
+            inventory = local_corpus.inventory(index, limit=1, offset=0)
+            settings_root = inventory.get("settings", {}).get("root")
+            verified_root = Path(settings_root).expanduser().resolve() if isinstance(settings_root, str) and settings_root else None
+            if verified_root != root:
+                corpus["blockers"] = ["corpus_index_settings_root_mismatch"]
+                corpus["settings_root"] = settings_root
+            else:
+                corpus = {"path": str(index), "status": "VERIFIED", "source": corpus["source"],
+                          "settings_root": str(verified_root), "scope": inventory.get("settings", {}).get("scope"),
+                          "coverage": {"totals": inventory.get("totals"), "kinds": inventory.get("kinds"),
+                                       "quality_or_review": inventory.get("quality_or_review")},
+                          "fingerprint": inventory.get("fingerprint")}
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            corpus["blockers"] = ["corpus_index_inventory_failed"]
+            corpus["detail"] = str(exc)
+    if corpus.get("status") != "VERIFIED":
+        blockers.extend(corpus.get("blockers", []))
+
+    checkpoint_profiles = payload.get("profiles", {}) if isinstance(payload, dict) else {}
+    if not isinstance(checkpoint_profiles, dict):
+        checkpoint_profiles = {}
+        blockers.append("legacy_profile_checkpoint_missing")
+    profiles = sorted({profile_id for profile_ids in checkpoint_tracks.values()
+                       if isinstance(profile_ids, list) for profile_id in profile_ids
+                       if isinstance(profile_id, str) and profile_id})
+    unknown_profiles = sorted(set(profiles) - set(checkpoint_profiles))
+    if unknown_profiles:
+        blockers.append("legacy_profile_provenance_missing")
+
+    profile_context = []
+    operations = []
+    for profile_id in profiles:
+        profile_memory = checkpoint_profiles.get(profile_id, {})
+        try:
+            retrieval = retrieve_profile_context(evidence, profile_id, offset=0, limit=20)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            retrieval = {"status": "BLOCKED", "blockers": ["evidence_retrieval_failed"], "detail": str(exc)}
+        records = retrieval.get("result", {}) if retrieval.get("status") == "READY" else {}
+        stored = records.get("stored_records", []) if isinstance(records, dict) else []
+        profile_context.append({"profile_id": profile_id,
+                                "checkpoint_provenance": {"campaign_id": campaign_id,
+                                    "checkpoint_sha256": checkpoint.get("digest"),
+                                    "view_sha256": profile_memory.get("view_sha256"),
+                                    "record_ids": profile_memory.get("record_ids", []),
+                                    "record_count": profile_memory.get("record_count")},
+                                "evidence_retrieval": {"status": retrieval.get("status"),
+                                    "context_sha256": records.get("context_sha256") if isinstance(records, dict) else None,
+                                    "record_count": records.get("record_count") if isinstance(records, dict) else None,
+                                    "returned_record_ids": [item.get("record_id") for item in stored[:20]]}})
+        operations.append({"kind": "evidence_retrieval", "status": "available" if retrieval.get("status") == "READY" else "BLOCKED",
+                           "argv": ["memoria", "research", "evidence-context", "--database", str(evidence),
+                                    "--profile-id", profile_id, "--limit", "20"],
+                           "network": False, "writes": False, "result_status": retrieval.get("status")})
+
+    track_context = []
+    for track_id, profile_ids in sorted(checkpoint_tracks.items()):
+        if track_id not in configured_tracks or not isinstance(profile_ids, list):
+            continue
+        query = str(track_id)
+        track_context.append({"track_id": track_id, "profile_ids": profile_ids,
+                              "provenance": {"kind": "legacy_campaign_checkpoint", "campaign_id": campaign_id,
+                                             "campaign_config_sha256": config_sha,
+                                             "checkpoint_sha256": checkpoint.get("digest")}})
+        if corpus.get("status") == "VERIFIED":
+            argv = ["memoria", "corpus", "research", "--index", str(index),
+                    "--database", str(evidence), "--query", query]
+            try:
+                research = local_corpus.research(index, query, [], evidence, "")
+                operations.append({"kind": "local_corpus_research", "status": "available", "argv": argv,
+                                   "network": False, "writes": False,
+                                   "result": {"coverage": research.get("coverage"),
+                                              "hit_count": len(research.get("hits", [])),
+                                              "evidence_database": research.get("evidence_database"),
+                                              "campaign_id": research.get("campaign_id")}})
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                operations.append({"kind": "local_corpus_research", "status": "BLOCKED", "argv": argv,
+                                   "network": False, "writes": False, "blocker": str(exc)})
+    mandate = next((item for item in audit.get("mandates", [])
+                    if item.get("mandate_id") == resumed.get("mandate_id")), None)
+    ready_offline = audit.get("status") == "READY_OFFLINE"
+    context = {**resumed, "status": "BLOCKED" if blockers or audit.get("status") == "NO-GO" else resumed.get("status"),
+               "blockers": list(dict.fromkeys([*resumed.get("blockers", []), *blockers, *audit.get("issues", [])])),
+               "workspace": {"provider": "local", "root": str(root), "workspace_id": research_state.stable_workspace_id("local", str(root)),
+                             "binding_status": "verified", "research_state_database": str(database),
+                             "evidence_store_database": str(evidence)},
+               "audit": audit, "mandate": mandate, "campaign_configuration": {"sha256": config_sha,
+                    "provenance": {"source": "bibliographic_discovery.campaign_configuration", "ledger": str(database),
+                                   "campaign_id": campaign_id},
+                    "cumulative_budget": config.get("cumulative_budget")},
+               "scientific_context": {"objective": config.get("research_objective"), "campaign_id": campaign_id,
+                    "parent_campaign_id": config.get("parent_campaign_id"), "tracks": track_context,
+                    "profiles": profile_context, "corpus_index": corpus,
+                    "offline_activity": "allowed_read_only" if not blockers else "blocked_by_integrity_or_resource_check",
+                    "network": "not_authorized" if ready_offline else "separately_gated",
+                    "writes": "not_allowed_by_resume"},
+               "available_operations": operations, "execution_allowed": False,
+               "dispatch_allowed": False, "claim_promotion": False, "canonical_write_allowed": False}
+    return context
+
+
 def _run(args) -> int:
     try:
         if args.research_command == "state":
@@ -387,6 +565,11 @@ def _run(args) -> int:
                 if database.is_file():
                     result = (research_state.resume_campaign(database, args.campaign_id)
                               if args.campaign_id else research_state.resume_latest_campaign(database))
+                    if (args.database is None and args.campaign_id is None
+                            and result.get("blockers") == ["research_campaign_missing"]):
+                        result = _resume_discovered_legacy(resolve_data_root().path, None)
+                    elif args.database is None and args.campaign_id is None and result.get("campaign_id"):
+                        result = _resume_research_context(resolve_data_root().path, database, result)
                 else:
                     result = _resume_discovered_legacy(resolve_data_root().path, args.campaign_id)
             else:
