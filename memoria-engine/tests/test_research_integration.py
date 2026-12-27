@@ -144,10 +144,15 @@ class ResearchIntegrationTests(unittest.TestCase):
         bound_evidence = self.root / "bound" / "existing-evidence.sqlite"
         bound_evidence.parent.mkdir()
         SQLiteEvidenceStore(bound_evidence).init_schema()
-        research_state.register_workspace(
+        workspace = research_state.register_workspace(
             state, provider="local", workspace_ref=str(self.root),
             binding={"research_state_database": str(state),
                      "evidence_store_database": str(bound_evidence)},
+        )
+        research_state.create_mandate(
+            state, mandate_id="bound-mandate", workspace_id=workspace["workspace_id"],
+            objective_ref="binding resolver test", consent_ref="persisted-test-consent",
+            scope={"allowed_runners": []}, budget_limit=0, actor="test",
         )
         args = build_parser().parse_args(["research", "evidence-context", "--profile-id", "event:fixture"])
         output = io.StringIO()
@@ -155,6 +160,18 @@ class ResearchIntegrationTests(unittest.TestCase):
             with redirect_stdout(output):
                 self.assertEqual(args.handler(args), 0)
         self.assertIn('"status": "READY"', output.getvalue())
+        preflight_args = build_parser().parse_args(["research", "state", "preflight"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(preflight_args.handler(preflight_args), 0)
+        self.assertIn('"status": "READY"', output.getvalue())
+        audit_args = build_parser().parse_args(["research", "state", "audit"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(audit_args.handler(audit_args), 0)
+        self.assertIn('"mandate_id": "bound-mandate"', output.getvalue())
 
     def test_cli_legacy_preflight_and_audit_fail_closed_without_campaigns(self):
         for command in ("preflight", "audit"):

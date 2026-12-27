@@ -257,9 +257,15 @@ def _proofs(root: Path, runner: str, payload: dict) -> list[Path]:
                 continue
             if not isinstance(result, dict) or not isinstance(result.get("results"), list) or not result.get("ledger"):
                 continue
-            ledger = Path(result["ledger"]).resolve()
+            ledger_ref = Path(result["ledger"])
+            ledger = ledger_ref.resolve()
             if ledger.parent != root or not ledger.is_file():
-                continue
+                # Verified offline copies preserve the original receipt path. Rebind
+                # only to an adjacent copied ledger, then validate its plan and rows.
+                copied_ledger = root / ledger_ref.name
+                if not copied_ledger.is_file():
+                    continue
+                ledger = copied_ledger.resolve()
             saved = _json(ledger)
             if saved.get("plan_sha256") != digest:
                 continue

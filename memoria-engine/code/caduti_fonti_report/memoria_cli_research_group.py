@@ -45,6 +45,12 @@ def register_research_group(subparsers) -> None:
     adopt.add_argument("--actor", default="local-operator")
     adopt.add_argument("--confirm-quiescent", action="store_true")
     adopt.set_defaults(handler=_run)
+    transition = state_commands.add_parser(
+        "transition", help="Importa offline le campagne legacy collegate, preservando consenso e incertezze."
+    )
+    transition.add_argument("--actor", default="local-operator")
+    transition.add_argument("--confirm-quiescent", action="store_true")
+    transition.set_defaults(handler=_run)
 
     cycle = commands.add_parser("cycle", help="Preview o applicazione locale di un ciclo deterministico.")
     cycle.add_argument("--database", type=Path, required=True)
@@ -88,13 +94,17 @@ def _read_json(path: Path) -> dict:
     return value
 
 
+def _resolved_workspace_binding(root: Path) -> dict | None:
+    return research_state.read_workspace_binding(
+        root / ".memoria-workspace-binding.json", provider="local", workspace_ref=str(root.resolve()),
+    )
+
+
 def _resolved_database(args, *, evidence: bool = False) -> Path:
     if args.database is not None:
         return args.database
     root = resolve_data_root().path
-    binding = research_state.read_workspace_binding(
-        root / ".memoria-workspace-binding.json", provider="local", workspace_ref=str(root.resolve()),
-    )
+    binding = _resolved_workspace_binding(root)
     key = "evidence_store_database" if evidence else "research_state_database"
     if binding and isinstance(binding.get(key), str):
         candidate = Path(binding[key]).expanduser().resolve()
@@ -327,9 +337,16 @@ def _resume_discovered_legacy(root: Path, campaign_id: str | None) -> dict:
 def _run(args) -> int:
     try:
         if args.research_command == "state":
+            if args.state_command == "transition":
+                result = research_state.transition_legacy_workspace(
+                    resolve_data_root().path, actor=args.actor,
+                    confirm_quiescent=args.confirm_quiescent,
+                )
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0 if result.get("status") == "IMPORTED_OFFLINE" else 2
             if args.state_command == "audit" and args.database is None:
                 root = resolve_data_root().path
-                database = root / "risultati" / "research-state.sqlite"
+                database = _resolved_database(args)
                 if not database.is_file():
                     result = _discover_legacy_state(root)
                     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -338,7 +355,12 @@ def _run(args) -> int:
             if args.state_command == "init":
                 result = research_state.initialize(database, create=args.create)
             elif args.state_command == "preflight":
-                result = research_state.preflight(database, workspace_id=args.workspace_id)
+                workspace_id = args.workspace_id
+                if workspace_id is None and args.database is None:
+                    root = resolve_data_root().path
+                    if _resolved_workspace_binding(root) is not None:
+                        workspace_id = research_state.stable_workspace_id("local", str(root.resolve()))
+                result = research_state.preflight(database, workspace_id=workspace_id)
                 if (args.database is None and result.get("status") == "BLOCKED"
                         and "research_state_missing" in result.get("blockers", [])):
                     result = _discover_legacy_state(resolve_data_root().path)

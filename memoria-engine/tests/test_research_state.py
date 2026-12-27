@@ -120,6 +120,8 @@ class ResearchStateTests(unittest.TestCase):
                             max_attempts=10, outcome="completed")
         add_legacy("legacy-parent", parent_config)
         with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("INSERT INTO attempts VALUES (?,?,?,?)",
+                       ("legacy-parent", "pending-parent", "reserved", "2026-12-26T00:00:00+00:00"))
             db.execute("CREATE TABLE IF NOT EXISTS requests (campaign_id TEXT, request_id TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,request_id))")
             db.execute("CREATE TABLE IF NOT EXISTS dispatch_keys (campaign_id TEXT, resource_key TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,resource_key))")
             prefix = "dispatch:" + ("a" * 64) + ":"
@@ -130,24 +132,47 @@ class ResearchStateTests(unittest.TestCase):
                        ("legacy-parent", "parent-resource", "parent-attempt"))
             db.commit()
         workspace_id = self.workspace_id
-        research_state.create_mandate(
+        imported = research_state.import_legacy_mandate_offline(
             self.ledger, mandate_id="linked-mandate", workspace_id=workspace_id,
-            objective_ref="R23/R24", consent_ref="existing-consent",
+            objective_ref="R23/R24", consent_ref="existing-consent-record#sha256=verified",
+            consent_provenance={"source_file": "persisted-campaign-start.json", "sha256": "verified",
+                                "authorization_text": "persisted original authorization"},
             scope={"allowed_runners": ["sources-consult"]}, budget_limit=40, actor="test",
         )
+        self.assertEqual(imported["status"], "imported_offline")
+        self.assertFalse(imported["new_requests_authorized"])
         adopted_parent = research_state.adopt_discovered_legacy_campaign(
             self.ledger, actor="test", confirm_quiescent=True,
         )
         self.assertEqual(adopted_parent["charged_cost"], 4)
+        self.assertEqual(adopted_parent["unresolved_attempts"], ["pending-parent"])
 
         child_config = {"max_requests": 36}
         add_legacy("legacy-child", child_config)
+        with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("INSERT INTO attempts VALUES (?,?,?,?)",
+                       ("legacy-child", "pending-child", "reserved", "2026-12-26T00:00:01+00:00"))
+            db.commit()
         child = research_state.adopt_discovered_legacy_campaign(
             self.ledger, actor="test", confirm_quiescent=True,
         )
-        self.assertEqual(child["status"], "adopted")
+        self.assertEqual(child["status"], "adopted_offline")
+        self.assertEqual(child["unresolved_attempts"], ["pending-child"])
+        repeated_parent = research_state.adopt_legacy_campaign(
+            self.ledger, campaign_id="legacy-parent", mandate_id="linked-mandate",
+            parent_campaign_id=None, actor="test", consent_ref="existing-consent-record#sha256=verified",
+            confirm_quiescent=True,
+        )
+        self.assertEqual(repeated_parent["status"], "already_adopted_offline")
+        resumed = research_state.resume_latest_campaign(self.ledger)
+        self.assertEqual(resumed["campaign_id"], "legacy-child")
+        self.assertEqual(resumed["checkpoint"]["payload"]["campaign_id"], "legacy-child")
+        self.assertEqual(resumed["pending_reconciliation"][0]["attempt_id"], "pending-child")
+        self.assertFalse(resumed["dispatch_allowed"])
+        self.assertEqual(research_state.audit(self.ledger)["status"], "READY_OFFLINE")
         mandate = research_state.audit(self.ledger)["mandates"][0]
         self.assertEqual((mandate["budget_used"], mandate["budget_remaining"]), (4, 36))
+        self.assertFalse(mandate["new_requests_authorized"])
 
     def test_mandate_revision_is_append_only_and_cannot_erase_charges(self):
         self.campaign()

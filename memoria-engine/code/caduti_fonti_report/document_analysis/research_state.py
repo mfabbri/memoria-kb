@@ -234,6 +234,48 @@ def register_workspace(path: Path, *, provider: str, workspace_ref: str,
     return {"workspace_id": workspace_id, "status": "registered", "binding_sha256": digest}
 
 
+def import_legacy_mandate_offline(path: Path, *, mandate_id: str, workspace_id: str,
+                                  objective_ref: str, consent_ref: str,
+                                  consent_provenance: dict[str, Any], scope: dict[str, Any],
+                                  budget_limit: int, actor: str) -> dict[str, Any]:
+    """Import persisted legacy authorization as paused RCP state; never authorize dispatch."""
+    mandate_id = _required_id(mandate_id, "mandate_id")
+    workspace_id = _required_id(workspace_id, "workspace_id")
+    objective_ref = _required_id(objective_ref, "objective_ref")
+    consent_ref = _required_id(consent_ref, "consent_ref")
+    actor = _required_id(actor, "actor")
+    if not isinstance(consent_provenance, dict) or not consent_provenance:
+        raise ValueError("Persisted consent provenance is required")
+    if not isinstance(scope, dict) or type(budget_limit) is not int or budget_limit < 0:
+        raise ValueError("Invalid imported mandate scope or budget")
+    payload = {"objective_ref": objective_ref, "consent_ref": consent_ref, "scope": scope,
+               "budget_limit": budget_limit, "imported_offline": True,
+               "consent_provenance": consent_provenance, "new_requests_authorized": False}
+    payload_json, digest, timestamp = _json(payload), _digest(payload), _timestamp()
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        if not db.execute("SELECT 1 FROM rcp_workspaces WHERE workspace_id=?", (workspace_id,)).fetchone():
+            raise ValueError("Unknown workspace")
+        existing = db.execute("SELECT payload_sha256,status FROM rcp_mandates WHERE mandate_id=?",
+                              (mandate_id,)).fetchone()
+        if existing:
+            if existing[0] != digest:
+                raise ValueError("Imported mandate ID already bound to different persisted authorization")
+            if existing[1] != "paused":
+                raise ValueError("Imported legacy mandate must remain paused")
+            db.commit()
+            return {"mandate_id": mandate_id, "status": "already_imported_offline",
+                    "budget_limit": budget_limit, "new_requests_authorized": False}
+        db.execute("INSERT INTO rcp_mandates VALUES (?,?,1,?,?,?,'paused',?,?)",
+                   (mandate_id, workspace_id, payload_json, digest, budget_limit, timestamp, timestamp))
+        db.execute("INSERT INTO rcp_mandate_revisions VALUES (?,1,?,?,?,?,?)",
+                   (mandate_id, payload_json, digest, actor, consent_ref, timestamp))
+        db.commit()
+    return {"mandate_id": mandate_id, "status": "imported_offline", "budget_limit": budget_limit,
+            "new_requests_authorized": False, "payload_sha256": digest}
+
+
 def create_mandate(path: Path, *, mandate_id: str, workspace_id: str, objective_ref: str,
                    consent_ref: str, scope: dict[str, Any], budget_limit: int, actor: str) -> dict[str, Any]:
     mandate_id = _required_id(mandate_id, "mandate_id")
@@ -634,8 +676,16 @@ def resume_campaign(path: Path, campaign_id: str) -> dict[str, Any]:
                         status="pending_reconciliation") for row in db.execute(
                             "SELECT reservation_id,action_id,attempt_id,cost_charged FROM rcp_budget_reservations "
                             "WHERE campaign_id=? AND status='reserved' ORDER BY created_at", (campaign_id,))]
+        legacy_pending = []
+        if db.execute("SELECT 1 FROM rcp_legacy_adoptions WHERE campaign_id=?", (campaign_id,)).fetchone():
+            legacy_pending = [dict(reservation_id=None, action_id=None, attempt_id=row[0], cost_charged=0,
+                                   status="legacy_uncertain_no_replay") for row in db.execute(
+                                       "SELECT attempt_id FROM attempts WHERE campaign_id=? AND status='reserved' "
+                                       "ORDER BY attempt_id", (campaign_id,))]
+        pending.extend(legacy_pending)
+        scientific_outcome = json.loads(campaign[3]) if campaign[3] and campaign[3].startswith("{") else campaign[3]
     return {"campaign_id": campaign_id, "mandate_id": campaign[0], "parent_campaign_id": campaign[1],
-            "status": campaign[2], "scientific_outcome": campaign[3],
+            "status": campaign[2], "scientific_outcome": scientific_outcome,
             "checkpoint": ({"version": checkpoint[0], "digest": checkpoint[1],
                             "payload": json.loads(checkpoint[2])} if checkpoint else None),
             "pending_reconciliation": pending, "dispatch_allowed": False}
@@ -691,6 +741,7 @@ def audit(path: Path, mandate_id: str | None = None) -> dict[str, Any]:
         rows = db.execute(f"SELECT mandate_id,budget_limit,status,payload_sha256,current_revision FROM rcp_mandates {where}", params).fetchall()
         mandates = []
         issues = []
+        offline_imports = []
         for mid, limit, status, payload_sha, revision in rows:
             used = _budget_used(db, mid)
             revisions = db.execute("SELECT revision,payload_json,payload_sha256 FROM rcp_mandate_revisions WHERE mandate_id=? ORDER BY revision", (mid,)).fetchall()
@@ -711,15 +762,28 @@ def audit(path: Path, mandate_id: str | None = None) -> dict[str, Any]:
             if used > limit:
                 issues.append("budget_overrun:" + mid)
             mandates.append({"mandate_id": mid, "status": status, "revision": revision,
-                             "budget_used": used, "budget_limit": limit, "budget_remaining": limit - used})
-    return {"status": "NO-GO" if issues else "GO", "integrity": check["integrity"],
+                             "budget_used": used, "budget_limit": limit, "budget_remaining": limit - used,
+                             "new_requests_authorized": status == "active" and used < limit})
+            imported = db.execute("SELECT campaign_id,scientific_outcome FROM rcp_campaigns WHERE mandate_id=? "
+                                  "AND scientific_outcome IS NOT NULL ORDER BY campaign_id", (mid,)).fetchall()
+            for campaign_id, outcome in imported:
+                try:
+                    payload = json.loads(outcome)
+                except (TypeError, ValueError):
+                    continue
+                if payload.get("source") == "legacy-offline-import":
+                    offline_imports.append({"campaign_id": campaign_id,
+                                            "unresolved_attempts": payload.get("unresolved_attempts", []),
+                                            "recovery_findings": payload.get("recovery_findings", [])})
+    status = ("NO-GO" if issues else "READY_OFFLINE" if offline_imports else "GO")
+    return {"status": status, "integrity": check["integrity"],
             "foreign_key_errors": check["foreign_key_errors"], "mandates": mandates,
-            "issues": issues, "execution_allowed": False}
+            "offline_imports": offline_imports, "issues": issues, "execution_allowed": False}
 
 
 def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
                           parent_campaign_id: str | None, actor: str, consent_ref: str,
-                          confirm_quiescent: bool) -> dict[str, Any]:
+                          confirm_quiescent: bool, recovery_findings: list[str] | None = None) -> dict[str, Any]:
     """Adopt a same-ledger legacy campaign only after a clean audit and explicit quiescence."""
     campaign_id, mandate_id = _required_id(campaign_id, "campaign_id"), _required_id(mandate_id, "mandate_id")
     actor, consent_ref = _required_id(actor, "actor"), _required_id(consent_ref, "consent_ref")
@@ -732,58 +796,104 @@ def adopt_legacy_campaign(path: Path, *, campaign_id: str, mandate_id: str,
     legacy = inspect_campaign(path, campaign_id)
     if legacy.get("status") != "INSPECTED":
         raise ValueError("Legacy campaign audit is not clean")
-    if any(state == "reserved" for state in legacy.get("attempts", {}).values()):
-        raise ValueError("Reserved legacy attempts must be recovered before adoption")
     with closing(_database(path)) as db:
         db.execute("BEGIN IMMEDIATE")
         _initialized(db)
         mandate = db.execute("SELECT budget_limit,status FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()
         campaign = db.execute("SELECT config_hash FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
         mandate_row = db.execute("SELECT payload FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()
-        if not mandate or mandate[1] != "active" or not campaign or not mandate_row:
-            raise ValueError("Active RCP mandate and existing campaign required")
-        if db.execute("SELECT 1 FROM rcp_campaigns WHERE campaign_id=?", (campaign_id,)).fetchone():
-            db.commit()
-            return {"campaign_id": campaign_id, "status": "already_adopted"}
+        if not mandate or mandate[1] not in {"active", "paused"} or not campaign or not mandate_row:
+            raise ValueError("Persisted active/paused RCP mandate and existing campaign required")
+        existing_adoption = db.execute("SELECT mandate_id,charged_cost,audit_sha256 FROM rcp_legacy_adoptions "
+                                       "WHERE campaign_id=?", (campaign_id,)).fetchone()
+        existing_rcp_campaign = db.execute("SELECT 1 FROM rcp_campaigns WHERE campaign_id=?",
+                                           (campaign_id,)).fetchone()
+        if existing_rcp_campaign and not existing_adoption:
+            raise ValueError("RCP campaign exists without a matching legacy adoption record")
         config = json.loads(mandate_row[0])
         attempts = db.execute("SELECT attempt_id,status FROM attempts WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall()
-        if any(state == "reserved" for _, state in attempts):
-            raise ValueError("Legacy campaign is not quiescent")
         requests = db.execute("SELECT request_id,attempt_id FROM requests WHERE campaign_id=? ORDER BY request_id", (campaign_id,)).fetchall()
         dispatches = db.execute("SELECT attempt_id,payload FROM campaign_dispatches WHERE campaign_id=? ORDER BY attempt_id", (campaign_id,)).fetchall() if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='campaign_dispatches'").fetchone() else []
         keys = db.execute("SELECT resource_key,attempt_id FROM dispatch_keys WHERE campaign_id=? ORDER BY resource_key", (campaign_id,)).fetchall()
+        reserved_attempts = sorted(attempt_id for attempt_id, state in attempts if state == "reserved")
+        attempts_with_requests = {attempt_id for _, attempt_id in requests}
+        attempts_with_keys = {attempt_id for _, attempt_id in keys}
+        if any(attempt_id in attempts_with_requests or attempt_id in attempts_with_keys
+               for attempt_id in reserved_attempts):
+            raise ValueError("Reserved legacy attempt has dispatch evidence; recovery must resolve it before adoption")
         used = _budget_used(db, mandate_id)
         campaign_limit = config.get("max_requests")
+        charged = len(requests)
+        recovery_findings = recovery_findings or []
+        scientific_outcome = _json({"source": "legacy-offline-import", "unresolved_attempts": reserved_attempts,
+                                    "legacy_checkpoint_sha256": None,
+                                    "recovery_findings": recovery_findings, "dispatch_allowed": False})
+        current_checkpoint = db.execute("SELECT digest,payload FROM campaign_memory WHERE campaign_id=?",
+                                        (campaign_id,)).fetchone()
+        checkpoint_versions = db.execute("SELECT digest,payload FROM campaign_memory_versions WHERE campaign_id=? "
+                                         "ORDER BY rowid", (campaign_id,)).fetchall()
+        if not current_checkpoint or not checkpoint_versions:
+            raise ValueError("Verified scientific checkpoint is required for offline adoption")
+        audit_payload = {"campaign_id": campaign_id, "campaign_config_sha256": campaign[0],
+                         "attempts": attempts, "requests": requests, "dispatches": dispatches,
+                         "dispatch_keys": keys, "checkpoint_sha256": current_checkpoint[0],
+                         "recovery_findings": recovery_findings}
+        audit_sha = _digest(audit_payload)
+        if existing_adoption:
+            if existing_adoption != (mandate_id, charged, audit_sha):
+                raise ValueError("Existing legacy adoption no longer matches source evidence")
+            db.commit()
+            return {"campaign_id": campaign_id, "mandate_id": mandate_id, "charged_cost": charged,
+                    "audit_sha256": audit_sha, "status": "already_adopted_offline",
+                    "legacy_dispatch_blocked": True, "unresolved_attempts": reserved_attempts,
+                    "recovery_findings": recovery_findings}
         if type(campaign_limit) is not int or campaign_limit < 0 or used + campaign_limit != mandate[0]:
             raise ValueError("Legacy campaign limit does not match cumulative mandate remainder")
-        charged = len(requests)
         if used + charged > mandate[0]:
             raise ValueError("Legacy reservations exceed remaining mandate budget")
-        audit_payload = {"campaign_id": campaign_id, "campaign_config_sha256": campaign[0],
-                         "attempts": attempts, "requests": requests, "dispatches": dispatches, "dispatch_keys": keys}
-        audit_sha = _digest(audit_payload)
         parent_id = parent_campaign_id
         if parent_id:
             parent = db.execute("SELECT mandate_id FROM rcp_campaigns WHERE campaign_id=?", (parent_id,)).fetchone()
             if not parent or parent[0] != mandate_id:
                 raise ValueError("Parent campaign must belong to the same mandate")
         timestamp = _timestamp()
-        db.execute("INSERT INTO rcp_campaigns VALUES (?,?,?,'CHECKPOINTED',NULL,?,?)",
-                   (campaign_id, mandate_id, parent_id, timestamp, timestamp))
+        db.execute("INSERT INTO rcp_campaigns VALUES (?,?,?,'CHECKPOINTED',?,?,?)",
+                   (campaign_id, mandate_id, parent_id, scientific_outcome, timestamp, timestamp))
+        from .bibliographic_discovery import _digest as legacy_digest
+        previous = None
+        previous_legacy = None
+        for version, (digest, payload_json) in enumerate(checkpoint_versions, start=1):
+            checkpoint_payload = json.loads(payload_json)
+            if legacy_digest(checkpoint_payload) != digest:
+                raise ValueError("Legacy checkpoint digest cannot be imported")
+            rcp_digest = _digest(checkpoint_payload)
+            db.execute("INSERT INTO rcp_checkpoints VALUES (?,?,?,?,?,?)",
+                       (campaign_id, version, previous, rcp_digest, _json(checkpoint_payload), timestamp))
+            previous, previous_legacy = rcp_digest, digest
+        if current_checkpoint[0] != previous_legacy:
+            raise ValueError("Current legacy checkpoint is not the final verified checkpoint")
+        scientific_outcome_payload = json.loads(scientific_outcome)
+        scientific_outcome_payload["legacy_checkpoint_sha256"] = current_checkpoint[0]
+        scientific_outcome = _json(scientific_outcome_payload)
+        db.execute("UPDATE rcp_campaigns SET scientific_outcome=? WHERE campaign_id=?",
+                   (scientific_outcome, campaign_id))
         db.execute("INSERT INTO rcp_legacy_adoptions VALUES (?,?,?,?,?,?,?)",
                    (campaign_id, mandate_id, charged, audit_sha, actor, consent_ref, timestamp))
         _install_legacy_guard(db)
         db.commit()
     return {"campaign_id": campaign_id, "mandate_id": mandate_id, "charged_cost": charged,
-            "audit_sha256": audit_sha, "status": "adopted", "legacy_dispatch_blocked": True}
+            "audit_sha256": audit_sha, "status": "adopted_offline", "legacy_dispatch_blocked": True,
+            "unresolved_attempts": reserved_attempts, "recovery_findings": recovery_findings}
 
 
 def adopt_discovered_legacy_campaign(path: Path, *, actor: str,
-                                     confirm_quiescent: bool) -> dict[str, Any]:
-    """Adopt the next unadopted campaign using the sole active persisted mandate."""
+                                     confirm_quiescent: bool,
+                                     recovery_findings: list[str] | None = None) -> dict[str, Any]:
+    """Adopt the next campaign under one persisted active or paused mandate."""
     with closing(_database(path, read_only=True)) as db:
         _initialized(db)
-        mandates = db.execute("SELECT mandate_id FROM rcp_mandates WHERE status='active' ORDER BY mandate_id").fetchall()
+        mandates = db.execute("SELECT mandate_id FROM rcp_mandates WHERE status IN ('active','paused') "
+                              "ORDER BY mandate_id").fetchall()
         if len(mandates) != 1:
             raise ValueError("Exactly one active research mandate is required for automatic adoption")
         mandate_id = mandates[0][0]
@@ -810,4 +920,113 @@ def adopt_discovered_legacy_campaign(path: Path, *, actor: str,
             raise ValueError("Persisted mandate consent reference is missing")
     return adopt_legacy_campaign(path, campaign_id=campaign_id, mandate_id=mandate_id,
                                  parent_campaign_id=parent_campaign_id, actor=actor,
-                                 consent_ref=consent[0], confirm_quiescent=confirm_quiescent)
+                                 consent_ref=consent[0], confirm_quiescent=confirm_quiescent,
+                                 recovery_findings=recovery_findings)
+
+
+def transition_legacy_workspace(root: Path, *, actor: str,
+                                confirm_quiescent: bool) -> dict[str, Any]:
+    """Import one linked legacy R23/R24 pair offline from persisted consent only."""
+    if not confirm_quiescent:
+        raise ValueError("Offline legacy transition requires explicit quiescent confirmation")
+    root = Path(root).expanduser().resolve()
+    runs = root / "risultati" / "runs"
+    manifests = sorted(runs.glob("*/campaign-start.json"))
+    candidates = []
+    for manifest in manifests:
+        try:
+            start = json.loads(manifest.read_text(encoding="utf-8"))
+            config = start.get("config", {})
+            cumulative = config.get("cumulative_budget", {})
+            if (start.get("campaign_id") and config.get("parent_campaign_id")
+                    and isinstance(cumulative, dict) and config.get("authorization")):
+                candidates.append((manifest, start, config, cumulative))
+        except (OSError, ValueError, TypeError):
+            continue
+    if len(candidates) != 1:
+        raise ValueError("Exactly one linked legacy campaign-start with persisted authorization is required")
+    manifest, start, config, cumulative = candidates[0]
+    child_id = _required_id(start["campaign_id"], "campaign_id")
+    parent_id = _required_id(config.get("parent_campaign_id"), "parent_campaign_id")
+    total, parent_used, successor_limit = (cumulative.get("total_requests"),
+                                           cumulative.get("parent_requests_consumed"),
+                                           cumulative.get("successor_limit"))
+    if (type(total) is not int or type(parent_used) is not int or type(successor_limit) is not int
+            or total != parent_used + successor_limit or config.get("max_requests") != successor_limit):
+        raise ValueError("Persisted cumulative mandate relationship is invalid")
+    ledger_by_campaign = {}
+    from .campaign_recovery import inspect_campaigns, recover_campaign
+    for marker in sorted(runs.glob("*/campaign-id.json")):
+        ledger = marker.parent / "campaign-ledger.sqlite"
+        if not ledger.is_file():
+            continue
+        marker_value = json.loads(marker.read_text(encoding="utf-8"))
+        for campaign in inspect_campaigns(ledger):
+            if marker_value.get("campaign_id") == campaign.get("campaign_id") or campaign.get("campaign_id") in {parent_id, child_id}:
+                ledger_by_campaign[campaign["campaign_id"]] = ledger
+    parent_ledger, child_ledger = ledger_by_campaign.get(parent_id), ledger_by_campaign.get(child_id)
+    if not parent_ledger or not child_ledger or parent_ledger != child_ledger:
+        raise ValueError("Linked parent and child must share the inspected legacy campaign ledger")
+    parent_audit = next(item for item in inspect_campaigns(parent_ledger) if item["campaign_id"] == parent_id)
+    child_audit = next(item for item in inspect_campaigns(child_ledger) if item["campaign_id"] == child_id)
+    if parent_audit.get("status") != "INSPECTED" or child_audit.get("status") != "INSPECTED":
+        raise ValueError("Legacy campaign integrity audit failed")
+    if parent_audit.get("requests_consumed") != parent_used or child_audit.get("max_requests") != successor_limit:
+        raise ValueError("Persisted cumulative mandate does not match campaign ledgers")
+    evidence_path = root / "database" / "evidence.sqlite"
+    if not evidence_path.is_file():
+        raise ValueError("Existing Evidence Store copy is required for workspace transition")
+    from .database_safety import integrity_check
+    evidence_integrity = integrity_check(evidence_path)
+    if not evidence_integrity.get("ok"):
+        raise ValueError("Evidence Store integrity audit failed")
+
+    manifest_sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    consent_ref = str(manifest.resolve()) + "#sha256=" + manifest_sha
+    workspace_id = stable_workspace_id("local", str(root))
+    database = parent_ledger
+    initialized = initialize(database, create=True)
+    binding = register_workspace(database, provider="local", workspace_ref=str(root),
+                                 binding={"research_state_database": str(database.resolve()),
+                                          "evidence_store_database": str(evidence_path.resolve())})
+    mandate_id = "legacy-mandate:" + hashlib.sha256((parent_id + "\n" + child_id + "\n" + manifest_sha).encode()).hexdigest()[:32]
+    imported_mandate = import_legacy_mandate_offline(
+        database, mandate_id=mandate_id, workspace_id=workspace_id,
+        objective_ref=str(config.get("research_objective") or "Legacy scientific campaign continuation"),
+        consent_ref=consent_ref,
+        consent_provenance={"source_file": str(manifest.resolve()), "sha256": manifest_sha,
+                            "authorization_text": config["authorization"],
+                            "campaign_id": child_id, "parent_campaign_id": parent_id},
+        scope={"allowed_sources": config.get("allowed_sources", []),
+               "allowed_runners": config.get("allowed_runners", []),
+               "campaign_configs_preserved": True,
+               "dispatch_policy": "disabled_until_separately_authorized"},
+        budget_limit=total, actor=actor,
+    )
+    recovery_findings = {}
+    for campaign_id, ledger in ((parent_id, parent_ledger), (child_id, child_ledger)):
+        run_root = (manifest.parent if campaign_id == child_id else ledger.parent)
+        plan = recover_campaign(ledger, campaign_id, run_root, apply=False)
+        recovery_findings[campaign_id] = [str(item) for item in plan.get("issues", [])]
+        if plan.get("status") != "GO" and not recovery_findings[campaign_id]:
+            recovery_findings[campaign_id] = ["Recovery proof incomplete; no legacy state changed"]
+    parent_adoption = adopt_legacy_campaign(
+        database, campaign_id=parent_id, mandate_id=mandate_id, parent_campaign_id=None,
+        actor=actor, consent_ref=consent_ref, confirm_quiescent=True,
+        recovery_findings=recovery_findings[parent_id],
+    )
+    child_adoption = adopt_legacy_campaign(
+        database, campaign_id=child_id, mandate_id=mandate_id, parent_campaign_id=parent_id,
+        actor=actor, consent_ref=consent_ref, confirm_quiescent=True,
+        recovery_findings=recovery_findings[child_id],
+    )
+    return {"status": "IMPORTED_OFFLINE", "workspace_binding": binding,
+            "research_state_schema": initialized, "mandate": imported_mandate,
+            "campaigns": [parent_adoption, child_adoption],
+            "budget": {"total": total, "parent_consumed": parent_adoption.get("charged_cost", parent_used),
+                       "child_consumed": child_adoption.get("charged_cost", child_audit["requests_consumed"]),
+                       "used": parent_used + child_audit["requests_consumed"],
+                       "accounting_remaining": total - parent_used - child_audit["requests_consumed"],
+                       "new_requests_authorized": False},
+            "evidence_store": evidence_integrity, "recovery_findings": recovery_findings,
+            "dispatch_allowed": False, "new_requests_authorized": False}
