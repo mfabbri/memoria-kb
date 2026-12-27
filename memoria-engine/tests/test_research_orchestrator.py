@@ -44,11 +44,13 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.workspace_id = workspace["workspace_id"]
 
     def campaign(self, *, budget, scope=None):
+        scope = scope or {"allowed_runners": ["campaign-run", "local-deduplicate"],
+                          "allowed_sources": ["open_library"]}
+        scope.setdefault("manual_queries", {"open_library": ["fixture", "fixture interrupted dispatch"]})
         research_state.create_mandate(
             self.ledger, mandate_id="m1", workspace_id=self.workspace_id,
             objective_ref="T175 fixture", consent_ref="fixture-consent",
-            scope=scope or {"allowed_runners": ["campaign-run", "local-deduplicate"],
-                            "allowed_sources": ["open_library"]},
+            scope=scope,
             budget_limit=budget, actor="test",
         )
         research_state.create_campaign(
@@ -130,7 +132,8 @@ class ResearchOrchestratorTests(unittest.TestCase):
             {"track_id": "offline", "capability": "local-deduplicate", "runner": "local-deduplicate",
              "payload": {"items": [{"id": 1}, {"id": 1}, {"id": 2}]}, "reason": "local fixture"},
             {"track_id": "remote", "capability": "search", "runner": "campaign-run",
-             "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
+             "payload": {"authorized": True, "source_id": "open_library", "queries": ["fixture"],
+                         "max_requests": 1, "max_pages": 1},
              "reason": "external fixture", "attempt_id": "new-external-attempt"},
             {"track_id": "foreign", "capability": "local-deduplicate", "runner": "local-deduplicate",
              "payload": {"items": ["foreign"]}, "reason": "other campaign fixture"},
@@ -164,7 +167,7 @@ class ResearchOrchestratorTests(unittest.TestCase):
         dispatched = dispatch_ready_action(
             self.ledger, "c1", external, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
-            resource_policy_verified=True, executor=lambda payload: calls.append(payload),
+                executor=lambda payload: calls.append(payload),
         )
         self.assertEqual(dispatched["status"], "BLOCKED")
         self.assertEqual(calls, [])
@@ -221,10 +224,12 @@ class ResearchOrchestratorTests(unittest.TestCase):
             self.track(track)
         proposals = [
             {"track_id": "remote", "capability": "search", "runner": "campaign-run",
-             "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 2},
+             "payload": {"authorized": True, "source_id": "open_library", "queries": ["fixture"],
+                         "max_requests": 2, "max_pages": 1},
              "reason": "bounded fixture search"},
             {"track_id": "unknown", "capability": "search", "runner": "not-installed",
-             "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
+             "payload": {"authorized": True, "source_id": "open_library", "queries": ["fixture"],
+                         "max_requests": 1, "max_pages": 1},
              "reason": "unknown capability"},
             {"track_id": "review", "capability": "search", "runner": "campaign-run",
              "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
@@ -250,7 +255,8 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.campaign(budget=3)
         self.track("remote")
         proposal = {"track_id": "remote", "capability": "search", "runner": "campaign-run",
-                    "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
+                    "payload": {"authorized": True, "source_id": "open_library", "queries": ["fixture"],
+                                "max_requests": 1, "max_pages": 1},
                     "reason": "fixture dispatch", "attempt_id": "fixture-attempt"}
         calls = []
 
@@ -261,28 +267,28 @@ class ResearchOrchestratorTests(unittest.TestCase):
         blocked = dispatch_ready_action(
             self.ledger, "c1", proposal, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=False,
-            resource_policy_verified=True, executor=executor,
+            executor=executor,
         )
         self.assertEqual(blocked["blockers"], ["runtime_not_verified"])
         self.assertEqual(calls, [])
         review_blocked = dispatch_ready_action(
             self.ledger, "c1", proposal | {"review_status": "pending"}, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
-            resource_policy_verified=True, executor=executor,
+            executor=executor,
         )
         self.assertEqual(review_blocked["blockers"], ["review_pending"])
         self.assertEqual(calls, [])
         completed = dispatch_ready_action(
             self.ledger, "c1", proposal, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
-            resource_policy_verified=True, executor=executor,
+            executor=executor,
         )
         self.assertEqual(completed["status"], "SUCCEEDED")
         self.assertFalse(completed["claim_promotion"])
         replay = dispatch_ready_action(
             self.ledger, "c1", proposal, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
-            resource_policy_verified=True, executor=executor,
+            executor=executor,
         )
         self.assertEqual(replay["blockers"], ["action_not_dispatchable"])
         self.assertEqual(len(calls), 1)
@@ -485,7 +491,8 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.campaign(budget=2)
         self.track("remote")
         proposal = {"track_id": "remote", "capability": "search", "runner": "campaign-run",
-                    "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
+                    "payload": {"authorized": True, "source_id": "open_library", "queries": ["fixture"],
+                                "max_requests": 1, "max_pages": 1},
                     "reason": "fixture interrupted dispatch", "attempt_id": "interrupted-attempt"}
         calls = []
 
@@ -496,13 +503,13 @@ class ResearchOrchestratorTests(unittest.TestCase):
         result = dispatch_ready_action(
             self.ledger, "c1", proposal, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
-            resource_policy_verified=True, executor=interrupted,
+            executor=interrupted,
         )
         self.assertEqual(result["status"], "INDETERMINATE")
         replay = dispatch_ready_action(
             self.ledger, "c1", proposal, source_registry=self.registry,
             authorization_ref="fixture-consent", runtime_verified=True,
-            resource_policy_verified=True, executor=interrupted,
+            executor=interrupted,
         )
         self.assertEqual(replay["blockers"], ["action_not_dispatchable"])
         self.assertEqual(len(calls), 1)

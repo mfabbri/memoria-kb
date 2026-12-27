@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from .document_analysis import research_bnf_dispatch, research_state
@@ -15,7 +17,7 @@ from .document_analysis.research_integration import (
     retrieve_profile_context,
     validate_context_proposal,
 )
-from .document_analysis.research_orchestrator import run_campaign_cycle
+from .document_analysis.research_orchestrator import native_runner_executors, run_campaign_cycle
 from .workspace_resolver import resolve_data_root
 
 
@@ -60,6 +62,16 @@ def register_research_group(subparsers) -> None:
     cycle.add_argument("--source-registry", type=Path, required=True)
     cycle.add_argument("--apply", action="store_true", help="Persisti le azioni locali e il checkpoint.")
     cycle.set_defaults(handler=_run)
+
+    run = commands.add_parser("run", help="Riprendi, valida e governa un incremento scientifico completo.")
+    run.add_argument("--prompt", required=True, help="Mandato minimale fornito dall'utente, con budget esplicito.")
+    run.add_argument("--database", type=Path, help="Ledger RCP dal binding workspace verificato.")
+    run.add_argument("--campaign-id", help="Opzionale; altrimenti risolve la campagna persistita più recente.")
+    run.add_argument("--proposals-json", type=Path, required=True,
+                     help="Azioni strutturate generate dal ricercatore/LLM dal contesto corrente.")
+    run.add_argument("--source-registry", type=Path,
+                     default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
+    run.set_defaults(handler=_run)
 
     dispatch_bnf = commands.add_parser(
         "dispatch-bnf", help="Prepara offline o applica una singola ricerca BnF autorizzata via RCP.")
@@ -131,6 +143,94 @@ def _resolved_database(args, *, evidence: bool = False) -> Path:
     # Compatibility fallback for workspaces without an external binding.
     return (root / "database" / "evidence.sqlite" if evidence else
             root / "risultati" / "research-state.sqlite")
+
+
+def _persisted_authorization_ref(database: Path, mandate_id: str) -> str | None:
+    if not Path(database).is_file():
+        return None
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT payload_json,status FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()
+    if not row or row[1] != "active":
+        return None
+    value = json.loads(row[0])
+    consent = value.get("consent_ref")
+    return consent if isinstance(consent, str) and consent.strip() else None
+
+
+def _prompt_scope(prompt: str) -> tuple[str, int]:
+    budget = re.search(r"\bbudget\s*:\s*(\d+)\s+richieste\s+esterne\b", prompt, re.IGNORECASE)
+    objective = re.search(r"\bsu\s+([^\.\r\n]+)", prompt, re.IGNORECASE)
+    if not budget or not objective:
+        raise ValueError("Prompt must name one objective and an explicit external request budget")
+    amount = int(budget.group(1))
+    name = objective.group(1).strip(" \t,;:")
+    if not name or amount < 0 or amount > 10000:
+        raise ValueError("Prompt objective or request budget is invalid")
+    return name, amount
+
+
+def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, objective: str,
+                                           budget: int) -> dict:
+    """Start an RCP campaign only inside an existing, exactly matching mandate."""
+    root = Path(root).expanduser().resolve()
+    database = Path(database).expanduser().resolve()
+    binding = _resolved_workspace_binding(root)
+    if not binding or binding.get("research_state_database") is None:
+        return {"status": "BLOCKED", "blockers": ["workspace_binding_missing"], "dispatch_allowed": False}
+    if Path(binding["research_state_database"]).expanduser().resolve() != database:
+        return {"status": "BLOCKED", "blockers": ["workspace_binding_path_conflict"], "dispatch_allowed": False}
+    workspace_id = research_state.stable_workspace_id("local", str(root))
+    check = research_state.preflight(database, workspace_id=workspace_id)
+    if check.get("status") != "READY":
+        return {"status": "BLOCKED", "blockers": check.get("blockers", ["research_state_preflight_failed"]),
+                "dispatch_allowed": False}
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        mandates = db.execute(
+            "SELECT mandate_id,payload_json,budget_limit,status,workspace_id FROM rcp_mandates ORDER BY mandate_id"
+        ).fetchall()
+        campaigns = db.execute(
+            "SELECT campaign_id,mandate_id FROM rcp_campaigns ORDER BY updated_at DESC,campaign_id"
+        ).fetchall()
+        legacy_adoptions = {row[0] for row in db.execute("SELECT campaign_id FROM rcp_legacy_adoptions")}
+    candidates = []
+    def protected_legacy_id(value: str) -> bool:
+        return bool({"r23", "r24", "r25"}.intersection(re.split(r"[^a-z0-9]+", value.casefold())))
+
+    for mandate_id, payload_json, limit, status, bound_workspace in mandates:
+        payload = json.loads(payload_json)
+        saved_objective = payload.get("objective_ref", "")
+        if (not protected_legacy_id(mandate_id) and bound_workspace == workspace_id and limit == budget
+                and objective.casefold() in str(saved_objective).casefold()
+                and status in {"active", "paused"}):
+            mandate_campaigns = [item[0] for item in campaigns if item[1] == mandate_id]
+            if any(campaign_id in legacy_adoptions or protected_legacy_id(campaign_id)
+                   for campaign_id in mandate_campaigns):
+                continue
+            campaigns_for_mandate = mandate_campaigns
+            candidates.append((mandate_id, payload, status, campaigns_for_mandate))
+    if len(candidates) != 1:
+        return {"status": "BLOCKED", "blockers": ["persisted_mandate_missing_or_ambiguous"],
+                "matching_mandates": len(candidates), "dispatch_allowed": False}
+    mandate_id, payload, mandate_status, campaigns_for_mandate = candidates[0]
+    if campaigns_for_mandate:
+        return research_state.resume_campaign(database, campaigns_for_mandate[0])
+    if mandate_status != "active":
+        return {"status": "BLOCKED", "blockers": ["paused_mandate_cannot_start_campaign"],
+                "dispatch_allowed": False}
+    suffix = __import__("hashlib").sha256(mandate_id.encode("utf-8")).hexdigest()[:24]
+    campaign_id = "campaign:mandate:" + suffix
+    research_state.create_campaign(
+        database, campaign_id=campaign_id, mandate_id=mandate_id, parent_campaign_id=None,
+        config={"objective_ref": payload["objective_ref"], "mandate_revision": 1,
+                "max_requests": budget,
+                "source": "persisted_mandate_start"}, max_attempts=budget,
+    )
+    research_state.create_track(
+        database, track_id="track:mandate:" + suffix, campaign_id=campaign_id,
+        question=payload["objective_ref"], scope={"objective_ref": payload["objective_ref"]},
+        gaps=["recover previous knowledge", "compare independent sources"], priority=100,
+    )
+    return research_state.resume_campaign(database, campaign_id)
 
 
 def _campaign_attempt_for(run_name: str, charged_by_attempt: dict[str, int]) -> str | None:
@@ -573,8 +673,74 @@ def _run(args) -> int:
                 result = research_state.adopt_discovered_legacy_campaign(
                     database, actor=args.actor, confirm_quiescent=args.confirm_quiescent,
                 )
-        elif args.research_command == "cycle":
+        elif args.research_command in {"cycle", "run"}:
+            apply_cycle = args.research_command == "run" or args.apply
+            database = _resolved_database(args) if args.research_command == "run" else args.database
+            campaign_id = args.campaign_id
+            if args.research_command == "run":
+                objective, requested_budget = _prompt_scope(args.prompt)
+                if campaign_id:
+                    resumed = research_state.resume_campaign(database, campaign_id)
+                else:
+                    resumed = _start_campaign_from_persisted_mandate(
+                        resolve_data_root().path, database, objective=objective, budget=requested_budget,
+                    )
+                if resumed.get("status") == "BLOCKED" or resumed.get("blockers"):
+                    result = {"status": "BLOCKED", "blockers": resumed.get("blockers", ["campaign_unavailable"]),
+                              "dispatch_allowed": False}
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                    return 2
+                campaign_id = resumed["campaign_id"]
+                audit = research_state.audit(database, resumed["mandate_id"])
+                mandate = next((item for item in audit.get("mandates", [])
+                                if item.get("mandate_id") == resumed["mandate_id"]), None)
+                with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                    row = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?",
+                                     (resumed["mandate_id"],)).fetchone()
+                saved_objective = json.loads(row[0]).get("objective_ref", "") if row else ""
+                if (not mandate or mandate.get("budget_limit") != requested_budget
+                        or objective.casefold() not in str(saved_objective).casefold()):
+                    result = {"status": "BLOCKED", "blockers": ["prompt_mandate_mismatch"],
+                              "persisted_budget": mandate.get("budget_limit") if mandate else None,
+                              "requested_budget": requested_budget, "dispatch_allowed": False}
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                    return 2
             proposals = json.loads(args.proposals_json.read_text(encoding="utf-8"))
+            proposal_validation = None
+            if args.research_command == "run":
+                actions = proposals.get("actions") if isinstance(proposals, dict) else None
+                base_context_sha256 = proposals.get("base_context_sha256") if isinstance(proposals, dict) else None
+                if not isinstance(actions, list):
+                    raise ValueError("Context-bound action proposal envelope is required")
+                with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                    available_tracks = [row[0] for row in db.execute(
+                        "SELECT track_id FROM rcp_tracks WHERE campaign_id=? ORDER BY priority DESC,track_id",
+                        (campaign_id,),
+                    )]
+                if len(available_tracks) == 1:
+                    actions = [({**action, "track_id": available_tracks[0]}
+                                if isinstance(action, dict) and not action.get("track_id") else action)
+                               for action in actions]
+                context = build_context_page(database, campaign_id, offset=0, limit=100)
+                if context.get("status") != "READY":
+                    result = {"status": "BLOCKED", "blockers": context.get("blockers", ["context_unavailable"]),
+                              "dispatch_allowed": False}
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                    return 2
+                if actions and (not isinstance(base_context_sha256, str) or not base_context_sha256):
+                    result = {"status": "BLOCKED", "blockers": ["proposal_context_digest_required"],
+                              "dispatch_allowed": False}
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                    return 2
+                proposal_validation = validate_context_proposal(
+                    database, campaign_id,
+                    {"base_context_sha256": base_context_sha256 or context["context_sha256"],
+                     "actions": actions},
+                )
+                if proposal_validation.get("status") != "VALIDATED_FOR_REVIEW":
+                    print(json.dumps(proposal_validation, ensure_ascii=False, indent=2))
+                    return 2
+                proposals = actions
             evidence_store = None
             if isinstance(proposals, list) and any(
                     isinstance(item, dict) and item.get("runner") == "local-evidence-document"
@@ -589,7 +755,7 @@ def _run(args) -> int:
                     raise ValueError("Workspace binding must identify separate RCP and Evidence Store databases")
                 bound_ledger = Path(ledger_ref).expanduser().resolve()
                 evidence_store = Path(evidence_ref).expanduser().resolve()
-                requested_ledger = Path(args.database).expanduser().resolve()
+                requested_ledger = Path(database).expanduser().resolve()
                 if (not bound_ledger.is_relative_to(root) or not evidence_store.is_relative_to(root)
                         or bound_ledger == evidence_store or requested_ledger != bound_ledger):
                     raise ValueError("Workspace database paths are incoherent or outside the verified binding")
@@ -598,9 +764,24 @@ def _run(args) -> int:
                 if not research_state.workspace_binding_matches(
                         bound_ledger, provider="local", workspace_ref=str(root), binding=binding):
                     raise ValueError("Workspace binding does not match the RCP ledger registration")
-            result = run_campaign_cycle(args.database, args.campaign_id, proposals,
-                                        source_registry=args.source_registry, apply=args.apply,
-                                        evidence_store=evidence_store)
+            state = research_state.resume_campaign(database, campaign_id)
+            authorization_ref = _persisted_authorization_ref(database, state["mandate_id"])
+            repository_root = Path(__file__).resolve().parents[3]
+            campaign_module = importlib.import_module(".document_analysis.bibliographic_campaign", package=__package__)
+            title_module = importlib.import_module(".document_analysis.bibliographic_title_search", package=__package__)
+            native_files = [Path(__file__).resolve(), Path(campaign_module.__file__).resolve(),
+                            Path(title_module.__file__).resolve()]
+            runtime_verified = (Path(sys.executable).is_file()
+                                and all(path.is_relative_to(repository_root) and path.is_file() for path in native_files)
+                                and callable(getattr(campaign_module, "run_campaign", None))
+                                and callable(getattr(title_module, "run_title_search", None)))
+            data_root = resolve_data_root().path if apply_cycle else None
+            executors = native_runner_executors(data_root) if data_root is not None else None
+            result = run_campaign_cycle(database, campaign_id, proposals,
+                                        source_registry=args.source_registry, runtime_verified=runtime_verified,
+                                        apply=apply_cycle, evidence_store=evidence_store,
+                                        authorization_ref=authorization_ref, runner_executors=executors,
+                                        proposal_validation=proposal_validation)
         elif args.research_command == "dispatch-bnf":
             if args.recover:
                 if not args.database or not args.campaign_id or not args.run_dir or args.authorization_manifest:

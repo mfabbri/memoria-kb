@@ -12,7 +12,7 @@ interpretato dall'host tramite le skill operative. La CLI resta deterministica.
 |---|---|
 | Riprendiamo Me.Mo.Ri.A. | `ops status`, poi `ops session resume` per riusare o collegare una nuova sessione |
 | A che punto siamo? | `ops status` e `ops roadmap status` |
-| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | `research state resume` riprende il contesto scientifico; `ops session resume` riguarda il ciclo di sviluppo. Poi roadmap e ciclo di ricerca in AGENTS.md; mandato e budget nel playbook online |
+| Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | l'host recupera il contesto persistito, genera proposte strutturate e invoca `memoria research run --prompt <mandato> --proposals-json <file>`; il comando valida, seleziona, dispatcha, registra ricevute e checkpoint, poi restituisce residuo e prossima azione |
 | Procedi con il prossimo incremento autorizzato | `ops roadmap next`; l'host verifica il mandato, esegue l'azione eleggibile e ne verifica l'esito |
 | Chiedi all'architetto | `ops agents invoke mmr_architect` con envelope, tool nativo dell'host, poi `ops agents receipt` |
 | Salva un checkpoint | `ops session checkpoint ID --summary FILE` |
@@ -27,6 +27,15 @@ accessibile produce un errore, senza essere interpretato come stato vuoto.
 Con `LOCALAPPDATA` virtualizzato dalla sandbox, la CLI richiede accesso
 autorizzato allo stato operativo. Per i soli test usare uno stato temporaneo
 esplicito tramite `MEMORIA_OPS_STATE_ROOT`.
+
+`memoria research run` risolve il ledger e la campagna dal workspace legato,
+verifica che obiettivo e budget del prompt corrispondano al mandato persistito,
+recupera il checkpoint e convalida le proposte contro il digest del contesto
+corrente prima di applicare il ciclo. Il file di proposte è gestito dall'host
+nel turno corrente; non richiedere all'utente ID, path del ledger o passaggi
+CLI intermedi. Un mandato o un runtime non verificabile resta bloccato; query
+manual_only devono corrispondere al consenso esatto persistito. BnF mantiene
+il dispatcher e il manifest dedicati.
 
 `ops roadmap status` distingue progetto, focus, completati, eseguibili,
 dipendenze esterne, sospesi e verifiche residue. Il registro nella roadmap
