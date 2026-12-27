@@ -150,3 +150,47 @@ def retrieve_profile_context(database: Path, profile_id: str, *, offset: int = 0
               "claim_promotion_allowed": False, "canonical_write_allowed": False}
     return {"status": "READY", "profile_id": profile_id, "result": result,
             "claim_promotion": False, "execution_allowed": False}
+
+
+def retrieve_document_context(database: Path, source_document_id: str | None = None, *,
+                              title_query: str | None = None) -> dict[str, Any]:
+    """Retrieve one registered SourceDocument and its linked records read-only."""
+    has_id = isinstance(source_document_id, str) and bool(source_document_id.strip())
+    has_title = isinstance(title_query, str) and bool(title_query.strip())
+    if not Path(database).is_file() or has_id == has_title:
+        return {"status": "BLOCKED", "blockers": ["existing_store_and_source_document_required"],
+                "claim_promotion": False, "execution_allowed": False}
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"source_documents", "evidence_records"}.issubset(tables):
+            return {"status": "BLOCKED", "blockers": ["evidence_store_schema_required"],
+                    "claim_promotion": False, "execution_allowed": False}
+        document_query = ("SELECT document_id,run_id,source_id,title,url,access_date,content_hash,payload_json "
+                          "FROM source_documents WHERE document_id=?")
+        if has_id:
+            row = db.execute(document_query, (source_document_id.strip(),)).fetchone()
+        else:
+            matches = db.execute(document_query.replace("document_id=?", "title LIKE ? COLLATE NOCASE ORDER BY title,document_id LIMIT 2"),
+                                 ("%" + title_query.strip() + "%",)).fetchall()
+            if len(matches) > 1:
+                return {"status": "BLOCKED", "blockers": ["source_document_title_ambiguous"],
+                        "matches": [{"document_id": item[0], "title": item[3]} for item in matches],
+                        "claim_promotion": False, "execution_allowed": False}
+            row = matches[0] if matches else None
+        if row is None:
+            return {"status": "BLOCKED", "blockers": ["source_document_not_registered"],
+                    "source_document_id": source_document_id.strip() if has_id else None,
+                    "title_query": title_query.strip() if has_title else None,
+                    "claim_promotion": False, "execution_allowed": False}
+        source_document_id = row[0]
+        records = [dict(item) for item in db.execute(
+            "SELECT record_id,record_kind,subject_id,review_status,payload_hash "
+            "FROM evidence_records WHERE source_document_id=? ORDER BY record_id", (source_document_id.strip(),)
+        )]
+        document = {key: row[key] for key in row.keys() if key != "payload_json"}
+        document["payload"] = json.loads(row["payload_json"])
+    return {"status": "READY", "source_document_id": source_document_id.strip(),
+            "source_document": document, "linked_record_count": len(records),
+            "linked_records": records, "claim_promotion": False,
+            "canonical_write_allowed": False, "execution_allowed": False}

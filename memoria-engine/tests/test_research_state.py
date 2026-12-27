@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -7,6 +8,9 @@ from multiprocessing import get_context
 from pathlib import Path
 
 from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis.bibliographic_discovery import _digest as legacy_digest
+from caduti_fonti_report.document_analysis.bibliographic_discovery import campaign_checkpoint
+from caduti_fonti_report.document_analysis.campaign_recovery import _digest as recovery_digest
 
 
 def reserve_in_child_process(args):
@@ -73,6 +77,102 @@ class ResearchStateTests(unittest.TestCase):
             research_state.stable_workspace_id("local", "Shared-Workspace"),
             research_state.stable_workspace_id("local", "shared-workspace"),
         )
+
+    def test_workspace_binding_is_external_and_repeatable_across_worktrees(self):
+        first = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="shared-workspace",
+            binding={"kind": "sqlite", "ref": "research-ledger"},
+        )
+        second = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="shared-workspace",
+            binding={"kind": "sqlite", "ref": "research-ledger"},
+        )
+        self.assertEqual(first["workspace_id"], second["workspace_id"])
+        sidecar = self.ledger.with_suffix(".workspace.json")
+        self.assertTrue(sidecar.is_file())
+        with closing(sqlite3.connect(self.ledger)) as db:
+            stored = db.execute("SELECT binding_json FROM rcp_workspaces WHERE workspace_id=?",
+                                (first["workspace_id"],)).fetchone()[0]
+        self.assertIn("binding_file", stored)
+
+    def test_legacy_adoption_accepts_inspected_status_and_reconciles_child_remainder(self):
+        def add_legacy(campaign_id, config):
+            digest = legacy_digest(config)
+            snapshot = {"campaign_id": campaign_id, "config_sha256": digest, "tracks": {}, "profiles": {}}
+            snap_digest = recovery_digest(snapshot)
+            with closing(sqlite3.connect(self.ledger)) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS campaign_memory (campaign_id TEXT, digest TEXT, payload TEXT)")
+                db.execute("CREATE TABLE IF NOT EXISTS campaign_memory_versions (campaign_id TEXT, digest TEXT, payload TEXT)")
+                db.execute("INSERT OR IGNORE INTO campaigns VALUES (?,?)", (campaign_id, digest))
+                db.execute("INSERT OR IGNORE INTO campaign_mandates VALUES (?,?,?)",
+                           (campaign_id, json.dumps(config, sort_keys=True), 10))
+                db.execute("INSERT INTO campaign_memory VALUES (?,?,?)",
+                           (campaign_id, snap_digest, json.dumps(snapshot, sort_keys=True)))
+                db.execute("INSERT INTO campaign_memory_versions VALUES (?,?,?)",
+                           (campaign_id, snap_digest, json.dumps(snapshot, sort_keys=True)))
+                db.commit()
+
+        parent_config = {"max_requests": 40, "dispatches": {
+            "parent-attempt": {"runner": "sources-consult", "max_cost": 4},
+        }, "approved_attempts": ["parent-attempt"]}
+        campaign_checkpoint(self.ledger, "legacy-parent", parent_config, "parent-attempt", max_attempts=10)
+        campaign_checkpoint(self.ledger, "legacy-parent", parent_config, "parent-attempt",
+                            max_attempts=10, outcome="completed")
+        add_legacy("legacy-parent", parent_config)
+        with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("INSERT INTO attempts VALUES (?,?,?,?)",
+                       ("legacy-parent", "pending-parent", "reserved", "2026-12-26T00:00:00+00:00"))
+            db.execute("CREATE TABLE IF NOT EXISTS requests (campaign_id TEXT, request_id TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,request_id))")
+            db.execute("CREATE TABLE IF NOT EXISTS dispatch_keys (campaign_id TEXT, resource_key TEXT, attempt_id TEXT, PRIMARY KEY(campaign_id,resource_key))")
+            prefix = "dispatch:" + ("a" * 64) + ":"
+            for index in range(4):
+                db.execute("INSERT INTO requests VALUES (?,?,?)",
+                           ("legacy-parent", prefix + str(index), "parent-attempt"))
+            db.execute("INSERT INTO dispatch_keys VALUES (?,?,?)",
+                       ("legacy-parent", "parent-resource", "parent-attempt"))
+            db.commit()
+        workspace_id = self.workspace_id
+        imported = research_state.import_legacy_mandate_offline(
+            self.ledger, mandate_id="linked-mandate", workspace_id=workspace_id,
+            objective_ref="R23/R24", consent_ref="existing-consent-record#sha256=verified",
+            consent_provenance={"source_file": "persisted-campaign-start.json", "sha256": "verified",
+                                "authorization_text": "persisted original authorization"},
+            scope={"allowed_runners": ["sources-consult"]}, budget_limit=40, actor="test",
+        )
+        self.assertEqual(imported["status"], "imported_offline")
+        self.assertFalse(imported["new_requests_authorized"])
+        adopted_parent = research_state.adopt_discovered_legacy_campaign(
+            self.ledger, actor="test", confirm_quiescent=True,
+        )
+        self.assertEqual(adopted_parent["charged_cost"], 4)
+        self.assertEqual(adopted_parent["unresolved_attempts"], ["pending-parent"])
+
+        child_config = {"max_requests": 36}
+        add_legacy("legacy-child", child_config)
+        with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("INSERT INTO attempts VALUES (?,?,?,?)",
+                       ("legacy-child", "pending-child", "reserved", "2026-12-26T00:00:01+00:00"))
+            db.commit()
+        child = research_state.adopt_discovered_legacy_campaign(
+            self.ledger, actor="test", confirm_quiescent=True,
+        )
+        self.assertEqual(child["status"], "adopted_offline")
+        self.assertEqual(child["unresolved_attempts"], ["pending-child"])
+        repeated_parent = research_state.adopt_legacy_campaign(
+            self.ledger, campaign_id="legacy-parent", mandate_id="linked-mandate",
+            parent_campaign_id=None, actor="test", consent_ref="existing-consent-record#sha256=verified",
+            confirm_quiescent=True,
+        )
+        self.assertEqual(repeated_parent["status"], "already_adopted_offline")
+        resumed = research_state.resume_latest_campaign(self.ledger)
+        self.assertEqual(resumed["campaign_id"], "legacy-child")
+        self.assertEqual(resumed["checkpoint"]["payload"]["campaign_id"], "legacy-child")
+        self.assertEqual(resumed["pending_reconciliation"][0]["attempt_id"], "pending-child")
+        self.assertFalse(resumed["dispatch_allowed"])
+        self.assertEqual(research_state.audit(self.ledger)["status"], "READY_OFFLINE")
+        mandate = research_state.audit(self.ledger)["mandates"][0]
+        self.assertEqual((mandate["budget_used"], mandate["budget_remaining"]), (4, 36))
+        self.assertFalse(mandate["new_requests_authorized"])
 
     def test_mandate_revision_is_append_only_and_cannot_erase_charges(self):
         self.campaign()

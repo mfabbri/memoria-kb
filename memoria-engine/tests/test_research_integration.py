@@ -4,15 +4,18 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
 from caduti_fonti_report.document_analysis.research_integration import (
     build_context_page,
     resolve_registered_resource,
+    retrieve_document_context,
     retrieve_profile_context,
     validate_context_proposal,
 )
 from caduti_fonti_report.memoria_cli import build_parser
+from caduti_fonti_report.models import SourceDocument
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
 
@@ -122,6 +125,82 @@ class ResearchIntegrationTests(unittest.TestCase):
         self.assertIn('"persisted": false', output.getvalue())
         self.assertIsNone(research_state.resume_campaign(self.ledger, "c1")["checkpoint"])
 
+    def test_cli_resolves_evidence_store_from_workspace_without_database_argument(self):
+        database = self.root / "database" / "evidence.sqlite"
+        database.parent.mkdir()
+        SQLiteEvidenceStore(database).init_schema()
+        before = database.read_bytes()
+        args = build_parser().parse_args(["research", "evidence-context", "--profile-id", "event:fixture"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0)
+        self.assertIn('"status": "READY"', output.getvalue())
+        self.assertEqual(database.read_bytes(), before)
+
+    def test_cli_uses_verified_external_workspace_database_binding(self):
+        state = self.root / "state.sqlite"
+        research_state.initialize(state, create=True)
+        bound_evidence = self.root / "bound" / "existing-evidence.sqlite"
+        bound_evidence.parent.mkdir()
+        SQLiteEvidenceStore(bound_evidence).init_schema()
+        workspace = research_state.register_workspace(
+            state, provider="local", workspace_ref=str(self.root),
+            binding={"research_state_database": str(state),
+                     "evidence_store_database": str(bound_evidence)},
+        )
+        research_state.create_mandate(
+            state, mandate_id="bound-mandate", workspace_id=workspace["workspace_id"],
+            objective_ref="binding resolver test", consent_ref="persisted-test-consent",
+            scope={"allowed_runners": []}, budget_limit=0, actor="test",
+        )
+        args = build_parser().parse_args(["research", "evidence-context", "--profile-id", "event:fixture"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0)
+        self.assertIn('"status": "READY"', output.getvalue())
+        preflight_args = build_parser().parse_args(["research", "state", "preflight"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(preflight_args.handler(preflight_args), 0)
+        self.assertIn('"status": "READY"', output.getvalue())
+        audit_args = build_parser().parse_args(["research", "state", "audit"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(audit_args.handler(audit_args), 0)
+        self.assertIn('"mandate_id": "bound-mandate"', output.getvalue())
+
+    def test_cli_legacy_preflight_and_audit_fail_closed_without_campaigns(self):
+        for command in ("preflight", "audit"):
+            args = build_parser().parse_args(["research", "state", command])
+            output = io.StringIO()
+            with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+                with redirect_stdout(output):
+                    code = args.handler(args)
+            self.assertEqual(code, 2)
+            self.assertIn('"status": "BLOCKED"', output.getvalue())
+
+    def test_registered_source_document_retrieval_is_read_only(self):
+        database = self.root / "document-evidence.sqlite"
+        store = SQLiteEvidenceStore(database)
+        store.init_schema()
+        store.insert_source_document("run-1", SourceDocument(
+            document_id="local_docx:fixture", source_id="local_docx", title="Tozzi document",
+            url="", access_date="2026-12-26", content_hash="abc123", local_path="",
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            metadata={}, raw_text="",
+        ))
+        before = database.read_bytes()
+        result = retrieve_document_context(database, "local_docx:fixture")
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["source_document"]["title"], "Tozzi document")
+        self.assertFalse(result["claim_promotion"])
+        by_title = retrieve_document_context(database, title_query="Tozzi document")
+        self.assertEqual(by_title["source_document_id"], "local_docx:fixture")
+        self.assertEqual(database.read_bytes(), before)
 
 if __name__ == "__main__":
     unittest.main()

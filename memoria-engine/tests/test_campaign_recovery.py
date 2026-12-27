@@ -1,17 +1,24 @@
 import hashlib
+import io
 import json
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis.bibliographic_discovery import (
-    _digest, campaign_checkpoint, dispatch_digest, finish_cli_dispatch, reserve_campaign_cost,
+    _digest,
+    campaign_checkpoint,
+    dispatch_digest,
+    finish_cli_dispatch,
+    reserve_campaign_cost,
 )
 from caduti_fonti_report.document_analysis.campaign_recovery import inspect_campaign, recover_campaign
+from caduti_fonti_report.memoria_cli import build_parser
 
 
 def fixture(base):
@@ -116,6 +123,25 @@ class RecoveryTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(json.loads(result.stdout)["status"], "NO-GO")
             self.assertEqual(broken.read_bytes(), b"not a sqlite database")
+
+    def test_cli_campaign_audit_aggregates_failures_and_empty_results_as_no_go(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, ledger, _ = fixture(Path(tmp))
+            args = build_parser().parse_args(["bibliography", "campaign-audit", "--database", str(ledger)])
+            with patch("caduti_fonti_report.document_analysis.campaign_recovery.inspect_campaigns",
+                       return_value=[{"campaign_id": "c", "status": "NO-GO"}]):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    result = args.handler(args)
+            self.assertEqual(result, 2)
+            self.assertEqual(json.loads(output.getvalue())["status"], "NO-GO")
+            with patch("caduti_fonti_report.document_analysis.campaign_recovery.inspect_campaigns",
+                       return_value=[]):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    result = args.handler(args)
+            self.assertEqual(result, 2)
+            self.assertEqual(json.loads(output.getvalue())["status"], "NO-GO")
 
     def test_checkpoint_tampering_blocks_recovery(self):
         with tempfile.TemporaryDirectory() as tmp:
