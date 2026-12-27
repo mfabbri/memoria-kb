@@ -1,6 +1,9 @@
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
 from caduti_fonti_report.document_analysis.research_orchestrator import (
@@ -46,6 +49,103 @@ class ResearchOrchestratorTests(unittest.TestCase):
             self.ledger, track_id=track_id, campaign_id="c1", question="fixture",
             scope={}, gaps=[],
         )
+
+    def test_ready_offline_paused_mandate_allows_local_cycle_only(self):
+        self.campaign(budget=40)
+        self.track("offline")
+        self.track("remote")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("BEGIN")
+            db.execute("UPDATE rcp_mandates SET status='paused' WHERE mandate_id='m1'")
+            db.execute(
+                "INSERT INTO rcp_legacy_adoptions VALUES (?,?,?,?,?,?,?)",
+                ("c1", "m1", 38, "fixture-audit-sha", "fixture", "fixture-consent", "fixture-time"),
+            )
+            db.commit()
+        proposals = [
+            {"track_id": "offline", "capability": "local-deduplicate", "runner": "local-deduplicate",
+             "payload": {"items": [{"id": 1}, {"id": 1}, {"id": 2}]}, "reason": "local fixture"},
+            {"track_id": "remote", "capability": "search", "runner": "campaign-run",
+             "payload": {"source_id": "open_library", "query": "fixture", "max_requests": 1},
+             "reason": "external fixture", "attempt_id": "new-external-attempt"},
+        ]
+        offline_audit = {"status": "READY_OFFLINE", "mandates": [{
+            "mandate_id": "m1", "revision": 1, "status": "paused", "budget_used": 38,
+            "budget_limit": 40, "budget_remaining": 2,
+        }]}
+        with patch.object(research_state, "audit", return_value=offline_audit):
+            result = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
+                                        runtime_verified=True, apply=True)
+        states = {item["track_id"]: item["status"] for item in result["outcomes"]}
+        self.assertEqual(states["offline"], "SUCCEEDED")
+        self.assertEqual(states["remote"], "BLOCKED")
+        self.assertFalse(result["dispatch_allowed"])
+        offline = next(item for item in result["outcomes"] if item["track_id"] == "offline")
+        self.assertEqual(offline["items"], [{"id": 1}, {"id": 2}])
+        checkpoint = research_state.resume_campaign(self.ledger, "c1")["checkpoint"]["payload"]
+        self.assertEqual(checkpoint["outcomes"], result["outcomes"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute(
+                "SELECT state FROM rcp_actions WHERE runner='local-deduplicate'"
+            ).fetchone()[0], "SUCCEEDED")
+        self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 38)
+        self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["status"], "paused")
+        calls = []
+        external = next(item for item in proposals if item["track_id"] == "remote")
+        dispatched = dispatch_ready_action(
+            self.ledger, "c1", external, source_registry=self.registry,
+            authorization_ref="fixture-consent", runtime_verified=True,
+            resource_policy_verified=True, executor=lambda payload: calls.append(payload),
+        )
+        self.assertEqual(dispatched["status"], "BLOCKED")
+        self.assertEqual(calls, [])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_budget_reservations").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions WHERE runner='campaign-run'").fetchone()[0], 0)
+        with patch.object(research_state, "audit", return_value=offline_audit):
+            replay = run_campaign_cycle(self.ledger, "c1", proposals, source_registry=self.registry,
+                                        runtime_verified=True, apply=True)
+        self.assertEqual(replay["status"], "REPLAYED")
+        self.assertTrue(replay["idempotent"])
+
+    def test_blocked_no_go_and_mandate_status_mismatch_remain_fail_closed(self):
+        self.campaign(budget=40)
+        self.track("offline")
+        proposal = {"track_id": "offline", "capability": "local-deduplicate", "runner": "local-deduplicate",
+                    "payload": {"items": [1, 1]}, "reason": "local fixture"}
+        for audit_status, mandate_status in (("BLOCKED", "paused"), ("NO-GO", "paused"),
+                                             ("READY_OFFLINE", "active")):
+            with self.subTest(audit_status=audit_status, mandate_status=mandate_status):
+                audit = {"status": audit_status, "mandates": [{"mandate_id": "m1",
+                        "status": mandate_status, "budget_used": 0, "budget_limit": 40,
+                        "budget_remaining": 40}]}
+                with patch.object(research_state, "audit", return_value=audit):
+                    result = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry)
+                self.assertEqual(result["status"], "BLOCKED")
+                self.assertEqual(result["outcomes"], [])
+                self.assertFalse(result["dispatch_allowed"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_checkpoints").fetchone()[0], 0)
+
+    def test_ready_offline_does_not_expand_local_runner_scope(self):
+        self.campaign(budget=40, scope={"allowed_runners": ["campaign-run"],
+                                        "allowed_sources": ["open_library"]})
+        self.track("offline")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            db.execute("UPDATE rcp_mandates SET status='paused' WHERE mandate_id='m1'")
+            db.commit()
+        audit = {"status": "READY_OFFLINE", "mandates": [{"mandate_id": "m1", "revision": 1,
+                "status": "paused", "budget_used": 0, "budget_limit": 40, "budget_remaining": 40}]}
+        proposal = {"track_id": "offline", "capability": "local-deduplicate", "runner": "local-deduplicate",
+                    "payload": {"items": [1, 1]}, "reason": "out-of-scope local fixture"}
+        with patch.object(research_state, "audit", return_value=audit):
+            result = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry, apply=True)
+        self.assertEqual(result["outcomes"][0]["status"], "BLOCKED")
+        self.assertEqual(result["outcomes"][0]["blockers"], ["mandate_scope_denied"])
+        self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["status"], "paused")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
 
     def test_budget_and_review_block_only_their_actions_while_offline_continues(self):
         self.campaign(budget=1)
