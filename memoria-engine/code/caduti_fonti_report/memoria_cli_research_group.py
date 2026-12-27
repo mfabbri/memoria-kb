@@ -1,12 +1,13 @@
 """CLI registration for Research Control Plane state and safe integration views."""
 from __future__ import annotations
 
+import importlib
 import json
 import sqlite3
 import sys
 from pathlib import Path
 
-from .document_analysis import research_state
+from .document_analysis import research_bnf_dispatch, research_state
 from .document_analysis.research_integration import (
     build_context_page,
     resolve_registered_resource,
@@ -59,6 +60,18 @@ def register_research_group(subparsers) -> None:
     cycle.add_argument("--source-registry", type=Path, required=True)
     cycle.add_argument("--apply", action="store_true", help="Persisti le azioni locali e il checkpoint.")
     cycle.set_defaults(handler=_run)
+
+    dispatch_bnf = commands.add_parser(
+        "dispatch-bnf", help="Prepara offline o applica una singola ricerca BnF autorizzata via RCP.")
+    dispatch_mode = dispatch_bnf.add_mutually_exclusive_group(required=True)
+    dispatch_mode.add_argument("--prepare", action="store_true", help="Prepara ledger e campagna senza rete.")
+    dispatch_mode.add_argument("--apply", action="store_true", help="Prenota una richiesta e invoca il runner BnF.")
+    dispatch_bnf.add_argument("--database", type=Path, required=True, help="Ledger RCP dedicato al collaudo.")
+    dispatch_bnf.add_argument("--run-dir", type=Path, required=True, help="Directory esterna per ricevute BnF.")
+    dispatch_bnf.add_argument("--source-registry", type=Path,
+                              default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
+    dispatch_bnf.add_argument("--consent-ref", default="", help="Riferimento esatto al consenso T176.2 persistito.")
+    dispatch_bnf.set_defaults(handler=_run)
 
     context = commands.add_parser("context", help="Leggi contesto scientifico paginato, indipendente dal modello.")
     context.add_argument("--database", type=Path, required=True)
@@ -404,6 +417,23 @@ def _run(args) -> int:
             result = run_campaign_cycle(args.database, args.campaign_id, proposals,
                                         source_registry=args.source_registry, apply=args.apply,
                                         evidence_store=evidence_store)
+        elif args.research_command == "dispatch-bnf":
+            if args.prepare:
+                result = research_bnf_dispatch.prepare(
+                    args.database, args.run_dir, args.source_registry, consent_ref=args.consent_ref,
+                    data_root=resolve_data_root().path)
+            else:
+                runner = importlib.import_module(
+                    ".document_analysis.bibliographic_bnf", package=__package__)
+                repository_root = Path(__file__).resolve().parents[3]
+                runtime_verified = (Path(sys.executable).is_file()
+                                    and Path(runner.__file__).resolve().is_relative_to(repository_root)
+                                    and callable(getattr(runner, "run_bnf_search", None)))
+                campaign_id = research_bnf_dispatch._ids(args.database)["campaign"]
+                result = research_bnf_dispatch.apply(
+                    args.database, campaign_id, args.run_dir, args.source_registry,
+                    consent_ref=args.consent_ref, runtime_verified=runtime_verified,
+                    data_root=resolve_data_root().path)
         elif args.research_command == "context":
             result = build_context_page(args.database, args.campaign_id, offset=args.offset, limit=args.limit)
         elif args.research_command == "proposal-check":
