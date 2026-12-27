@@ -378,8 +378,32 @@ def _run(args) -> int:
                 )
         elif args.research_command == "cycle":
             proposals = json.loads(args.proposals_json.read_text(encoding="utf-8"))
+            evidence_store = None
+            if isinstance(proposals, list) and any(
+                    isinstance(item, dict) and item.get("runner") == "local-evidence-document"
+                    for item in proposals):
+                root = resolve_data_root().path.resolve()
+                binding = _resolved_workspace_binding(root)
+                if not binding:
+                    raise ValueError("Verified workspace binding required for local document retrieval")
+                ledger_ref = binding.get("research_state_database")
+                evidence_ref = binding.get("evidence_store_database")
+                if not isinstance(ledger_ref, str) or not isinstance(evidence_ref, str):
+                    raise ValueError("Workspace binding must identify separate RCP and Evidence Store databases")
+                bound_ledger = Path(ledger_ref).expanduser().resolve()
+                evidence_store = Path(evidence_ref).expanduser().resolve()
+                requested_ledger = Path(args.database).expanduser().resolve()
+                if (not bound_ledger.is_relative_to(root) or not evidence_store.is_relative_to(root)
+                        or bound_ledger == evidence_store or requested_ledger != bound_ledger):
+                    raise ValueError("Workspace database paths are incoherent or outside the verified binding")
+                if not bound_ledger.is_file() or not evidence_store.is_file():
+                    raise ValueError("Bound RCP ledger and Evidence Store must both be available")
+                if not research_state.workspace_binding_matches(
+                        bound_ledger, provider="local", workspace_ref=str(root), binding=binding):
+                    raise ValueError("Workspace binding does not match the RCP ledger registration")
             result = run_campaign_cycle(args.database, args.campaign_id, proposals,
-                                        source_registry=args.source_registry, apply=args.apply)
+                                        source_registry=args.source_registry, apply=args.apply,
+                                        evidence_store=evidence_store)
         elif args.research_command == "context":
             result = build_context_page(args.database, args.campaign_id, offset=args.offset, limit=args.limit)
         elif args.research_command == "proposal-check":
