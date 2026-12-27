@@ -138,6 +138,34 @@ class ResearchIntegrationTests(unittest.TestCase):
         self.assertIn('"status": "READY"', output.getvalue())
         self.assertEqual(database.read_bytes(), before)
 
+    def test_cli_uses_verified_external_workspace_database_binding(self):
+        state = self.root / "state.sqlite"
+        research_state.initialize(state, create=True)
+        bound_evidence = self.root / "bound" / "existing-evidence.sqlite"
+        bound_evidence.parent.mkdir()
+        SQLiteEvidenceStore(bound_evidence).init_schema()
+        research_state.register_workspace(
+            state, provider="local", workspace_ref=str(self.root),
+            binding={"research_state_database": str(state),
+                     "evidence_store_database": str(bound_evidence)},
+        )
+        args = build_parser().parse_args(["research", "evidence-context", "--profile-id", "event:fixture"])
+        output = io.StringIO()
+        with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+            with redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0)
+        self.assertIn('"status": "READY"', output.getvalue())
+
+    def test_cli_legacy_preflight_and_audit_fail_closed_without_campaigns(self):
+        for command in ("preflight", "audit"):
+            args = build_parser().parse_args(["research", "state", command])
+            output = io.StringIO()
+            with patch.dict("os.environ", {"MEMORIA_DATA_ROOT": str(self.root)}, clear=False):
+                with redirect_stdout(output):
+                    code = args.handler(args)
+            self.assertEqual(code, 2)
+            self.assertIn('"status": "BLOCKED"', output.getvalue())
+
     def test_registered_source_document_retrieval_is_read_only(self):
         database = self.root / "document-evidence.sqlite"
         store = SQLiteEvidenceStore(database)

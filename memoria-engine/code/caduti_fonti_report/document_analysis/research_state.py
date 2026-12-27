@@ -47,6 +47,26 @@ def stable_workspace_id(provider: str, workspace_ref: str) -> str:
     return "workspace:" + hashlib.sha256(_json([provider, normalized]).encode("utf-8")).hexdigest()[:32]
 
 
+def read_workspace_binding(binding_path: Path, *, provider: str, workspace_ref: str) -> dict[str, Any] | None:
+    """Read an external workspace binding only when identity and digest match."""
+    binding_path = Path(binding_path).expanduser().resolve()
+    if not binding_path.is_file():
+        return None
+    record = json.loads(binding_path.read_text(encoding="utf-8"))
+    expected_id = stable_workspace_id(provider, workspace_ref)
+    binding = record.get("binding") if isinstance(record, dict) else None
+    stored_ref = record.get("workspace_ref", "") if isinstance(record, dict) else ""
+    refs_match = (stored_ref.casefold() == workspace_ref.strip().casefold()
+                  if provider.lower() == "local" and isinstance(stored_ref, str)
+                  else stored_ref == workspace_ref.strip())
+    if (not isinstance(record, dict) or record.get("workspace_id") != expected_id
+            or record.get("provider") != provider.lower()
+            or not refs_match or not isinstance(binding, dict)
+            or hashlib.sha256(_json(binding).encode("utf-8")).hexdigest() != record.get("binding_sha256")):
+        raise ValueError("Workspace binding identity or digest mismatch")
+    return binding
+
+
 def _database(path: Path, *, read_only: bool = False, create: bool = False) -> sqlite3.Connection:
     path = Path(path).expanduser().resolve()
     if not path.is_file() and not create:
@@ -176,7 +196,11 @@ def register_workspace(path: Path, *, provider: str, workspace_ref: str,
         raise ValueError("Invalid workspace binding") from exc
     workspace_id = stable_workspace_id(provider, workspace_ref)
     digest = hashlib.sha256(binding_json.encode("utf-8")).hexdigest()
-    binding_path = Path(path).expanduser().resolve().with_suffix(".workspace.json")
+    workspace_path = Path(workspace_ref).expanduser().resolve() if provider.lower() == "local" else None
+    if workspace_path is not None and not workspace_path.is_dir():
+        workspace_path = None
+    binding_path = ((workspace_path / ".memoria-workspace-binding.json") if workspace_path else
+                    Path(path).expanduser().resolve().with_suffix(".workspace.json"))
     binding_record = {"workspace_id": workspace_id, "provider": provider.lower(),
                       "workspace_ref": workspace_ref.strip(), "binding": binding,
                       "binding_sha256": digest}

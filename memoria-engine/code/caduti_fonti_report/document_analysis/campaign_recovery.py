@@ -92,13 +92,29 @@ def inspect_campaign(path: Path, campaign_id: str | None = None) -> dict:
             issues.append("Request budget exceeded")
         db.rollback()
     return {"campaign_id": campaign_id, "integrity": integrity, "foreign_key_errors": foreign_keys,
+            "parent_campaign_id": config.get("parent_campaign_id"),
             "config_sha256": row[0], "max_requests": limit, "requests_consumed": len(requests),
             "requests_remaining": limit - len(requests) if type(limit) is int else None,
             "requests_by_attempt": {attempt: sum(1 for _, owner in requests if owner == attempt)
                                     for attempt in sorted(attempts)},
-            "memory_checkpoint_sha256": memory[0] if memory else None, "checkpoint_versions": len(versions),
+            "memory_checkpoint_sha256": memory[0] if memory else None,
+            "checkpoint_versions": len(versions),
             "attempts": attempts, "issues": issues, "status": "NO-GO" if issues else "INSPECTED",
             "execution_allowed": False}
+
+
+def read_campaign_checkpoint(path: Path, campaign_id: str) -> dict:
+    """Return the verified current scientific checkpoint without changing the ledger."""
+    audit = inspect_campaign(path, campaign_id)
+    if audit.get("status") != "INSPECTED":
+        return {**audit, "status": "NO-GO"}
+    with closing(_read_connection(path)) as db:
+        db.execute("BEGIN")
+        row = db.execute("SELECT payload FROM campaign_memory WHERE campaign_id=?", (campaign_id,)).fetchone()
+        db.rollback()
+    if not row or _digest(json.loads(row[0])) != audit.get("memory_checkpoint_sha256"):
+        return {**audit, "status": "NO-GO", "issues": ["Scientific checkpoint missing"]}
+    return {**audit, "memory_checkpoint": json.loads(row[0])}
 
 
 def inspect_campaigns(path: Path) -> list[dict]:
@@ -181,7 +197,7 @@ def _title_proof(report_path: Path, config: dict) -> list[Path]:
 
 
 def _sbn_proof(config_path: Path, config: dict) -> list[Path]:
-    from .bibliographic_z3950 import _validate, _json_hash
+    from .bibliographic_z3950 import _json_hash, _validate
     _validate(config)
     report_path = config_path.with_name("z3950-report.json")
     ledger_path = config_path.with_name("z3950-ledger.json")

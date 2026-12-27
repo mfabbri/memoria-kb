@@ -92,11 +92,18 @@ def _resolved_database(args, *, evidence: bool = False) -> Path:
     if args.database is not None:
         return args.database
     root = resolve_data_root().path
-    if evidence:
-        return root / "database" / "evidence.sqlite"
-    # Research State is colocated with run ledgers. Existing callers can still
-    # pass --database; automatic resolution never creates this file.
-    return root / "risultati" / "research-state.sqlite"
+    binding = research_state.read_workspace_binding(
+        root / ".memoria-workspace-binding.json", provider="local", workspace_ref=str(root.resolve()),
+    )
+    key = "evidence_store_database" if evidence else "research_state_database"
+    if binding and isinstance(binding.get(key), str):
+        candidate = Path(binding[key]).expanduser().resolve()
+        if not candidate.is_relative_to(root.resolve()):
+            raise ValueError("Bound database path escapes the resolved data root")
+        return candidate
+    # Compatibility fallback for workspaces without an external binding.
+    return (root / "database" / "evidence.sqlite" if evidence else
+            root / "risultati" / "research-state.sqlite")
 
 
 def _campaign_attempt_for(run_name: str, charged_by_attempt: dict[str, int]) -> str | None:
@@ -109,17 +116,19 @@ def _campaign_attempt_for(run_name: str, charged_by_attempt: dict[str, int]) -> 
 
 
 def _discover_legacy_state(root: Path) -> dict:
-    from .document_analysis.campaign_recovery import inspect_campaigns, inspect_title_search
+    from .document_analysis.campaign_recovery import inspect_campaigns, inspect_title_search, recover_campaign
     from .document_analysis.research_state import stable_workspace_id
 
     runs = root / "risultati" / "runs"
     campaigns = {}
+    campaign_ledgers = {}
     for campaign_id_file in sorted(runs.glob("*/campaign-id.json")):
         ledger = campaign_id_file.parent / "campaign-ledger.sqlite"
         if not ledger.is_file():
             continue
         for campaign in inspect_campaigns(ledger):
             campaigns[campaign["campaign_id"]] = campaign
+            campaign_ledgers[campaign["campaign_id"]] = ledger
 
     linked = []
     for start_file in sorted(runs.glob("*/campaign-start.json")):
@@ -230,6 +239,22 @@ def _discover_legacy_state(root: Path) -> dict:
             issues.append("linked_child_campaign_unavailable_or_unclean")
         elif native_receipts + pending_reserved_cost != child_used:
             issues.append("child_reservations_not_reconciled_to_native_ledgers")
+        for related_id in (parent_id, campaign_id):
+            related_ledger = campaign_ledgers.get(related_id)
+            related_root = (run_root if related_id == campaign_id else
+                            related_ledger.parent if related_ledger else None)
+            if not related_ledger or not related_root:
+                issues.append("campaign_recovery_inputs_missing:" + str(related_id))
+                continue
+            try:
+                recovery = recover_campaign(related_ledger, related_id, related_root, apply=False)
+                if recovery.get("status") != "GO":
+                    issues.extend("campaign_recovery_no_go:" + str(related_id) + ":" + str(item)
+                                  for item in recovery.get("issues", []))
+                    if not recovery.get("issues"):
+                        issues.append("campaign_recovery_no_go:" + str(related_id))
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                issues.append("campaign_recovery_audit_failed:" + str(related_id) + ":" + str(exc))
         remaining = total - parent_used - child_used if type(total) is int and type(parent_used) is int else None
         if remaining is not None and remaining < 0:
             issues.append("cumulative_budget_exceeded")
@@ -256,6 +281,49 @@ def _discover_legacy_state(root: Path) -> dict:
             "source": "workspace_resolver", "execution_allowed": False}
 
 
+def _resume_discovered_legacy(root: Path, campaign_id: str | None) -> dict:
+    from .document_analysis.campaign_recovery import inspect_campaigns, read_campaign_checkpoint
+
+    discovery = _discover_legacy_state(root)
+    if discovery.get("status") == "BLOCKED":
+        return {**discovery, "dispatch_allowed": False}
+    linked = discovery.get("cumulative_reconciliation", [])
+    if campaign_id is None:
+        candidates = [item.get("campaign_id") for item in linked if item.get("campaign_id")]
+        campaign_id = candidates[-1] if candidates else None
+    campaigns = {item.get("campaign_id"): item for item in discovery.get("campaigns", [])}
+    if campaign_id not in campaigns:
+        return {"status": "BLOCKED", "blockers": ["legacy_campaign_missing_or_ambiguous"],
+                "dispatch_allowed": False}
+    ledger_path = None
+    for candidate in (root / "risultati" / "runs").glob("*/campaign-ledger.sqlite"):
+        try:
+            if any(item.get("campaign_id") == campaign_id for item in inspect_campaigns(candidate)):
+                ledger_path = candidate
+                break
+        except (OSError, ValueError, sqlite3.Error):
+            continue
+    if ledger_path is None:
+        return {"status": "BLOCKED", "blockers": ["legacy_campaign_ledger_missing"],
+                "campaign_id": campaign_id, "dispatch_allowed": False}
+    snapshot = read_campaign_checkpoint(ledger_path, campaign_id)
+    if snapshot.get("status") != "INSPECTED" or not isinstance(snapshot.get("memory_checkpoint"), dict):
+        return {"status": "NO-GO", "campaign_id": campaign_id,
+                "blockers": ["scientific_checkpoint_missing_or_invalid"],
+                "issues": snapshot.get("issues", []), "dispatch_allowed": False}
+    pending = [attempt for attempt, status in snapshot.get("attempts", {}).items() if status == "reserved"]
+    blockers = [issue for item in linked for issue in item.get("issues", [])]
+    return {"status": "NO-GO" if blockers else "RESUMABLE", "blockers": blockers,
+            "campaign_id": campaign_id,
+            "parent_campaign_id": snapshot.get("parent_campaign_id"),
+            "checkpoint": {"digest": snapshot["memory_checkpoint_sha256"],
+                           "version_count": snapshot["checkpoint_versions"],
+                           "payload": snapshot["memory_checkpoint"]},
+            "pending_reconciliation": [{"attempt_id": attempt, "status": "reserved",
+                                         "dispatch_allowed": False} for attempt in pending],
+            "dispatch_allowed": False}
+
+
 def _run(args) -> int:
     try:
         if args.research_command == "state":
@@ -265,17 +333,23 @@ def _run(args) -> int:
                 if not database.is_file():
                     result = _discover_legacy_state(root)
                     print(json.dumps(result, ensure_ascii=False, indent=2))
-                    return 2 if result.get("status") == "NO-GO" else 0
+                    return 2 if result.get("status") in {"BLOCKED", "NO-GO"} else 0
             database = _resolved_database(args)
             if args.state_command == "init":
                 result = research_state.initialize(database, create=args.create)
             elif args.state_command == "preflight":
                 result = research_state.preflight(database, workspace_id=args.workspace_id)
+                if (args.database is None and result.get("status") == "BLOCKED"
+                        and "research_state_missing" in result.get("blockers", [])):
+                    result = _discover_legacy_state(resolve_data_root().path)
             elif args.state_command == "audit":
                 result = research_state.audit(database, args.mandate_id)
             elif args.state_command == "resume":
-                result = (research_state.resume_campaign(database, args.campaign_id)
-                          if args.campaign_id else research_state.resume_latest_campaign(database))
+                if database.is_file():
+                    result = (research_state.resume_campaign(database, args.campaign_id)
+                              if args.campaign_id else research_state.resume_latest_campaign(database))
+                else:
+                    result = _resume_discovered_legacy(resolve_data_root().path, args.campaign_id)
             else:
                 result = research_state.adopt_discovered_legacy_campaign(
                     database, actor=args.actor, confirm_quiescent=args.confirm_quiescent,

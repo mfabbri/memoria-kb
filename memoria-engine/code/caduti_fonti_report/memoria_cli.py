@@ -3960,15 +3960,19 @@ def _command_campaign_recovery(args: argparse.Namespace) -> int:
     from .document_analysis.campaign_recovery import inspect_campaign, inspect_campaigns, recover_campaign
     try:
         if args.bibliography_command == "campaign-audit":
-            result = (inspect_campaign(args.database, args.campaign_id) if args.campaign_id
-                      else {"status": "INSPECTED", "campaigns": inspect_campaigns(args.database),
-                            "execution_allowed": False})
+            if args.campaign_id:
+                result = inspect_campaign(args.database, args.campaign_id)
+            else:
+                campaigns = inspect_campaigns(args.database)
+                result = {"status": "INSPECTED" if campaigns and all(
+                    item.get("status") == "INSPECTED" for item in campaigns
+                ) else "NO-GO", "campaigns": campaigns, "execution_allowed": False}
         else:
             result = recover_campaign(args.database, args.campaign_id, args.run_root,
                                       backup_dir=args.backup_dir, apply=args.apply,
                                       confirm_quiescent=args.confirm_quiescent)
         print(json.dumps(result, ensure_ascii=True, indent=2))
-        return 2 if result.get("status") == "NO-GO" else 0
+        return 2 if result.get("status") in {"BLOCKED", "NO-GO"} else 0
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
         print(json.dumps({"status": "NO-GO", "error": str(exc), "execution_allowed": False}))
         return 2
