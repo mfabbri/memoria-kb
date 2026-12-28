@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import caduti_fonti_report.memoria_cli_research_group as research_cli
 from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis import local_corpus
 from caduti_fonti_report.document_analysis.research_integration import build_context_page
 from caduti_fonti_report.document_analysis.research_orchestrator import native_runner_executors
 from caduti_fonti_report.memoria_cli import build_parser
@@ -20,12 +21,109 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ResearchCycleEndToEndTests(unittest.TestCase):
+    def test_research_cycle_passes_bound_evidence_store_to_local_corpus_runner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
+            evidence = root / "database" / "evidence.sqlite"
+            evidence.parent.mkdir(parents=True)
+            store = SQLiteEvidenceStore(evidence)
+            store.init_schema()
+            store.insert_source_document("fixture", SourceDocument(
+                document_id="fixture:corpus-source", source_id="fixture-local",
+                title="Purocielo local", access_date="2026-12-27", content_hash="fixture-content",
+            ))
+            (root / "documenti_processati").mkdir()
+            text = "Purocielo local corpus evidence"
+            (root / "documenti_processati" / "fixture.text.json").write_text(json.dumps({
+                "@type": "ProcessedDocumentText", "source_document_id": "fixture:corpus-source",
+                "transcription_method": "fixture_ocr_unreviewed", "text": text,
+                "text_sha256": __import__("hashlib").sha256(text.encode()).hexdigest(),
+                "review_status": "unreviewed",
+            }), encoding="utf-8")
+            (root / "risultati").mkdir(exist_ok=True)
+            index = root / "derived_indexes" / "ocr-search.sqlite"
+            index.parent.mkdir()
+            local_corpus.update(root, index)
+
+            research_state.initialize(ledger, create=True)
+            workspace = research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger), "evidence_store_database": str(evidence)},
+            )
+            memory = {"database": str(evidence), "workspace_root": str(root),
+                      "local_corpus_index": str(index)}
+            research_state.create_mandate(
+                ledger, mandate_id="m-local-corpus-cli", workspace_id=workspace["workspace_id"],
+                objective_ref="Purocielo", consent_ref="fixture-consent",
+                scope={"allowed_runners": ["local-corpus-research"], "allowed_sources": [],
+                       "memory": {"database": str(evidence), "local_corpus_index": str(index),
+                                  "workspace_root": str(root)}},
+                budget_limit=0, actor="fixture",
+            )
+            research_state.create_campaign(
+                ledger, campaign_id="c-local-corpus-cli", mandate_id="m-local-corpus-cli",
+                parent_campaign_id=None, config={"max_requests": 0, "memory": memory}, max_attempts=0,
+            )
+            research_state.create_track(ledger, track_id="t-local-corpus-cli", campaign_id="c-local-corpus-cli",
+                                        question="Purocielo", scope={}, gaps=[], priority=1)
+            proposal_file = root / "proposals.json"
+            proposal_file.write_text(json.dumps([{
+                "track_id": "t-local-corpus-cli", "capability": "local-corpus-research",
+                "runner": "local-corpus-research", "payload": {"goal": "Purocielo", "variants": []},
+            }]), encoding="utf-8")
+            args = build_parser().parse_args([
+                "research", "cycle", "--database", str(ledger), "--campaign-id", "c-local-corpus-cli",
+                "--proposals-json", str(proposal_file), "--source-registry",
+                str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"), "--apply",
+            ])
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0, output.getvalue())
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["outcomes"][0]["status"], "SUCCEEDED")
+            self.assertEqual(result["outcomes"][0]["budget_charged"], 0)
+            self.assertGreater(result["outcomes"][0]["result"]["hit_count"], 0)
+
     def test_prompt_mandate_identity_binds_exact_consent_and_workspace(self):
         prompt = "Prosegui la ricerca storica su Purocielo. Budget: 40 richieste esterne."
         first = research_cli._prompt_consent_identity("workspace-a", prompt)
         self.assertEqual(first, research_cli._prompt_consent_identity("workspace-a", prompt))
         self.assertNotEqual(first[2], research_cli._prompt_consent_identity("workspace-b", prompt)[2])
         self.assertNotEqual(first[2], research_cli._prompt_consent_identity("workspace-a", prompt + " ")[2])
+
+    def test_new_prompt_mandate_persists_workspace_bound_local_corpus_scope(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
+            evidence = root / "database" / "evidence.sqlite"
+            evidence.parent.mkdir(parents=True)
+            SQLiteEvidenceStore(evidence).init_schema()
+            research_state.initialize(ledger, create=True)
+            research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger), "evidence_store_database": str(evidence)},
+            )
+            prompt = "Prosegui la ricerca storica su Purocielo. Budget: 0 richieste esterne."
+            result = research_cli._ensure_prompt_campaign(
+                root, ledger, objective="Purocielo", budget=0, prompt=prompt,
+            )
+            self.assertEqual(result["status"], "CREATED")
+            with closing(sqlite3.connect(ledger)) as db:
+                scope = json.loads(db.execute("SELECT payload_json FROM rcp_mandates").fetchone()[0])["scope"]
+                campaign_config = json.loads(db.execute(
+                    "SELECT payload FROM campaign_mandates WHERE campaign_id=?", (result["campaign_id"],)
+                ).fetchone()[0])
+            self.assertIn("local-corpus-research", scope["allowed_runners"])
+            self.assertEqual(scope["memory"]["database"], str(evidence.resolve()))
+            self.assertEqual(scope["memory"]["workspace_root"], str(root.resolve()))
+            self.assertEqual(scope["memory"]["local_corpus_index"],
+                             str((root / "derived_indexes" / "ocr-search.sqlite").resolve()))
+            self.assertEqual(campaign_config["memory"], scope["memory"])
 
     def test_existing_prompt_mandate_is_resumed_without_budget_reset(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis import local_corpus
 from caduti_fonti_report.document_analysis.bibliographic_discovery import _digest as legacy_digest
 from caduti_fonti_report.document_analysis.bibliographic_discovery import campaign_checkpoint
 from caduti_fonti_report.document_analysis.campaign_recovery import _digest as recovery_digest
@@ -17,6 +18,7 @@ from caduti_fonti_report.document_analysis.research_orchestrator import (
     feedback_plan_candidates,
     run_campaign_cycle,
 )
+from caduti_fonti_report.document_analysis.research_integration import build_context_page
 from caduti_fonti_report.memoria_cli import build_parser
 from caduti_fonti_report.models import SourceDocument
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
@@ -24,6 +26,7 @@ from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
 class ResearchOrchestratorTests(unittest.TestCase):
     DOCUMENT_RUNNER = "local-evidence-document"
+    CORPUS_RUNNER = "local-corpus-research"
     DOCUMENT_ID = "local-source:fixture-document"
 
     def setUp(self):
@@ -43,7 +46,7 @@ class ResearchOrchestratorTests(unittest.TestCase):
         )
         self.workspace_id = workspace["workspace_id"]
 
-    def campaign(self, *, budget, scope=None):
+    def campaign(self, *, budget, scope=None, config=None):
         scope = scope or {"allowed_runners": ["campaign-run", "local-deduplicate"],
                           "allowed_sources": ["open_library"]}
         scope.setdefault("manual_queries", {"open_library": ["fixture", "fixture interrupted dispatch"]})
@@ -55,7 +58,7 @@ class ResearchOrchestratorTests(unittest.TestCase):
         )
         research_state.create_campaign(
             self.ledger, campaign_id="c1", mandate_id="m1", parent_campaign_id=None,
-            config={"max_requests": budget}, max_attempts=budget,
+            config=config or {"max_requests": budget}, max_attempts=budget,
         )
 
     def track(self, track_id, campaign_id="c1"):
@@ -86,6 +89,40 @@ class ResearchOrchestratorTests(unittest.TestCase):
                 "runner": self.DOCUMENT_RUNNER,
                 "payload": {"source_document_id": self.DOCUMENT_ID},
                 "reason": "retrieve registered local evidence"}
+
+    def corpus_index(self, text="Purocielo ottobre 1944 documento locale"):
+        root = self.root / "corpus-root"
+        (root / "documenti_processati").mkdir(parents=True, exist_ok=True)
+        (root / "risultati").mkdir(exist_ok=True)
+        page = root / "documenti_processati" / "fixture.text.json"
+        page.write_text(json.dumps({
+            "@type": "ProcessedDocumentText", "source_document_id": self.DOCUMENT_ID,
+            "transcription_method": "fixture_ocr_unreviewed", "text": text,
+            "text_sha256": hashlib.sha256(text.encode()).hexdigest(), "review_status": "unreviewed",
+        }), encoding="utf-8")
+        index = self.root / "derived-corpus.sqlite"
+        local_corpus.update(root, index)
+        return root, page, index
+
+    def corpus_campaign(self, index, *, allowed=True, budget=0):
+        workspace_root = (local_corpus.inventory(index)["settings"]["root"] if Path(index).is_file()
+                          else str(self.root / "corpus-root"))
+        scope = {"allowed_runners": [self.CORPUS_RUNNER] if allowed else [],
+                 "allowed_sources": [], "memory": {"database": str(self.root / "evidence.sqlite"),
+                                                     "local_corpus_index": str(index),
+                                                     "workspace_root": workspace_root}}
+        self.campaign(budget=budget, scope=scope,
+                      config={"max_requests": budget,
+                              "memory": {"database": str(self.root / "evidence.sqlite"),
+                                          "local_corpus_index": str(index),
+                                          "workspace_root": workspace_root}})
+        self.track("corpus")
+
+    def corpus_proposal(self, *, track="corpus", goal="Purocielo", variants=None, **extra):
+        payload = {"goal": goal, "variants": list(variants or []), "limit": 5}
+        payload.update(extra)
+        return {"track_id": track, "capability": self.CORPUS_RUNNER, "runner": self.CORPUS_RUNNER,
+                "payload": payload, "reason": "search authorized local corpus"}
 
     def adopt_native_offline_legacy_fixture(self, *, budget, prior_charge=0):
         legacy_budget = budget - prior_charge
@@ -367,6 +404,357 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 0)
         self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_remaining"], 0)
         self.assertEqual(evidence.read_bytes(), evidence_before)
+
+    def test_local_corpus_research_runs_zero_cost_persists_provenance_and_replays(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        evidence_before = evidence.read_bytes()
+        proposal = self.corpus_proposal(variants=["ottobre 1944"])
+
+        result = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                    evidence_store=evidence, apply=True)
+
+        outcome = result["outcomes"][0]
+        self.assertEqual(outcome["status"], "SUCCEEDED")
+        self.assertEqual(outcome["budget_charged"], 0)
+        corpus_result = outcome["result"]
+        self.assertEqual(corpus_result["status"], "COMPLETED")
+        self.assertEqual(corpus_result["index_reference"], str(index.resolve()))
+        self.assertEqual(corpus_result["index_fingerprint"], local_corpus.inventory(index)["fingerprint"])
+        self.assertEqual(corpus_result["hits"][0]["document_id"], self.DOCUMENT_ID)
+        self.assertTrue(corpus_result["hits"][0]["checkpoint_provenance"])
+        local_corpus.check_checkpoint(index, corpus_result["local_corpus_checkpoint_id"], evidence)
+        context = build_context_page(self.ledger, "c1")
+        self.assertEqual(context["previous_increment"]["outcomes"][0]["result"], corpus_result)
+        rcp_checkpoint = research_state.resume_campaign(self.ledger, "c1")["checkpoint"]["payload"]
+        self.assertEqual(rcp_checkpoint["outcomes"][0]["result"], corpus_result)
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT state,max_cost FROM rcp_actions").fetchone(),
+                             ("SUCCEEDED", 0))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_budget_reservations").fetchone()[0], 0)
+        self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 0)
+        self.assertEqual(evidence.read_bytes(), evidence_before)
+
+        index_before_replay = index.read_bytes()
+        with patch.object(local_corpus, "research", side_effect=AssertionError("completed action replayed")):
+            replay = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                        evidence_store=evidence, apply=True)
+        self.assertEqual(replay["status"], "REPLAYED")
+        self.assertTrue(replay["idempotent"])
+        self.assertEqual(index.read_bytes(), index_before_replay)
+
+    def test_local_corpus_empty_result_is_no_result_not_an_error(self):
+        _, _, index = self.corpus_index("Testo relativo a un altro luogo senza corrispondenze")
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal(goal="Purocielo")
+
+        result = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                    evidence_store=evidence, apply=True)
+
+        self.assertEqual(result["outcomes"][0]["status"], "NO_RESULT")
+        self.assertEqual(result["outcomes"][0]["result"]["status"], "NO_RESULT")
+        self.assertEqual(result["outcomes"][0]["result"]["hit_count"], 0)
+        self.assertEqual(research_state.audit(self.ledger)["mandates"][0]["budget_used"], 0)
+
+    def test_local_corpus_actions_have_isolated_checkpoints_and_results(self):
+        _, _, index = self.corpus_index("Purocielo documentazione locale")
+        self.corpus_campaign(index)
+        research_state.create_track(self.ledger, track_id="corpus-b", campaign_id="c1",
+                                    question="Purocielo", scope={}, gaps=[], priority=2)
+        evidence = self.evidence_store()
+        proposal_a = self.corpus_proposal(track="corpus", goal="Zzz-not-present")
+        proposal_b = self.corpus_proposal(track="corpus-b", goal="Purocielo")
+
+        first_a = run_campaign_cycle(self.ledger, "c1", [proposal_a], source_registry=self.registry,
+                                     evidence_store=evidence, apply=True)
+        self.assertEqual(first_a["outcomes"][0]["status"], "NO_RESULT")
+        result_a = first_a["outcomes"][0]["result"]
+        result_b = run_campaign_cycle(self.ledger, "c1", [proposal_b], source_registry=self.registry,
+                                      evidence_store=evidence, apply=True)["outcomes"][0]["result"]
+        self.assertEqual(result_b["hit_count"], 1)
+        self.assertNotEqual(result_a["local_corpus_checkpoint_id"], result_b["local_corpus_checkpoint_id"])
+
+        replay_a = run_campaign_cycle(self.ledger, "c1", [proposal_a], source_registry=self.registry,
+                                      evidence_store=evidence, apply=True)
+        self.assertEqual(replay_a["outcomes"][0]["action_state"], "NO_RESULT")
+        self.assertEqual(replay_a["outcomes"][0]["result"]["hit_count"], 0)
+
+    def test_local_corpus_cycle_replay_fails_closed_on_checkpoint_corruption(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        first = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        self.assertEqual(first["outcomes"][0]["status"], "SUCCEEDED")
+        checkpoint_id = first["outcomes"][0]["result"]["local_corpus_checkpoint_id"]
+        with closing(sqlite3.connect(index)) as db, db:
+            db.execute("UPDATE discovery_checkpoints SET digest=? WHERE campaign=?", ("0" * 64, checkpoint_id))
+
+        replay = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                    evidence_store=evidence, apply=True)
+        self.assertNotEqual(replay["status"], "REPLAYED")
+        self.assertEqual(replay["outcomes"][0]["status"], "BLOCKED")
+        self.assertIn("local_corpus_checkpoint_invalid", replay["outcomes"][0]["blockers"])
+
+    def test_local_corpus_replay_rejects_valid_but_replaced_checkpoint(self):
+        _, _, index = self.corpus_index("Purocielo documentazione locale")
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal(goal="Zzz-not-present")
+        first = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        self.assertEqual(first["outcomes"][0]["status"], "NO_RESULT")
+        result = first["outcomes"][0]["result"]
+        local_corpus.research(index, "Purocielo", [], evidence, result["local_corpus_checkpoint_id"], limit=5)
+
+        replay = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                    evidence_store=evidence, apply=True)
+        self.assertNotEqual(replay["status"], "REPLAYED")
+        self.assertEqual(replay["outcomes"][0]["status"], "BLOCKED")
+        self.assertIn("local_corpus_checkpoint_digest_mismatch", replay["outcomes"][0]["blockers"])
+
+    def test_local_corpus_resume_after_checkpoint_does_not_repeat_search(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        finish = research_state.finish_local_action
+        calls = {"count": 0}
+
+        def interrupted_finish(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("fixture interruption after corpus checkpoint")
+            return finish(*args, **kwargs)
+
+        with patch.object(research_state, "finish_local_action", side_effect=interrupted_finish):
+            with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
+                run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        with patch.object(local_corpus, "research", side_effect=AssertionError("search replayed")):
+            resumed = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                          evidence_store=evidence, apply=True)
+        self.assertEqual(resumed["outcomes"][0]["status"], "SUCCEEDED")
+        self.assertEqual(resumed["outcomes"][0]["result"]["hit_count"], 1)
+
+    def test_local_corpus_resume_blocks_if_bound_index_checkpoint_disappears(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        finish = research_state.finish_local_action
+        calls = {"count": 0}
+
+        def interrupted_finish(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("fixture interruption after RCP checkpoint")
+            return finish(*args, **kwargs)
+
+        with patch.object(research_state, "finish_local_action", side_effect=interrupted_finish):
+            with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
+                run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        with closing(sqlite3.connect(index)) as db, db:
+            db.execute("DELETE FROM discovery_checkpoints")
+            db.execute("DELETE FROM discovery_checkpoint_versions")
+        with patch.object(local_corpus, "research", side_effect=AssertionError("checkpoint replayed")):
+            resumed = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                          evidence_store=evidence, apply=True)
+        self.assertEqual(resumed["outcomes"][0]["status"], "BLOCKED")
+        self.assertIn("local_corpus_checkpoint_unavailable", resumed["outcomes"][0]["blockers"])
+
+    def test_local_corpus_checkpoints_are_isolated_by_workspace_and_campaign(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        first = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        first_checkpoint_id = first["outcomes"][0]["result"]["local_corpus_checkpoint_id"]
+
+        self.ledger = self.root / "isolated-research.sqlite"
+        research_state.initialize(self.ledger, create=True)
+        workspace = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="another-fixture-workspace",
+            binding={"kind": "fixture", "ref": "another-ledger"},
+        )
+        self.workspace_id = workspace["workspace_id"]
+        self.corpus_campaign(index)
+        second = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                    evidence_store=evidence, apply=True)
+        second_checkpoint_id = second["outcomes"][0]["result"]["local_corpus_checkpoint_id"]
+
+        self.assertNotEqual(first_checkpoint_id, second_checkpoint_id)
+        self.assertEqual(local_corpus.recover_research(index, first_checkpoint_id, evidence)["checkpoint_count"], 1)
+        self.assertEqual(local_corpus.recover_research(index, second_checkpoint_id, evidence)["checkpoint_count"], 1)
+        with closing(sqlite3.connect(index)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM discovery_checkpoints").fetchone()[0], 2)
+
+    def test_local_corpus_operation_failure_is_distinct_from_empty_result(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        with patch.object(local_corpus, "research", side_effect=RuntimeError("fixture failure")):
+            result = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                        evidence_store=evidence, apply=True)
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["outcomes"][0]["status"], "FAILED")
+        self.assertEqual(result["outcomes"][0]["result"]["status"], "FAILED")
+        self.assertEqual(result["outcomes"][0]["result"]["error_type"], "RuntimeError")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT state,max_cost FROM rcp_actions").fetchone(),
+                             ("FAILED", 0))
+
+    def test_local_corpus_preview_and_missing_evidence_store_do_not_search(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        proposal = self.corpus_proposal()
+        evidence = self.evidence_store()
+        evidence_before = evidence.read_bytes()
+        index_before = index.read_bytes()
+        preview = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                     evidence_store=evidence, apply=False)
+        self.assertEqual(preview["outcomes"][0]["status"], "PREVIEW")
+        self.assertEqual(preview["outcomes"][0]["result"]["status"], "PREVIEW_ONLY")
+        self.assertFalse(preview["persisted"])
+        self.assertEqual(index.read_bytes(), index_before)
+        self.assertEqual(evidence.read_bytes(), evidence_before)
+        self.assertIsNone(research_state.resume_campaign(self.ledger, "c1")["checkpoint"])
+
+        missing_store = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                           evidence_store=None, apply=True)
+        self.assertEqual(missing_store["outcomes"][0]["blockers"], ["bound_evidence_store_unavailable"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+        self.assertEqual(index.read_bytes(), index_before)
+
+    def test_local_corpus_scope_payload_and_fingerprint_fail_closed(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index, allowed=False)
+        evidence = self.evidence_store()
+        result = run_campaign_cycle(self.ledger, "c1", [self.corpus_proposal()],
+                                    source_registry=self.registry, evidence_store=evidence, apply=True)
+        self.assertEqual(result["outcomes"][0]["blockers"], ["mandate_scope_denied"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+
+        # A separate mandate and index verify malformed payload and stale index bindings.
+        self.ledger = self.root / "second-research.sqlite"
+        research_state.initialize(self.ledger, create=True)
+        workspace = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="fixture-workspace-2",
+            binding={"kind": "fixture", "ref": "ledger-2"},
+        )
+        self.workspace_id = workspace["workspace_id"]
+        workspace_root = local_corpus.inventory(index)["settings"]["root"]
+        self.campaign(budget=0, scope={"allowed_runners": [self.CORPUS_RUNNER], "allowed_sources": [],
+                                       "memory": {"database": str(self.root / "evidence.sqlite"),
+                                                  "local_corpus_index": str(index),
+                                                  "workspace_root": workspace_root}},
+                      config={"max_requests": 0,
+                              "memory": {"database": str(self.root / "evidence.sqlite"),
+                                         "local_corpus_index": str(index),
+                                         "workspace_root": workspace_root}})
+        self.track("corpus")
+        invalid = [self.corpus_proposal(variants=["a", "b", "c", "d", "e"]),
+                   self.corpus_proposal(unapproved_field="reject")]
+        stale = self.corpus_proposal(index_fingerprint="0" * 64)
+        for proposal in [*invalid, stale]:
+            outcome = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                         evidence_store=evidence, apply=True)["outcomes"][0]
+            self.assertEqual(outcome["status"], "BLOCKED")
+        with closing(sqlite3.connect(self.ledger)) as db, db:
+            db.execute("UPDATE campaign_mandates SET payload=? WHERE campaign_id='c1'",
+                       (json.dumps({"max_requests": 0,
+                                     "memory": {"database": str(self.root / "evidence.sqlite"),
+                                                "local_corpus_index": str(self.root / "other-index.sqlite"),
+                                                "workspace_root": workspace_root}},
+                                   sort_keys=True),))
+        misbound = run_campaign_cycle(self.ledger, "c1", [self.corpus_proposal()],
+                                      source_registry=self.registry, evidence_store=evidence, apply=True)
+        self.assertEqual(misbound["outcomes"][0]["blockers"], ["local_corpus_index_not_authorized"])
+        with closing(sqlite3.connect(self.ledger)) as db, db:
+            db.execute("UPDATE campaign_mandates SET payload=? WHERE campaign_id='c1'",
+                       (json.dumps({"max_requests": 0,
+                                     "memory": {"database": str(self.root / "other-evidence.sqlite"),
+                                                "local_corpus_index": str(index),
+                                                "workspace_root": workspace_root}}, sort_keys=True),))
+        evidence_mismatch = run_campaign_cycle(self.ledger, "c1", [self.corpus_proposal()],
+                                               source_registry=self.registry, evidence_store=evidence,
+                                               apply=True)
+        self.assertEqual(evidence_mismatch["outcomes"][0]["blockers"],
+                         ["local_corpus_evidence_store_not_authorized"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_budget_reservations").fetchone()[0], 0)
+
+    def test_local_corpus_rejects_campaign_root_outside_mandate_binding(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        with closing(sqlite3.connect(self.ledger)) as db, db:
+            row = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id='m1'").fetchone()
+            mandate_payload = json.loads(row[0])
+            mandate_payload["scope"]["memory"]["workspace_root"] = str(self.root / "other-workspace")
+            db.execute("UPDATE rcp_mandates SET payload_json=? WHERE mandate_id='m1'",
+                       (json.dumps(mandate_payload, sort_keys=True),))
+
+        result = run_campaign_cycle(self.ledger, "c1", [self.corpus_proposal()], source_registry=self.registry,
+                                    evidence_store=evidence, apply=True)
+        self.assertEqual(result["outcomes"][0]["blockers"], ["local_corpus_workspace_not_authorized"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+
+    def test_local_corpus_index_unavailable_and_changed_fingerprint_block(self):
+        _, page, index = self.corpus_index()
+        missing_index = self.root / "missing-index.sqlite"
+        self.corpus_campaign(missing_index)
+        evidence = self.evidence_store()
+        missing = run_campaign_cycle(self.ledger, "c1", [self.corpus_proposal()],
+                                     source_registry=self.registry, evidence_store=evidence, apply=True)
+        self.assertEqual(missing["outcomes"][0]["status"], "BLOCKED")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+
+        self.ledger = self.root / "third-research.sqlite"
+        research_state.initialize(self.ledger, create=True)
+        workspace = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="fixture-workspace-3",
+            binding={"kind": "fixture", "ref": "ledger-3"},
+        )
+        self.workspace_id = workspace["workspace_id"]
+        workspace_root = local_corpus.inventory(index)["settings"]["root"]
+        self.campaign(budget=0, scope={"allowed_runners": [self.CORPUS_RUNNER], "allowed_sources": [],
+                                       "memory": {"database": str(self.root / "evidence.sqlite"),
+                                                  "local_corpus_index": str(index),
+                                                  "workspace_root": workspace_root}},
+                      config={"max_requests": 0,
+                              "memory": {"database": str(self.root / "evidence.sqlite"),
+                                         "local_corpus_index": str(index),
+                                         "workspace_root": workspace_root}})
+        self.track("corpus")
+        proposal = self.corpus_proposal()
+        first = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        self.assertEqual(first["outcomes"][0]["status"], "SUCCEEDED")
+        page.write_text(json.dumps({
+            "@type": "ProcessedDocumentText", "source_document_id": self.DOCUMENT_ID,
+            "transcription_method": "fixture_ocr_unreviewed", "text": "updated local index content",
+            "text_sha256": hashlib.sha256(b"updated local index content").hexdigest(),
+            "review_status": "unreviewed",
+        }), encoding="utf-8")
+        local_corpus.update(page.parents[1], index)
+
+        changed = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                     evidence_store=evidence, apply=True)
+        self.assertEqual(changed["outcomes"][0]["status"], "BLOCKED")
+        self.assertEqual(changed["outcomes"][0]["result"]["status"], "BLOCKED")
+        self.assertTrue(any("fingerprint" in item for item in changed["outcomes"][0]["result"]["blockers"]))
 
     def test_missing_document_or_store_blocks_before_action_creation(self):
         self.campaign(budget=0, scope={"allowed_runners": [self.DOCUMENT_RUNNER], "allowed_sources": []})

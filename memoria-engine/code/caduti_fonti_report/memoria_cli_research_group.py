@@ -233,6 +233,8 @@ def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, object
         database, campaign_id=campaign_id, mandate_id=mandate_id, parent_campaign_id=None,
         config={"objective_ref": payload["objective_ref"], "mandate_revision": 1,
                 "max_requests": budget,
+                **({"memory": payload["scope"]["memory"]} if isinstance(payload.get("scope"), dict)
+                   and isinstance(payload["scope"].get("memory"), dict) else {}),
                 "source": "persisted_mandate_start"}, max_attempts=budget,
     )
     for lane, question, gaps, priority in (
@@ -258,15 +260,25 @@ def _prompt_consent_identity(workspace_id: str, prompt: str) -> tuple[str, str, 
     return prompt_sha, consent_ref, mandate_id
 
 
-def _prompt_consent_scope(objective: str, prompt: str) -> dict:
+def _prompt_consent_scope(objective: str, prompt: str, *, root: Path | None = None,
+                          binding: dict | None = None) -> dict:
     """Record the exact query supplied by this consent; legacy scopes are not inherited."""
     prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
     sources = {"open_library": "campaign-run", "google_books": "google-books-search",
                "internet_archive": "archive-title-search"}
-    return {"allowed_sources": list(sources), "allowed_runners": [*sources.values(),
-            "local-deduplicate", "local-evidence-document"],
-            "manual_queries": {source_id: [objective] for source_id in sources},
-            "consent_provenance": {"kind": "user_prompt", "sha256": prompt_sha}}
+    scope = {"allowed_sources": list(sources), "allowed_runners": [*sources.values(),
+             "local-deduplicate", "local-evidence-document"],
+             "manual_queries": {source_id: [objective] for source_id in sources},
+             "consent_provenance": {"kind": "user_prompt", "sha256": prompt_sha}}
+    evidence_ref = binding.get("evidence_store_database") if isinstance(binding, dict) else None
+    if root is not None and isinstance(evidence_ref, str) and evidence_ref.strip():
+        workspace_root = Path(root).expanduser().resolve()
+        scope["allowed_runners"].append("local-corpus-research")
+        scope["memory"] = {"database": str(Path(evidence_ref).expanduser().resolve()),
+                           "workspace_root": str(workspace_root),
+                           "local_corpus_index": str((workspace_root / "derived_indexes" /
+                                                       "ocr-search.sqlite").resolve())}
+    return scope
 
 
 def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budget: int,
@@ -302,7 +314,7 @@ def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budge
         return {"status": "BLOCKED", "blockers": ["research_state_audit_failed"],
                 "dispatch_allowed": False}
     prompt_sha, consent_ref, mandate_id = _prompt_consent_identity(workspace_id, prompt)
-    scope = _prompt_consent_scope(objective, prompt)
+    scope = _prompt_consent_scope(objective, prompt, root=root, binding=binding)
     # Compatibility with mandates created before workspace binding was added to
     # the deterministic ID. Reuse only the row derived from this exact prompt;
     # _start_campaign_from_persisted_mandate verifies its persisted workspace,
@@ -324,6 +336,20 @@ def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budge
             root, database, objective=objective, budget=budget,
             mandate_id=previous_prompt_mandate_id, consent_ref=consent_ref, scope=None,
         )
+    if current_prompt_mandate_exists:
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            stored_scope_row = db.execute(
+                "SELECT payload_json FROM rcp_mandates WHERE mandate_id=? AND workspace_id=?",
+                (mandate_id, workspace_id),
+            ).fetchone()
+        if stored_scope_row:
+            try:
+                stored_scope = json.loads(stored_scope_row[0]).get("scope")
+                if isinstance(stored_scope, dict):
+                    scope = stored_scope
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return {"status": "BLOCKED", "blockers": ["persisted_mandate_scope_invalid"],
+                        "dispatch_allowed": False}
     registered = research_state.create_mandate(
         database, mandate_id=mandate_id, workspace_id=workspace_id,
         objective_ref=objective, consent_ref=consent_ref,
@@ -482,15 +508,23 @@ def _run_prompt(args) -> dict:
     if proposal_validation.get("status") != "VALIDATED_FOR_REVIEW":
         return proposal_validation
     evidence_store = None
-    if any(isinstance(item, dict) and item.get("runner") == "local-evidence-document" for item in actions):
+    if any(isinstance(item, dict) and item.get("runner") in {
+            "local-evidence-document", "local-corpus-research"} for item in actions):
         binding = _resolved_workspace_binding(root)
+        ledger_ref = binding.get("research_state_database") if binding else None
         evidence_ref = binding.get("evidence_store_database") if binding else None
-        if not isinstance(evidence_ref, str):
-            return {"status": "BLOCKED", "blockers": ["evidence_store_binding_missing"],
+        if not isinstance(ledger_ref, str) or not isinstance(evidence_ref, str):
+            return {"status": "BLOCKED", "blockers": ["workspace_database_binding_missing"],
                     "dispatch_allowed": False}
+        bound_ledger = Path(ledger_ref).expanduser().resolve()
         evidence_store = Path(evidence_ref).expanduser().resolve()
-        if not evidence_store.is_relative_to(root) or not evidence_store.is_file():
-            return {"status": "BLOCKED", "blockers": ["evidence_store_binding_invalid"],
+        requested_ledger = Path(database).expanduser().resolve()
+        if (not bound_ledger.is_relative_to(root) or not evidence_store.is_relative_to(root)
+                or bound_ledger == evidence_store or requested_ledger != bound_ledger
+                or not bound_ledger.is_file() or not evidence_store.is_file()
+                or not research_state.workspace_binding_matches(
+                    bound_ledger, provider="local", workspace_ref=str(root), binding=binding)):
+            return {"status": "BLOCKED", "blockers": ["workspace_database_binding_invalid"],
                     "dispatch_allowed": False}
     state = research_state.resume_campaign(database, campaign_id)
     authorization_ref = _persisted_authorization_ref(database, state["mandate_id"])
@@ -980,7 +1014,9 @@ def _run(args) -> int:
                     resumed = _start_campaign_from_persisted_mandate(
                         root, database, objective=objective, budget=requested_budget,
                         mandate_id=mandate_id, consent_ref=consent_ref,
-                        scope=_prompt_consent_scope(objective, args.prompt),
+                        scope=_prompt_consent_scope(
+                            objective, args.prompt, root=root, binding=_resolved_workspace_binding(root),
+                        ),
                     )
                 if resumed.get("status") == "BLOCKED" or resumed.get("blockers"):
                     result = {"status": "BLOCKED", "blockers": resumed.get("blockers", ["campaign_unavailable"]),
@@ -1040,7 +1076,8 @@ def _run(args) -> int:
                 proposals = actions
             evidence_store = None
             if isinstance(proposals, list) and any(
-                    isinstance(item, dict) and item.get("runner") == "local-evidence-document"
+                    isinstance(item, dict) and item.get("runner") in {
+                        "local-evidence-document", "local-corpus-research"}
                     for item in proposals):
                 root = resolve_data_root().path.resolve()
                 binding = _resolved_workspace_binding(root)
