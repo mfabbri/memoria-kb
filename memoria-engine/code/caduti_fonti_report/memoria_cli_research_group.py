@@ -174,8 +174,9 @@ def _prompt_scope(prompt: str) -> tuple[str, int]:
 
 
 def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, objective: str,
-                                           budget: int) -> dict:
-    """Start an RCP campaign only inside an existing, exactly matching mandate."""
+                                           budget: int, mandate_id: str,
+                                           consent_ref: str, scope: dict | None) -> dict:
+    """Start or resume one exact mandate without selecting another mandate by similarity."""
     root = Path(root).expanduser().resolve()
     database = Path(database).expanduser().resolve()
     if not database.is_relative_to(root):
@@ -200,25 +201,27 @@ def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, object
         ).fetchall()
         legacy_adoptions = {row[0] for row in db.execute("SELECT campaign_id FROM rcp_legacy_adoptions")}
     candidates = []
-    def protected_legacy_id(value: str) -> bool:
-        return bool({"r23", "r24", "r25"}.intersection(re.split(r"[^a-z0-9]+", value.casefold())))
-
-    for mandate_id, payload_json, limit, status, bound_workspace in mandates:
+    for candidate_id, payload_json, limit, status, bound_workspace in mandates:
         payload = json.loads(payload_json)
         saved_objective = payload.get("objective_ref", "")
-        if (not protected_legacy_id(mandate_id) and bound_workspace == workspace_id and limit == budget
-                and objective.casefold() in str(saved_objective).casefold()
+        if (candidate_id == mandate_id and bound_workspace == workspace_id and limit == budget
+                and objective == saved_objective
+                and payload.get("consent_ref") == consent_ref
+                and (scope is None or payload.get("scope") == scope)
                 and status in {"active", "paused"}):
-            mandate_campaigns = [item[0] for item in campaigns if item[1] == mandate_id]
-            if any(campaign_id in legacy_adoptions or protected_legacy_id(campaign_id)
-                   for campaign_id in mandate_campaigns):
+            mandate_campaigns = [item[0] for item in campaigns if item[1] == candidate_id]
+            if any(campaign_id in legacy_adoptions for campaign_id in mandate_campaigns):
                 continue
             campaigns_for_mandate = mandate_campaigns
-            candidates.append((mandate_id, payload, status, campaigns_for_mandate))
+            candidates.append((candidate_id, payload, status, campaigns_for_mandate))
     if len(candidates) != 1:
         return {"status": "BLOCKED", "blockers": ["persisted_mandate_missing_or_ambiguous"],
                 "matching_mandates": len(candidates), "dispatch_allowed": False}
     mandate_id, payload, mandate_status, campaigns_for_mandate = candidates[0]
+    if len(campaigns_for_mandate) > 1:
+        return {"status": "BLOCKED", "blockers": ["mandate_campaign_ambiguous"],
+                "mandate_id": mandate_id, "campaign_count": len(campaigns_for_mandate),
+                "dispatch_allowed": False}
     if campaigns_for_mandate:
         return research_state.resume_campaign(database, campaigns_for_mandate[0])
     if mandate_status != "active":
@@ -246,18 +249,23 @@ def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, object
     return research_state.resume_campaign(database, campaign_id)
 
 
-def _prompt_consent_scope(objective: str, prompt: str,
-                          historical_queries: dict[str, list[str]] | None = None,
-                          historical_query_sources: dict[str, list[str]] | None = None) -> dict:
-    """Record only the exact objective query contained in the user's prompt."""
+def _prompt_consent_identity(workspace_id: str, prompt: str) -> tuple[str, str, str]:
+    """Bind a prompt consent to one workspace without colliding across workspaces."""
+    prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    consent_ref = "user-prompt-sha256:" + prompt_sha
+    mandate_sha = hashlib.sha256((workspace_id + "\n" + consent_ref).encode("utf-8")).hexdigest()
+    mandate_id = "mandate:workspace-prompt-sha256:" + mandate_sha[:32]
+    return prompt_sha, consent_ref, mandate_id
+
+
+def _prompt_consent_scope(objective: str, prompt: str) -> dict:
+    """Record the exact query supplied by this consent; legacy scopes are not inherited."""
     prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
     sources = {"open_library": "campaign-run", "google_books": "google-books-search",
                "internet_archive": "archive-title-search"}
     return {"allowed_sources": list(sources), "allowed_runners": [*sources.values(),
             "local-deduplicate", "local-evidence-document"],
-            "manual_queries": {source_id: list(dict.fromkeys(
-                [objective, *(historical_queries or {}).get(source_id, [])])) for source_id in sources},
-            "historical_query_provenance": historical_query_sources or {},
+            "manual_queries": {source_id: [objective] for source_id in sources},
             "consent_provenance": {"kind": "user_prompt", "sha256": prompt_sha}}
 
 
@@ -293,56 +301,43 @@ def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budge
     if audit.get("status") not in {"GO", "READY_OFFLINE"}:
         return {"status": "BLOCKED", "blockers": ["research_state_audit_failed"],
                 "dispatch_allowed": False}
-    resumed = _start_campaign_from_persisted_mandate(root, database, objective=objective, budget=budget)
-    if resumed.get("status") != "BLOCKED" or resumed.get("blockers") != ["persisted_mandate_missing_or_ambiguous"]:
-        return resumed
-    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        existing_active = [row[0] for row in db.execute(
-            "SELECT mandate_id FROM rcp_mandates WHERE status IN ('active','paused')")]
-        historical_payloads = db.execute(
-            "SELECT mandate_id,payload_json FROM rcp_mandates WHERE status='paused' "
-            "AND mandate_id IN ('R23','R24','R25')").fetchall()
-    if any(not {"r23", "r24", "r25"}.intersection(re.split(r"[^a-z0-9]+", item.casefold()))
-           for item in existing_active):
-        return resumed
-    native_sources = {"open_library": "campaign-run", "google_books": "google-books-search",
-                      "internet_archive": "archive-title-search"}
-    historical_queries: dict[str, list[str]] = {}
-    historical_query_sources: dict[str, list[str]] = {}
-    for historical_mandate_id, payload_json in historical_payloads:
-        payload = json.loads(payload_json)
-        if objective.casefold() not in str(payload.get("objective_ref", "")).casefold():
-            continue
-        scope = payload.get("scope", {})
-        if not isinstance(scope, dict):
-            continue
-        allowed_sources = scope.get("allowed_sources", [])
-        allowed_runners = scope.get("allowed_runners", [])
-        queries = scope.get("manual_queries", {})
-        if not isinstance(queries, dict):
-            continue
-        for source_id, values in queries.items():
-            if (source_id not in native_sources or source_id not in allowed_sources
-                    or native_sources[source_id] not in allowed_runners or not isinstance(values, list)):
-                continue
-            accepted = [item for item in values if isinstance(item, str) and item.strip() == item
-                        and objective.casefold() in item.casefold()]
-            historical_queries.setdefault(source_id, []).extend(accepted)
-            if accepted:
-                historical_query_sources.setdefault(source_id, []).append(historical_mandate_id)
-    prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-    mandate_id = "mandate:prompt-sha256:" + prompt_sha[:32]
+    prompt_sha, consent_ref, mandate_id = _prompt_consent_identity(workspace_id, prompt)
+    scope = _prompt_consent_scope(objective, prompt)
+    # Compatibility with mandates created before workspace binding was added to
+    # the deterministic ID. Reuse only the row derived from this exact prompt;
+    # _start_campaign_from_persisted_mandate verifies its persisted workspace,
+    # objective, consent and budget before it can resume.
+    previous_prompt_mandate_id = "mandate:prompt-sha256:" + prompt_sha[:32]
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        previous_prompt_mandate_exists = db.execute(
+            "SELECT 1 FROM rcp_mandates WHERE mandate_id=? AND workspace_id=?",
+            (previous_prompt_mandate_id, workspace_id),
+        ).fetchone()
+        current_prompt_mandate_exists = db.execute(
+            "SELECT 1 FROM rcp_mandates WHERE mandate_id=? AND workspace_id=?", (mandate_id, workspace_id)
+        ).fetchone()
+    if previous_prompt_mandate_exists and current_prompt_mandate_exists:
+        return {"status": "BLOCKED", "blockers": ["prompt_mandate_identity_ambiguous"],
+                "dispatch_allowed": False}
+    if previous_prompt_mandate_exists:
+        return _start_campaign_from_persisted_mandate(
+            root, database, objective=objective, budget=budget,
+            mandate_id=previous_prompt_mandate_id, consent_ref=consent_ref, scope=None,
+        )
     registered = research_state.create_mandate(
         database, mandate_id=mandate_id, workspace_id=workspace_id,
-        objective_ref=objective, consent_ref="user-prompt-sha256:" + prompt_sha,
-        scope=_prompt_consent_scope(objective, prompt, historical_queries, historical_query_sources),
+        objective_ref=objective, consent_ref=consent_ref,
+        scope=scope,
         budget_limit=budget,
-        actor="codex-user-prompt",
+        actor="research-run-user-prompt",
     )
     if registered.get("status") not in {"created", "already_registered"}:
         return {"status": "BLOCKED", "blockers": ["prompt_consent_registration_failed"],
                 "dispatch_allowed": False}
-    return _start_campaign_from_persisted_mandate(root, database, objective=objective, budget=budget)
+    return _start_campaign_from_persisted_mandate(
+        root, database, objective=objective, budget=budget,
+        mandate_id=mandate_id, consent_ref=consent_ref, scope=scope,
+    )
 
 
 def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dict:
@@ -414,9 +409,12 @@ def _run_prompt(args) -> dict:
                                                    "budget_requested": requested_budget},
                                        "dispatch_allowed": False},
                 "dispatch_allowed": False}
-    if campaign_id and {"r23", "r24", "r25"}.intersection(re.split(r"[^a-z0-9]+", campaign_id.casefold())):
-        return {"status": "BLOCKED", "blockers": ["protected_historical_campaign"],
-                "dispatch_allowed": False}
+    if campaign_id and Path(database).is_file():
+        with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            adopted = db.execute("SELECT 1 FROM rcp_legacy_adoptions WHERE campaign_id=?", (campaign_id,)).fetchone()
+        if adopted:
+            return {"status": "BLOCKED", "blockers": ["legacy_adopted_campaign_not_resumable"],
+                    "dispatch_allowed": False}
     resumed = (research_state.resume_campaign(database, campaign_id) if campaign_id else
                _ensure_prompt_campaign(root, database, objective=objective,
                                        budget=requested_budget, prompt=args.prompt))
@@ -424,9 +422,6 @@ def _run_prompt(args) -> dict:
         return {"status": "BLOCKED", "blockers": resumed.get("blockers", ["campaign_unavailable"]),
                 "dispatch_allowed": False}
     campaign_id = resumed["campaign_id"]
-    if {"r23", "r24", "r25"}.intersection(re.split(r"[^a-z0-9]+", resumed["mandate_id"].casefold())):
-        return {"status": "BLOCKED", "blockers": ["protected_historical_mandate"],
-                "dispatch_allowed": False}
     with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         adopted = db.execute("SELECT 1 FROM rcp_legacy_adoptions WHERE campaign_id=?", (campaign_id,)).fetchone()
     if adopted:
@@ -979,8 +974,13 @@ def _run(args) -> int:
                 if campaign_id:
                     resumed = research_state.resume_campaign(database, campaign_id)
                 else:
+                    root = resolve_data_root().path.resolve()
+                    workspace_id = research_state.stable_workspace_id("local", str(root))
+                    _, consent_ref, mandate_id = _prompt_consent_identity(workspace_id, args.prompt)
                     resumed = _start_campaign_from_persisted_mandate(
-                        resolve_data_root().path, database, objective=objective, budget=requested_budget,
+                        root, database, objective=objective, budget=requested_budget,
+                        mandate_id=mandate_id, consent_ref=consent_ref,
+                        scope=_prompt_consent_scope(objective, args.prompt),
                     )
                 if resumed.get("status") == "BLOCKED" or resumed.get("blockers"):
                     result = {"status": "BLOCKED", "blockers": resumed.get("blockers", ["campaign_unavailable"]),
