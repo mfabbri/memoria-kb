@@ -877,10 +877,15 @@ def clone(index: Path, destination: Path) -> dict:
     return {"index": str(destination), "status": "copied"}
 
 
-def research(index: Path, goal: str, variants: list[str], database: Path | None, campaign: str) -> dict:
+def research(index: Path, goal: str, variants: list[str], database: Path | None, campaign: str, *,
+             limit: int | None = None) -> dict:
     """Compare local hits with existing evidence; checkpoint only in the derived index."""
+    if limit is not None and (type(limit) is not int or not 1 <= limit <= 20):
+        raise ValueError("Research result limit must be between 1 and 20")
     queries = expand_queries(index, [goal, *variants])
-    result = search(index, queries)
+    result = search(index, queries, limit=limit) if limit is not None else search(index, queries)
+    if limit is not None:
+        result["hits"] = result["hits"][:limit]
     known = {}
     if database:
         if not database.is_file() or database.resolve() == index.resolve():

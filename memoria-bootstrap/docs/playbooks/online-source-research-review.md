@@ -95,6 +95,20 @@ Il campo `evidence_memory.records` indica gli identificativi e gli stati dei
 record già collegati al documento, da consultare prima della riconciliazione.
 I checkpoint successivi dello stesso mandato conservano anche le versioni precedenti.
 
+Nel ciclo RCP l'host può proporre `local-corpus-research` con payload rigoroso
+`{"goal":"...","variants":["..."],"limit":10}`. `goal` è obbligatorio;
+`variants` è una lista di massimo quattro stringhe; `limit` è facoltativo e va
+da 1 a 20 (default 10). Sono accettati solo questi campi, con un eventuale
+`index_fingerprint` SHA-256 per fissare l'inventario atteso. Il mandato deve
+autorizzare il runner e fissare `memory.local_corpus_index` e
+`memory.workspace_root`; la configurazione campagna lega gli stessi valori e
+`memory.database` all'Evidence Store del workspace. Il runner usa l'indice
+esistente senza rete né scritture canoniche, addebita costo esterno zero e
+salva un checkpoint separato per azione. I risultati e la provenance tornano
+nel contesto RCP successivo. Risultato vuoto, indice indisponibile e errore
+operativo restano esiti distinti; il resume verifica fingerprint e digest
+prima di restituire risultati già persistiti.
+
 Il mandato `config.memory.local_corpus_index` indica l'indice. Il dispatch
 governato richiede un checkpoint locale aggiornato per lo stesso mandato e
 lo stesso Evidence Store. Un'eccezione motivata deve essere registrata nel

@@ -18,7 +18,8 @@ _ACTION_STATES = {"PROPOSED", "VALIDATED", "READY", "RESERVED", "EXECUTING", "RE
                   "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _ATTEMPT_STATES = {"RESERVED", "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _TERMINAL_ATTEMPT_STATES = _ATTEMPT_STATES - {"RESERVED"}
-_LOCAL_ACTIONS = {"local-deduplicate", "local-evidence-document"}
+_LOCAL_CORPUS_ACTION = "local-corpus-research"
+_LOCAL_ACTIONS = {"local-deduplicate", "local-evidence-document", _LOCAL_CORPUS_ACTION}
 
 
 def _json(value: object) -> str:
@@ -489,14 +490,28 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
         if runner == "local-deduplicate":
             if capability != runner or not isinstance(payload.get("items"), list) or payload.get("source_id"):
                 raise ValueError("Invalid deterministic local action")
-        elif (capability != runner or set(payload) != {"source_document_id"}
-              or not isinstance(payload.get("source_document_id"), str)
-              or not payload["source_document_id"].strip()
-              or payload["source_document_id"] != payload["source_document_id"].strip()
-              or len(payload["source_document_id"]) > 512
-              or "://" in payload["source_document_id"] or "/" in payload["source_document_id"]
-              or "\\" in payload["source_document_id"]):
-            raise ValueError("Invalid local document action")
+        elif runner == "local-evidence-document":
+            document_id = payload.get("source_document_id")
+            if (capability != runner or set(payload) != {"source_document_id"}
+                    or not isinstance(document_id, str) or not document_id.strip()
+                    or document_id != document_id.strip() or len(document_id) > 512
+                    or "://" in document_id or "/" in document_id or "\\" in document_id):
+                raise ValueError("Invalid local document action")
+        else:
+            goal, variants, limit = payload.get("goal"), payload.get("variants"), payload.get("limit", 10)
+            fingerprint = payload.get("index_fingerprint")
+            if (capability != runner or not {"goal", "variants"}.issubset(payload)
+                    or not set(payload).issubset({"goal", "variants", "limit", "index_fingerprint"})
+                    or not isinstance(goal, str) or not goal or goal != goal.strip() or len(goal) > 500
+                    or "\x00" in goal or not isinstance(variants, list) or len(variants) > 4
+                    or any(not isinstance(item, str) or not item or item != item.strip()
+                           or len(item) > 500 or "\x00" in item for item in variants)
+                    or len(set(variants)) != len(variants)
+                    or type(limit) is not int or not 1 <= limit <= 20
+                    or (fingerprint is not None and
+                        (not isinstance(fingerprint, str) or len(fingerprint) != 64
+                         or any(char not in "0123456789abcdef" for char in fingerprint)))):
+                raise ValueError("Invalid local corpus research action")
         cost = 0
     else:
         from .bibliographic_discovery import bounded_runner_cost
@@ -536,13 +551,14 @@ def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: st
     with closing(_database(path)) as db:
         db.execute("BEGIN IMMEDIATE")
         _initialized(db)
-        row = db.execute("SELECT a.payload_sha256,a.state,a.runner,a.payload_json,m.payload_json "
+        row = db.execute("SELECT a.payload_sha256,a.state,a.runner,a.payload_json,m.payload_json,cm.payload "
                          "FROM rcp_actions a JOIN rcp_tracks t ON t.track_id=a.track_id "
                          "JOIN rcp_campaigns c ON c.campaign_id=t.campaign_id "
+                         "JOIN campaign_mandates cm ON cm.campaign_id=c.campaign_id "
                          "JOIN rcp_mandates m ON m.mandate_id=c.mandate_id WHERE a.action_id=?", (action_id,)).fetchone()
         if not row:
             raise ValueError("Unknown action")
-        payload_sha, state, runner, payload_json, mandate_json = row
+        payload_sha, state, runner, payload_json, mandate_json, campaign_config_json = row
         if payload_sha != expected_payload_sha256:
             raise ValueError("Action payload changed after validation")
         mandate = json.loads(mandate_json)
@@ -561,6 +577,34 @@ def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: st
                     or document_id != document_id.strip() or "://" in document_id
                     or "/" in document_id or "\\" in document_id):
                 raise ValueError("Local document action is outside persisted mandate scope")
+        elif runner == _LOCAL_CORPUS_ACTION:
+            memory = scope.get("memory")
+            try:
+                campaign_memory = json.loads(campaign_config_json).get("memory", {})
+            except (TypeError, ValueError, json.JSONDecodeError):
+                campaign_memory = {}
+            index_ref = memory.get("local_corpus_index") if isinstance(memory, dict) else None
+            database_ref = memory.get("database") if isinstance(memory, dict) else None
+            workspace_ref = memory.get("workspace_root") if isinstance(memory, dict) else None
+            configured_index = (campaign_memory.get("local_corpus_index")
+                                if isinstance(campaign_memory, dict) else None)
+            configured_database = campaign_memory.get("database") if isinstance(campaign_memory, dict) else None
+            configured_workspace = campaign_memory.get("workspace_root") if isinstance(campaign_memory, dict) else None
+            binding_matches = False
+            if all(isinstance(item, str) and item.strip() for item in
+                   (index_ref, database_ref, workspace_ref, configured_index, configured_database, configured_workspace)):
+                try:
+                    paths = [Path(item).expanduser() for item in
+                             (index_ref, database_ref, workspace_ref, configured_index,
+                              configured_database, configured_workspace)]
+                    binding_matches = (all(path.is_absolute() for path in paths)
+                                       and paths[0].resolve() == paths[3].resolve()
+                                       and paths[1].resolve() == paths[4].resolve()
+                                       and paths[2].resolve() == paths[5].resolve())
+                except (OSError, ValueError):
+                    binding_matches = False
+            if runner not in allowed_runners or not isinstance(memory, dict) or not binding_matches:
+                raise ValueError("Local corpus action is outside persisted mandate scope")
         elif runner not in allowed_runners or not source_id or source_id not in allowed_sources:
             raise ValueError("Action is outside persisted mandate scope")
         if state == "READY":
