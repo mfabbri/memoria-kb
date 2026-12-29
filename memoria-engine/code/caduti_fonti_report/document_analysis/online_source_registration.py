@@ -347,6 +347,87 @@ def register_online_source_document(
             "source_document": asdict(source), "run_id": run_id}
 
 
+def register_public_consultation_capture(
+    *, database_path: Path, source_id: str, document_id: str, title: str, url: str,
+    access_date: str, capture_path: Path, sources_registry: Path | None = None,
+    timestamp: str,
+) -> dict[str, Any]:
+    """Append one hash-bound RCP public consultation capture to the Evidence Store."""
+    source_id, document_id, title, url = (_required(source_id, "source_id"),
+                                          _required(document_id, "document_id"),
+                                          _required(title, "title"), _required(url, "url"))
+    try:
+        date.fromisoformat(access_date)
+    except (TypeError, ValueError) as error:
+        raise ValueError("access_date must use YYYY-MM-DD.") from error
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("Online SourceDocument URL must be an absolute HTTPS URL.")
+    capture = Path(capture_path).resolve(strict=True)
+    if not capture.is_file():
+        raise ValueError("Consultation capture must be a regular local file.")
+    digest = hashlib.sha256(capture.read_bytes()).hexdigest()
+    source = SourceDocument(
+        document_id=document_id, source_id=source_id, title=title, url=url,
+        access_date=access_date, media_type="text/html", local_path=str(capture),
+        content_hash=digest,
+        metadata={"source_registry_id": source_id, "registration_method": "rcp_public_consultation",
+                  "capture_status": "complete", "full_page_archived": "true",
+                  "review_status": "unreviewed", "claim_eligible": False,
+                  "content_hash_kind": "sha256_captured_utf8"},
+    )
+    _validate_registry_source(source_id, sources_registry or resolve_source_registry_path())
+    database_path = Path(database_path)
+    if not database_path.is_file():
+        raise ValueError("Operational SQLite database must already exist; registration will not create it.")
+    run_id = "source-registration-" + document_id
+    run = SearchRun(
+        run_id=run_id, timestamp=timestamp, input_file=str(capture), source_ids=[source_id],
+        parameters={"operation": "register-rcp-public-consultation-capture"},
+        metadata={"document_id": document_id, "source_registry_id": source_id,
+                  "content_sha256": digest, "review_status": "unreviewed"},
+    )
+    columns = {"document_id", "run_id", "source_id", "title", "url", "access_date",
+               "local_path", "content_hash", "payload_json"}
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("BEGIN IMMEDIATE")
+        present = {row[1] for row in connection.execute("PRAGMA table_info(source_documents)")}
+        if not columns.issubset(present):
+            raise ValueError("Operational database has no compatible source_documents table.")
+        existing = connection.execute(
+            "SELECT payload_json FROM source_documents WHERE document_id=?", (document_id,)
+        ).fetchone()
+        if existing:
+            stored = json.loads(existing[0])
+            if stored != asdict(source):
+                raise ValueError("SourceDocument ID exists with different capture; refusing overwrite.")
+            connection.rollback()
+            return {"status": "already_registered", "apply": True,
+                    "database_path": str(database_path.resolve()),
+                    "source_document": stored, "run_id": run_id}
+        if connection.execute("SELECT 1 FROM search_runs WHERE run_id=?", (run_id,)).fetchone():
+            raise ValueError("Registration run ID exists without its SourceDocument; refusing overwrite.")
+        def encode(value: Any) -> str:
+            return json.dumps(value, ensure_ascii=False, sort_keys=True)
+        connection.execute(
+            "INSERT INTO search_runs (run_id,timestamp,input_file,source_ids_json,parameters_json,metadata_json,payload_json) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (run.run_id, run.timestamp, run.input_file, encode(run.source_ids), encode(run.parameters),
+             encode(run.metadata), encode(asdict(run))),
+        )
+        connection.execute(
+            "INSERT INTO source_documents (document_id,run_id,source_id,title,url,access_date,local_path,content_hash,payload_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (source.document_id, run.run_id, source.source_id, source.title, source.url, source.access_date,
+             source.local_path, source.content_hash, encode(asdict(source))),
+        )
+        connection.commit()
+    return {"status": "registered", "apply": True,
+            "database_path": str(database_path.resolve()),
+            "source_document": asdict(source), "run_id": run_id}
+
+
 def _validate_registry_source(source_id: str, registry_path: Path) -> None:
     if not registry_path.is_file():
         raise ValueError("Source registry file does not exist.")

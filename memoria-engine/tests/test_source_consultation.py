@@ -163,6 +163,22 @@ class ConsultationTests(unittest.TestCase):
         self.run_plan(plan("a"), http=Mock(return_value="ok"), browser=browser)
         browser.assert_not_called()
 
+    def test_hash_bound_capture_recovers_content_without_repeating_request(self):
+        capture = self.ledger.with_name("capture.html")
+        http = Mock(return_value="<html><body>fixture text</body></html>")
+        first = self.run_plan(plan("a", browser=False, budget=1), http=http, capture_path=capture)
+        self.assertEqual(first["results"][0]["status"], "success")
+        expected = capture.read_text(encoding="utf-8")
+        recovered = self.run_plan(plan("a", browser=False, budget=1), http=http, capture_path=capture)
+        self.assertEqual(recovered["results"][0]["status"], "success")
+        self.assertTrue(recovered["results"][0]["recovered_capture"])
+        self.assertEqual(recovered["results"][0]["content"], expected)
+        self.assertEqual(recovered["requests_used"], 1)
+        http.assert_called_once()
+        capture.write_text("tampered", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.run_plan(plan("a", browser=False, budget=1), http=http, capture_path=capture)
+
     def test_existing_detail_helper_does_not_bypass_http_denial(self):
         error = HTTPError("https://example.test/a", 403, "denied", {}, io.BytesIO())
         with patch("caduti_fonti_report.connectors.storia_memoria_bo_executor.secure_urlopen", side_effect=error):

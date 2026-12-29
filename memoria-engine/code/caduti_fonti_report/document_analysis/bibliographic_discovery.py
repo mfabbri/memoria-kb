@@ -429,6 +429,12 @@ def guarded_dispatch(db_path: Path, campaign_id: str, attempt_id: str, runner: s
 
 def bounded_runner_cost(runner: str, payload: dict) -> int:
     """Conservative bounds in external operations, including secondary calls."""
+    if runner == "rcp-public-document-acquire":
+        if (not isinstance(payload, dict) or set(payload) != {"source_id", "url", "title"}
+                or not all(isinstance(payload.get(key), str) and payload[key].strip()
+                           for key in ("source_id", "url", "title"))):
+            raise ValueError("One explicitly bound public document is required")
+        return 1
     if runner == "route":
         if not payload.get("execute_live") or not payload.get("live_authorized"):
             return 0

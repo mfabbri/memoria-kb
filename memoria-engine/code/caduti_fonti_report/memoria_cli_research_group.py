@@ -290,6 +290,21 @@ def _prompt_consent_scope(objective: str, prompt: str, *, root: Path | None = No
              "local-deduplicate", "local-evidence-document"],
              "manual_queries": {source_id: [objective] for source_id in sources},
              "consent_provenance": {"kind": "user_prompt", "sha256": prompt_sha}}
+    document_source_match = re.search(
+        r"^\s*document\s+sources\s*:\s*([a-z0-9_, -]+)\s*$", prompt,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if document_source_match:
+        selected = [item.strip() for item in re.split(r"[,\s]+", document_source_match.group(1)) if item.strip()]
+        if not selected or len(selected) != len(set(selected)):
+            raise ValueError("Document source authorization must list distinct registry source IDs")
+        from .source_consultation import _policies
+        policies = _policies()
+        if any(source_id not in policies for source_id in selected):
+            raise ValueError("Document source authorization includes a source without public consultation policy")
+        scope["document_acquisition_sources"] = selected
+        scope["allowed_sources"] = list(dict.fromkeys([*scope["allowed_sources"], *selected]))
+        scope["allowed_runners"].append("rcp-public-document-acquire")
     evidence_ref = binding.get("evidence_store_database") if isinstance(binding, dict) else None
     if root is not None and isinstance(evidence_ref, str) and evidence_ref.strip():
         workspace_root = Path(root).expanduser().resolve()
@@ -419,6 +434,7 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
                        "actions": actions,
                        "authorized_sources": scope.get("allowed_sources", []),
                        "authorized_runners": scope.get("allowed_runners", []),
+                       "authorized_document_sources": scope.get("document_acquisition_sources", []),
                        "authorized_queries": scope.get("manual_queries", {}),
                        "prior_knowledge": prior_knowledge}
     return {"status": "EVALUATION_REQUIRED", "campaign_id": campaign_id,
@@ -523,7 +539,8 @@ def _run_prompt(args) -> dict:
                 "dispatch_allowed": False}
     evidence_store = None
     if any(isinstance(item, dict) and item.get("runner") in {
-            "local-evidence-document", "local-corpus-research"} for item in actions):
+            "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
+           for item in actions):
         try:
             evidence_store = _bound_evidence_store(root, database)
         except (OSError, ValueError, sqlite3.Error):
@@ -541,13 +558,30 @@ def _run_prompt(args) -> dict:
     repository_root = Path(__file__).resolve().parents[3]
     campaign_module = importlib.import_module(".document_analysis.bibliographic_campaign", package=__package__)
     title_module = importlib.import_module(".document_analysis.bibliographic_title_search", package=__package__)
+    document_module = importlib.import_module(".document_analysis.rcp_document_acquisition", package=__package__)
     native_files = [Path(__file__).resolve(), Path(campaign_module.__file__).resolve(),
-                    Path(title_module.__file__).resolve()]
+                    Path(title_module.__file__).resolve(), Path(document_module.__file__).resolve()]
     runtime_verified = (Path(sys.executable).is_file()
                         and all(path.is_relative_to(repository_root) and path.is_file() for path in native_files)
                         and callable(getattr(campaign_module, "run_campaign", None))
-                        and callable(getattr(title_module, "run_title_search", None)))
-    executors = native_runner_executors(root)
+                        and callable(getattr(title_module, "run_title_search", None))
+                        and callable(getattr(document_module, "acquire_public_document", None)))
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        config_row = db.execute("SELECT payload FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()
+    try:
+        campaign_memory = json.loads(config_row[0]).get("memory", {}) if config_row else {}
+    except (TypeError, ValueError, json.JSONDecodeError):
+        campaign_memory = {}
+    index_ref = campaign_memory.get("local_corpus_index") if isinstance(campaign_memory, dict) else None
+    has_document_acquisition = any(
+        isinstance(item, dict) and item.get("runner") == "rcp-public-document-acquire"
+        for item in actions
+    )
+    executors = (native_runner_executors(
+        root, evidence_store=evidence_store, campaign_id=campaign_id,
+        authorization_ref=authorization_ref, source_registry=args.source_registry,
+        index_path=Path(index_ref) if isinstance(index_ref, str) else None,
+    ) if has_document_acquisition else native_runner_executors(root))
     stop_condition = {"kind": "scientific_assessment", "reason": rationale.strip()} if decision == "stop" else None
     result = run_campaign_cycle(
         database, campaign_id, actions, source_registry=args.source_registry,
@@ -1087,7 +1121,7 @@ def _run(args) -> int:
             evidence_store = None
             if isinstance(proposals, list) and any(
                     isinstance(item, dict) and item.get("runner") in {
-                        "local-evidence-document", "local-corpus-research"}
+                        "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
                     for item in proposals):
                 root = resolve_data_root().path.resolve()
                 binding = _resolved_workspace_binding(root)
@@ -1156,7 +1190,8 @@ def _run(args) -> int:
             actions = proposal.get("actions", [])
             evidence_store = None
             if any(isinstance(item, dict) and item.get("runner") in {
-                    "local-evidence-document", "local-corpus-research"} for item in actions):
+                    "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
+                   for item in actions):
                 root = resolve_data_root().path.resolve()
                 evidence_store = _bound_evidence_store(root, args.database)
             result = validate_context_proposal(
