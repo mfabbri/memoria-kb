@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import sys
+import tempfile
 from contextlib import closing
 from pathlib import Path
 
@@ -76,6 +77,19 @@ def register_research_group(subparsers) -> None:
     run.add_argument("--source-registry", type=Path,
                      default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
     run.set_defaults(handler=_run)
+
+    host = commands.add_parser("host", help="Esegui un ciclo RCP con un host Ollama esclusivamente locale.")
+    host.add_argument("--prompt", required=True)
+    host.add_argument("--database", type=Path)
+    host.add_argument("--campaign-id")
+    host.add_argument("--model", required=True)
+    host.add_argument("--endpoint", default="http://127.0.0.1:11434")
+    host.add_argument("--num-ctx", type=int, default=8192)
+    host.add_argument("--max-output-tokens", type=int, default=384)
+    host.add_argument("--timeout-seconds", type=float, default=120)
+    host.add_argument("--source-registry", type=Path,
+                      default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
+    host.set_defaults(handler=_run)
 
     dispatch_bnf = commands.add_parser(
         "dispatch-bnf", help="Prepara offline o applica una singola ricerca BnF autorizzata via RCP.")
@@ -536,6 +550,20 @@ def _run_prompt(args) -> dict:
     )
     if proposal_validation.get("status") != "VALIDATED_FOR_REVIEW":
         return proposal_validation
+    host_metadata = getattr(args, "host_metadata", None)
+    if not isinstance(host_metadata, dict):
+        host_metadata = {"actor": "host:external", "response_sha256": hashlib.sha256(
+            json.dumps(response, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()}
+    host_refs = {**host_metadata, "context_sha256": context["context_sha256"]}
+    try:
+        decision_record = research_state.record_decision(
+            database, mandate_id=resumed["mandate_id"], campaign_id=campaign_id,
+            actor=host_metadata.get("actor", "host:external"), decision=decision,
+            rationale=rationale, evidence_refs=host_refs,
+        )
+    except (ValueError, sqlite3.Error):
+        return {"status": "BLOCKED", "blockers": ["host_decision_persistence_failed"],
+                "dispatch_allowed": False}
     state = research_state.resume_campaign(database, campaign_id)
     authorization_ref = _persisted_authorization_ref(database, state["mandate_id"])
     repository_root = Path(__file__).resolve().parents[3]
@@ -559,10 +587,35 @@ def _run_prompt(args) -> dict:
         return {"status": "PREVIEW", "preview": True, "writes": False,
                 "cycle_preview": result, "dispatch_allowed": False}
     if result.get("status") == "STOPPED":
-        return result
+        return {**result, "host_decision": decision_record}
     if legacy_proposal_file:
-        return result
-    return {**_evaluation_request(database, campaign_id, objective), "last_increment": result}
+        return {**result, "host_decision": decision_record}
+    return {**_evaluation_request(database, campaign_id, objective), "last_increment": result,
+            "host_decision": decision_record}
+
+
+def _run_host(args) -> dict:
+    from types import SimpleNamespace
+    from .document_analysis import research_host_ollama
+
+    common = {"prompt": args.prompt, "database": args.database, "campaign_id": args.campaign_id,
+              "proposals_json": None, "evaluation_response_json": None, "preview": False,
+              "source_registry": args.source_registry, "host_metadata": None}
+    request = _run_prompt(SimpleNamespace(**common))
+    if request.get("status") != "EVALUATION_REQUIRED":
+        return request
+    decision, metadata = research_host_ollama.evaluate(
+        request["evaluation_request"], model=args.model, endpoint=args.endpoint,
+        num_ctx=args.num_ctx, max_output_tokens=args.max_output_tokens, timeout=args.timeout_seconds,
+    )
+    metadata.update({"request_context_sha256": request["context_sha256"]})
+    with tempfile.TemporaryDirectory(prefix="memoria-rcp-host-") as temporary:
+        response_path = Path(temporary) / "evaluation.json"
+        response_path.write_text(json.dumps(decision, ensure_ascii=False), encoding="utf-8")
+        common["campaign_id"] = request["campaign_id"]
+        common["evaluation_response_json"] = response_path
+        common["host_metadata"] = metadata
+        return _run_prompt(SimpleNamespace(**common))
 
 
 def _campaign_attempt_for(run_name: str, charged_by_attempt: dict[str, int]) -> str | None:
@@ -1127,6 +1180,8 @@ def _run(args) -> int:
                                         apply=apply_cycle, evidence_store=evidence_store,
                                         authorization_ref=authorization_ref, runner_executors=executors,
                                         proposal_validation=proposal_validation)
+        elif args.research_command == "host":
+            result = _run_host(args)
         elif args.research_command == "dispatch-bnf":
             if args.recover:
                 if not args.database or not args.campaign_id or not args.run_dir or args.authorization_manifest:

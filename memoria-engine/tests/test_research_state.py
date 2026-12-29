@@ -42,6 +42,24 @@ class ResearchStateTests(unittest.TestCase):
             budget_limit=limit, actor="test-user",
         )
 
+    def test_host_decision_is_append_only_and_idempotent(self):
+        self.mandate()
+        research_state.create_campaign(self.ledger, campaign_id="campaign-1", mandate_id="mandate-1",
+                                       parent_campaign_id=None, config={"max_requests": 10}, max_attempts=10)
+        refs = {"context_sha256": "a" * 64, "model": "fixture", "response_sha256": "b" * 64}
+        first = research_state.record_decision(
+            self.ledger, mandate_id="mandate-1", campaign_id="campaign-1", actor="host:ollama",
+            decision="continue", rationale="test decision", evidence_refs=refs,
+        )
+        repeated = research_state.record_decision(
+            self.ledger, mandate_id="mandate-1", campaign_id="campaign-1", actor="host:ollama",
+            decision="continue", rationale="test decision", evidence_refs=refs,
+        )
+        self.assertEqual(first["status"], "recorded")
+        self.assertEqual(repeated["status"], "already_recorded")
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_decisions").fetchone()[0], 1)
+
     def action(self, action_id, cost):
         research_state.create_track(
             self.ledger, track_id="track-" + action_id, campaign_id="campaign-1",

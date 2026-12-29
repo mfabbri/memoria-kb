@@ -34,6 +34,33 @@ def _timestamp() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def record_decision(path: Path, *, mandate_id: str, campaign_id: str | None, actor: str,
+                    decision: str, rationale: str, evidence_refs: dict[str, Any]) -> dict[str, Any]:
+    """Append an idempotent, digest-bound record of an external host decision."""
+    mandate_id = _required_id(mandate_id, "mandate_id")
+    actor = _required_id(actor, "actor")
+    if campaign_id is not None:
+        campaign_id = _required_id(campaign_id, "campaign_id")
+    if decision not in {"continue", "stop"} or not isinstance(rationale, str):
+        raise ValueError("Invalid host decision")
+    refs_json = _json(evidence_refs)
+    decision_id = "decision:" + _digest([mandate_id, campaign_id, actor, decision, rationale, evidence_refs])
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        existing = db.execute("SELECT mandate_id,campaign_id,actor,decision,rationale,evidence_refs_json "
+                              "FROM rcp_decisions WHERE decision_id=?", (decision_id,)).fetchone()
+        expected = (mandate_id, campaign_id, actor, decision, rationale, refs_json)
+        if existing and existing != expected:
+            db.rollback()
+            raise ValueError("Host decision identity collision")
+        if not existing:
+            db.execute("INSERT INTO rcp_decisions VALUES (?,?,?,?,?,?,?,?)",
+                       (decision_id, mandate_id, campaign_id, actor, decision, rationale, refs_json, _timestamp()))
+        db.commit()
+    return {"decision_id": decision_id, "status": "recorded" if not existing else "already_recorded"}
+
+
 def _required_id(value: object, field: str) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 512:
         raise ValueError(f"{field} is required")

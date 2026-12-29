@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import caduti_fonti_report.memoria_cli_research_group as research_cli
-from caduti_fonti_report.document_analysis import local_corpus, research_state
+from caduti_fonti_report.document_analysis import local_corpus, research_host_ollama, research_state
 from caduti_fonti_report.document_analysis.research_integration import build_context_page
 from caduti_fonti_report.document_analysis.research_orchestrator import native_runner_executors
 from caduti_fonti_report.memoria_cli import build_parser
@@ -20,6 +20,67 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ResearchCycleEndToEndTests(unittest.TestCase):
+    def test_research_host_routes_local_model_decision_through_rcp_and_records_provenance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
+            evidence = root / "database" / "evidence.sqlite"
+            evidence.parent.mkdir(parents=True)
+            SQLiteEvidenceStore(evidence).init_schema()
+            (root / "documenti_processati").mkdir()
+            text = "Dino Andreoli local fixture document"
+            (root / "documenti_processati" / "fixture.text.json").write_text(json.dumps({
+                "@type": "ProcessedDocumentText", "source_document_id": "fixture:andreoli",
+                "transcription_method": "fixture_ocr_unreviewed", "text": text,
+                "text_sha256": __import__("hashlib").sha256(text.encode()).hexdigest(),
+                "review_status": "unreviewed",
+            }), encoding="utf-8")
+            index = root / "derived_indexes" / "ocr-search.sqlite"
+            index.parent.mkdir()
+            local_corpus.update(root, index)
+            research_state.initialize(ledger, create=True)
+            research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger), "evidence_store_database": str(evidence)},
+            )
+            prompt = "Prosegui la ricerca documentale su Dino Andreoli. Budget: 0 richieste esterne."
+
+            def fake_host(request, **kwargs):
+                track = next(item["track_id"] for item in request["context"]["tracks"]
+                             if item.get("kind") is None or item.get("kind") == "track")
+                proposal = {"track_id": track, "capability": "local-corpus-research",
+                            "runner": "local-corpus-research",
+                            "payload": {"goal": "Dino Andreoli", "variants": [], "limit": 5,
+                                        "index_fingerprint": local_corpus.inventory(index)["fingerprint"]},
+                            "reason": "Find the local Andreoli document", "priority": 1,
+                            "expected_gain": 0.4}
+                return ({"base_context_sha256": request["context_sha256"], "decision": "continue",
+                         "rationale": "A local corpus search can reduce this named-document gap.",
+                         "actions": [proposal]}, {"actor": "host:ollama", "model": "fixture-model",
+                                                   "model_digest": "sha256:fixture", "prompt_eval_count": 64,
+                                                   "eval_count": 30})
+
+            args = build_parser().parse_args(["research", "host", "--prompt", prompt,
+                                              "--database", str(ledger), "--model", "fixture-model",
+                                              "--source-registry",
+                                              str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml")])
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    patch.object(research_host_ollama, "evaluate", side_effect=fake_host), \
+                    redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0, output.getvalue())
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["last_increment"]["outcomes"][0]["status"], "SUCCEEDED")
+            self.assertEqual(result["last_increment"]["outcomes"][0]["budget_charged"], 0)
+            self.assertEqual(result["host_decision"]["status"], "recorded")
+            with closing(sqlite3.connect(ledger)) as db:
+                row = db.execute("SELECT actor,evidence_refs_json FROM rcp_decisions").fetchone()
+            self.assertEqual(row[0], "host:ollama")
+            self.assertIn("fixture-model", row[1])
+            self.assertIn("context_sha256", row[1])
+
     def test_research_run_validates_local_corpus_against_the_bound_store_before_execution(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "workspace"
