@@ -8,17 +8,19 @@ from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from caduti_fonti_report.document_analysis import research_state
-from caduti_fonti_report.document_analysis import local_corpus
+from caduti_fonti_report.document_analysis import local_corpus, research_state
 from caduti_fonti_report.document_analysis.bibliographic_discovery import _digest as legacy_digest
 from caduti_fonti_report.document_analysis.bibliographic_discovery import campaign_checkpoint
 from caduti_fonti_report.document_analysis.campaign_recovery import _digest as recovery_digest
+from caduti_fonti_report.document_analysis.research_integration import (
+    build_context_page,
+    validate_context_proposal,
+)
 from caduti_fonti_report.document_analysis.research_orchestrator import (
     dispatch_ready_action,
     feedback_plan_candidates,
     run_campaign_cycle,
 )
-from caduti_fonti_report.document_analysis.research_integration import build_context_page
 from caduti_fonti_report.memoria_cli import build_parser
 from caduti_fonti_report.models import SourceDocument
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
@@ -444,6 +446,85 @@ class ResearchOrchestratorTests(unittest.TestCase):
         self.assertTrue(replay["idempotent"])
         self.assertEqual(index.read_bytes(), index_before_replay)
 
+    def test_local_corpus_proposal_validation_and_execution_share_authorization(self):
+        corpus_root, page, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        context = build_context_page(self.ledger, "c1")
+        envelope = {"base_context_sha256": context["context_sha256"], "actions": [proposal]}
+
+        denied_validation = validate_context_proposal(self.ledger, "c1", envelope)
+        self.assertEqual(denied_validation["actions"][0]["status"], "BLOCKED")
+        self.assertIn("bound_evidence_store_unavailable", denied_validation["actions"][0]["blockers"])
+        denied_execution = run_campaign_cycle(
+            self.ledger, "c1", [proposal], source_registry=self.registry, evidence_store=evidence,
+            proposal_validation=denied_validation, apply=True,
+        )
+        self.assertEqual(denied_execution["outcomes"][0]["status"], "BLOCKED")
+        self.assertIn("proposal_validation_execution_mismatch", denied_execution["outcomes"][0]["blockers"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+
+        envelope["base_context_sha256"] = build_context_page(self.ledger, "c1")["context_sha256"]
+        approved_validation = validate_context_proposal(self.ledger, "c1", envelope, evidence_store=evidence)
+        self.assertEqual(approved_validation["actions"][0]["status"], "READY")
+        original_fingerprint = approved_validation["actions"][0]["index_fingerprint"]
+        page_data = json.loads(page.read_text(encoding="utf-8"))
+        page_data["text"] += " intervening index update"
+        page_data["text_sha256"] = hashlib.sha256(page_data["text"].encode()).hexdigest()
+        page.write_text(json.dumps(page_data), encoding="utf-8")
+        local_corpus.update(corpus_root, index)
+        self.assertNotEqual(local_corpus.inventory(index)["fingerprint"], original_fingerprint)
+        changed_index = run_campaign_cycle(
+            self.ledger, "c1", [proposal], source_registry=self.registry, evidence_store=evidence,
+            proposal_validation=approved_validation, apply=True,
+        )
+        self.assertEqual(changed_index["outcomes"][0]["status"], "BLOCKED")
+        self.assertIn("proposal_validation_execution_mismatch", changed_index["outcomes"][0]["blockers"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 0)
+
+        envelope["base_context_sha256"] = build_context_page(self.ledger, "c1")["context_sha256"]
+        approved_validation = validate_context_proposal(self.ledger, "c1", envelope, evidence_store=evidence)
+        self.assertEqual(approved_validation["actions"][0]["index_fingerprint"],
+                         local_corpus.inventory(index)["fingerprint"])
+        executed = run_campaign_cycle(
+            self.ledger, "c1", [proposal], source_registry=self.registry, evidence_store=evidence,
+            proposal_validation=approved_validation, apply=True,
+        )
+        self.assertEqual(executed["outcomes"][0]["status"], "SUCCEEDED")
+        self.assertEqual(executed["outcomes"][0]["budget_charged"], 0)
+
+        replay_context = build_context_page(self.ledger, "c1")
+        denied_replay_validation = validate_context_proposal(
+            self.ledger, "c1", {"base_context_sha256": replay_context["context_sha256"], "actions": [proposal]},
+        )
+        self.assertEqual(denied_replay_validation["actions"][0]["status"], "BLOCKED")
+        denied_replay = run_campaign_cycle(
+            self.ledger, "c1", [proposal], source_registry=self.registry, evidence_store=evidence,
+            proposal_validation=denied_replay_validation, apply=True,
+        )
+        self.assertEqual(denied_replay["status"], "BLOCKED")
+        self.assertIn("proposal_validation_execution_mismatch", denied_replay["blockers"][0]["code"])
+
+        alternate = self.corpus_proposal(goal="different goal")
+        alternate_context = build_context_page(self.ledger, "c1")
+        alternate_validation = validate_context_proposal(
+            self.ledger, "c1", {"base_context_sha256": alternate_context["context_sha256"],
+                                "actions": [alternate]}, evidence_store=evidence,
+        )
+        self.assertEqual(alternate_validation["actions"][0]["status"], "READY")
+        mismatched = run_campaign_cycle(
+            self.ledger, "c1", [self.corpus_proposal(goal="unvalidated goal")],
+            source_registry=self.registry, evidence_store=evidence,
+            proposal_validation=alternate_validation, apply=True,
+        )
+        self.assertEqual(mismatched["status"], "BLOCKED")
+        self.assertIn("validated_action_missing", mismatched["blockers"][0]["details"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM rcp_actions").fetchone()[0], 1)
+
     def test_local_corpus_empty_result_is_no_result_not_an_error(self):
         _, _, index = self.corpus_index("Testo relativo a un altro luogo senza corrispondenze")
         self.corpus_campaign(index)
@@ -539,6 +620,109 @@ class ResearchOrchestratorTests(unittest.TestCase):
                                           evidence_store=evidence, apply=True)
         self.assertEqual(resumed["outcomes"][0]["status"], "SUCCEEDED")
         self.assertEqual(resumed["outcomes"][0]["result"]["hit_count"], 1)
+
+    def test_local_corpus_resume_finalizes_persisted_failure_without_research_retry(self):
+        _, _, index = self.corpus_index()
+        self.corpus_campaign(index)
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal()
+        with patch.object(local_corpus, "research", side_effect=RuntimeError("fixture research failure")), \
+                patch.object(research_state, "finish_local_action",
+                             side_effect=RuntimeError("fixture interruption after failed checkpoint")):
+            with self.assertRaisesRegex(RuntimeError, "after failed checkpoint"):
+                run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        interrupted = research_state.resume_campaign(self.ledger, "c1")["checkpoint"]
+        self.assertEqual(interrupted["payload"]["result"]["status"], "FAILED")
+        self.assertNotIn("local_corpus_checkpoint_sha256", interrupted["payload"]["result"])
+
+        with patch.object(local_corpus, "research", side_effect=AssertionError("failed search retried")):
+            resumed = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                          evidence_store=evidence, apply=True)
+        self.assertEqual(resumed["outcomes"][0]["status"], "FAILED")
+        self.assertEqual(resumed["outcomes"][0]["result"], interrupted["payload"]["result"])
+        with closing(sqlite3.connect(self.ledger)) as db:
+            state = db.execute("SELECT state FROM rcp_actions").fetchone()[0]
+            payloads = [json.loads(row[0]) for row in db.execute(
+                "SELECT payload_json FROM rcp_checkpoints WHERE campaign_id='c1' ORDER BY version"
+            )]
+        self.assertEqual(state, "FAILED")
+        self.assertEqual(sum(payload.get("increment_kind") == "offline_action" for payload in payloads), 1)
+
+    def test_local_corpus_resume_after_rcp_checkpoint_reuses_exact_result_and_checkpoint(self):
+        _, _, index = self.corpus_index("Purocielo ottobre 1944 documento locale")
+        self.corpus_campaign(index)
+        self.track("corpus-b")
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal(variants=["ottobre"])
+        finish = research_state.finish_local_action
+
+        with patch.object(research_state, "finish_local_action",
+                          side_effect=RuntimeError("fixture interruption after RCP checkpoint")):
+            with self.assertRaisesRegex(RuntimeError, "after RCP checkpoint"):
+                run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        interrupted = research_state.resume_campaign(self.ledger, "c1")["checkpoint"]
+        original_result = interrupted["payload"]["result"]
+        self.assertEqual(interrupted["payload"]["increment_kind"], "offline_action")
+        self.assertGreater(original_result["hit_count"], 1)
+
+        with patch.object(local_corpus, "research", side_effect=AssertionError("completed search replayed")):
+            resumed = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                          evidence_store=evidence, apply=True)
+        self.assertEqual(resumed["outcomes"][0]["status"], "SUCCEEDED")
+        self.assertEqual(resumed["outcomes"][0]["result"], original_result)
+        self.assertIs(research_state.finish_local_action, finish)
+        with closing(sqlite3.connect(self.ledger)) as db:
+            payloads = [json.loads(row[0]) for row in db.execute(
+                "SELECT payload_json FROM rcp_checkpoints WHERE campaign_id='c1' ORDER BY version"
+            )]
+        self.assertEqual(sum(payload.get("increment_kind") == "offline_action" for payload in payloads), 1)
+
+        other = self.corpus_proposal(track="corpus-b", goal="locale")
+        run_campaign_cycle(self.ledger, "c1", [other], source_registry=self.registry,
+                           evidence_store=evidence, apply=True)
+        replay_proposal = {**proposal, "reason": "repeat after persisted checkpoint"}
+        index_before_replay = index.read_bytes()
+        with patch.object(local_corpus, "research", side_effect=AssertionError("completed search replayed")):
+            replay = run_campaign_cycle(self.ledger, "c1", [replay_proposal], source_registry=self.registry,
+                                        evidence_store=evidence, apply=True)
+        self.assertEqual(replay["status"], "REPLAYED")
+        self.assertTrue(replay["idempotent"])
+        self.assertEqual(replay["outcomes"][0]["result"], original_result)
+        self.assertEqual(index.read_bytes(), index_before_replay)
+
+    def test_local_corpus_terminal_recovery_is_idempotent_and_preserves_original_results(self):
+        _, _, index = self.corpus_index("Purocielo ottobre 1944 documento locale")
+        self.corpus_campaign(index)
+        self.track("corpus-b")
+        evidence = self.evidence_store()
+        proposal = self.corpus_proposal(goal="Purocielo", variants=["ottobre"])
+        first = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                   evidence_store=evidence, apply=True)
+        first_result = first["outcomes"][0]["result"]
+        self.assertGreater(first_result["hit_count"], 1)
+        self.assertEqual(len({hit["document_id"] for hit in first_result["hits"]}), 1)
+
+        other = self.corpus_proposal(track="corpus-b", goal="locale")
+        self.assertEqual(run_campaign_cycle(
+            self.ledger, "c1", [other], source_registry=self.registry, evidence_store=evidence, apply=True,
+        )["outcomes"][0]["status"], "SUCCEEDED")
+        checkpoint_before = research_state.resume_campaign(self.ledger, "c1")["checkpoint"]["version"]
+        index_before = index.read_bytes()
+
+        with patch.object(local_corpus, "research", side_effect=AssertionError("completed action replayed")):
+            replay = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                        evidence_store=evidence, apply=True)
+
+        self.assertEqual(replay["status"], "REPLAYED")
+        self.assertTrue(replay["idempotent"])
+        self.assertEqual(replay["outcomes"][0]["status"], "ALREADY_TERMINAL")
+        self.assertEqual(replay["outcomes"][0]["result"], first_result)
+        self.assertEqual(replay["outcomes"][0]["result"]["hit_count"], first_result["hit_count"])
+        self.assertEqual(research_state.resume_campaign(self.ledger, "c1")["checkpoint"]["version"],
+                         checkpoint_before)
+        self.assertEqual(index.read_bytes(), index_before)
 
     def test_local_corpus_resume_blocks_if_bound_index_checkpoint_disappears(self):
         _, _, index = self.corpus_index()

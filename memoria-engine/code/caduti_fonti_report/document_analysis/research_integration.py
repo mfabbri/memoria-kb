@@ -68,7 +68,8 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
             "execution_allowed": False, "claim_promotion": False}
 
 
-def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
+def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str, Any], *,
+                              evidence_store: Path | None = None) -> dict[str, Any]:
     """Reject proposals based on stale context; approval and dispatch remain separate."""
     if not isinstance(proposal, dict):
         return {"status": "BLOCKED", "blockers": ["proposal_must_be_object"], "execution_allowed": False}
@@ -86,9 +87,14 @@ def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str
             "SELECT track_id FROM rcp_tracks WHERE campaign_id=?", (campaign_id,))}
         mandate_id = db.execute("SELECT mandate_id FROM rcp_campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()[0]
         mandate_json = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()[0]
+        config_row = db.execute("SELECT payload FROM campaign_mandates WHERE campaign_id=?", (campaign_id,)).fetchone()
     if any(item.get("track_id") not in known_tracks for item in proposed_actions):
         return {"status": "STALE", "blockers": ["proposal_track_missing"], "execution_allowed": False}
     scope = json.loads(mandate_json).get("scope", {})
+    try:
+        campaign_config = json.loads(config_row[0]) if config_row and isinstance(config_row[0], str) else {}
+    except (TypeError, ValueError, json.JSONDecodeError):
+        campaign_config = {}
     resolver = CapabilityResolver(Path(__file__).resolve().parents[4] / "memoria-sources/registry/camalanca_fonti.yaml")
     validated = []
     seen = set()
@@ -117,10 +123,14 @@ def validate_context_proposal(ledger: Path, campaign_id: str, proposal: dict[str
         resolution = resolver.resolve(
             action, scope,
             runtime_verified=CapabilityResolver._runtime_available(str(action.get("runner", ""))),
+            campaign_config=campaign_config,
+            evidence_store=evidence_store,
         )
         validated.append({"track_id": action.get("track_id"), "status": resolution["status"],
                           "blockers": resolution.get("blockers", []),
                           "max_cost": resolution.get("max_cost", 0), "dedup_key": key,
+                          "index_reference": resolution.get("index_reference"),
+                          "index_fingerprint": resolution.get("index_fingerprint"),
                           "priority": priority, "expected_gain": gain, "rationale": reason,
                           "hypothesis": action.get("hypothesis") if isinstance(action.get("hypothesis"), str) else None})
     return {"status": "VALIDATED_FOR_REVIEW", "context_sha256": current["context_sha256"],

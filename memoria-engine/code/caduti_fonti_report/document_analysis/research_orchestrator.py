@@ -491,6 +491,38 @@ def _persisted_local_corpus_checkpoint_digest(ledger: Path, campaign_id: str, ac
     return found[0] if found else None
 
 
+def _persisted_local_corpus_action_result(ledger: Path, campaign_id: str, action_id: str) -> dict[str, Any] | None:
+    """Return the immutable RCP result for a completed local corpus action."""
+    with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(
+            "SELECT version,predecessor_sha256,digest,payload_json FROM rcp_checkpoints "
+            "WHERE campaign_id=? ORDER BY version", (campaign_id,),
+        ).fetchall()
+    predecessor = None
+    found = []
+    for expected_version, row in enumerate(rows, start=1):
+        version, prior, digest, encoded = row
+        if version != expected_version or prior != predecessor:
+            raise ValueError("RCP checkpoint chain is incoherent")
+        try:
+            payload = json.loads(encoded)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError("RCP checkpoint payload is invalid") from exc
+        if not isinstance(payload, dict) or _digest(payload) != digest:
+            raise ValueError("RCP checkpoint digest mismatch")
+        if payload.get("action_id") == action_id and isinstance(payload.get("result"), dict):
+            found.append(payload["result"])
+        for outcome in payload.get("outcomes", []):
+            if (isinstance(outcome, dict) and outcome.get("action_id") == action_id
+                    and isinstance(outcome.get("result"), dict)):
+                found.append(outcome["result"])
+        predecessor = digest
+    unique = {json.dumps(item, ensure_ascii=False, sort_keys=True) for item in found}
+    if len(unique) > 1:
+        raise ValueError("RCP action is bound to conflicting persisted results")
+    return found[0] if found else None
+
+
 def _local_corpus_research(index: Path, evidence_store: Path | None, campaign_id: str,
                            checkpoint_campaign_id: str, payload: dict[str, Any],
                            expected_fingerprint: str,
@@ -547,28 +579,35 @@ def _local_corpus_research(index: Path, evidence_store: Path | None, campaign_id
                     and recovered.get("local_corpus_checkpoint_sha256") != expected_checkpoint_sha256):
                 return {"status": "BLOCKED", "blockers": ["local_corpus_checkpoint_digest_mismatch"],
                         "network_used": False, "claim_eligible": False}
-            hits = recovered.get("hits", [])
-            return {**recovered, "status": "COMPLETED" if hits else "NO_RESULT",
-                    "goal": payload["goal"], "queries": [payload["goal"], *payload["variants"]]}
-        if previous.get("status") != "NOT_FOUND":
+            result = previous.get("latest_result")
+            coverage = result.get("coverage") if isinstance(result, dict) else None
+            if (not isinstance(result, dict) or result.get("campaign_id") != checkpoint_campaign_id
+                    or result.get("evidence_database") != str(evidence)
+                    or not isinstance(coverage, dict) or coverage.get("fingerprint") != expected_fingerprint
+                    or not isinstance(result.get("hits"), list)):
+                return {"status": "BLOCKED", "blockers": ["local_corpus_checkpoint_invalid"],
+                        "network_used": False, "claim_eligible": False}
+            fingerprint = expected_fingerprint
+        elif previous.get("status") != "NOT_FOUND":
             return {"status": "BLOCKED", "blockers": ["local_corpus_checkpoint_invalid"],
                     "network_used": False, "claim_eligible": False}
-        if expected_checkpoint_sha256 is not None:
-            return {"status": "BLOCKED", "blockers": ["local_corpus_checkpoint_unavailable"],
-                    "network_used": False, "claim_eligible": False}
-        result = local_corpus.research(
-            index, payload["goal"], payload["variants"], evidence, checkpoint_campaign_id,
-            limit=payload.get("limit", 10),
-        )
-        fingerprint = result.get("coverage", {}).get("fingerprint")
-        if fingerprint != expected_fingerprint:
-            return {"status": "BLOCKED", "blockers": ["local_corpus_fingerprint_mismatch"],
-                    "network_used": False, "claim_eligible": False}
-        recovered = _local_corpus_recovered_result(
-            index, evidence, campaign_id, checkpoint_campaign_id, expected_fingerprint,
-        )
-        if recovered.get("status") != "RECOVERED":
-            return recovered
+        else:
+            if expected_checkpoint_sha256 is not None:
+                return {"status": "BLOCKED", "blockers": ["local_corpus_checkpoint_unavailable"],
+                        "network_used": False, "claim_eligible": False}
+            result = local_corpus.research(
+                index, payload["goal"], payload["variants"], evidence, checkpoint_campaign_id,
+                limit=payload.get("limit", 10),
+            )
+            fingerprint = result.get("coverage", {}).get("fingerprint")
+            if fingerprint != expected_fingerprint:
+                return {"status": "BLOCKED", "blockers": ["local_corpus_fingerprint_mismatch"],
+                        "network_used": False, "claim_eligible": False}
+            recovered = _local_corpus_recovered_result(
+                index, evidence, campaign_id, checkpoint_campaign_id, expected_fingerprint,
+            )
+            if recovered.get("status") != "RECOVERED":
+                return recovered
     except Exception as exc:
         return {"status": "FAILED", "blockers": ["local_corpus_research_failed"],
                 "error_type": type(exc).__name__, "network_used": False, "claim_eligible": False}
@@ -727,6 +766,34 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                 item, mandate_scope, runtime_verified=runtime_verified, campaign_config=campaign_config,
                 evidence_store=evidence_store,
             )
+    if proposal_validation is not None:
+        validation_actions = proposal_validation.get("actions", []) \
+            if isinstance(proposal_validation, dict) else []
+        validated_by_key = {item.get("dedup_key"): item for item in validation_actions
+                            if isinstance(item, dict) and isinstance(item.get("dedup_key"), str)} \
+            if isinstance(validation_actions, list) else {}
+        for item in proposals:
+            if item.get("runner") != _LOCAL_CORPUS_RUNNER:
+                continue
+            action_key = _digest({name: item.get(name) for name in
+                                  ("track_id", "capability", "runner", "payload")})
+            validated_action = validated_by_key.get(action_key)
+            resolution = local_corpus_resolutions[action_key]
+            if (validated_action is None
+                    or proposal_validation.get("status") != "VALIDATED_FOR_REVIEW"
+                    or validated_action.get("status") != resolution.get("status")
+                    or (validated_action.get("status") == "READY"
+                        and (validated_action.get("index_reference") != resolution.get("index_reference")
+                             or validated_action.get("index_fingerprint") != resolution.get("index_fingerprint")))):
+                return {"status": "BLOCKED", "campaign_id": campaign_id,
+                        "blockers": [{"code": "proposal_validation_execution_mismatch",
+                                      "track_id": item.get("track_id"),
+                                      "details": validated_action.get("blockers", [])
+                                      if isinstance(validated_action, dict) else ["validated_action_missing"]}],
+                        "outcomes": [{"track_id": item.get("track_id"), "runner": _LOCAL_CORPUS_RUNNER,
+                                      "status": "BLOCKED",
+                                      "blockers": ["proposal_validation_execution_mismatch"]}],
+                        "dispatch_allowed": False}
     registry_sha = hashlib.sha256(Path(source_registry).read_bytes()).hexdigest()
     cycle_identity = {"campaign_id": campaign_id, "proposals": proposals,
                       "runtime_verified": runtime_verified, "registry_sha256": registry_sha,
@@ -820,6 +887,27 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
         resolution = local_corpus_resolutions.get(action_key)
         if resolution is None:
             resolution = resolver.resolve(proposal, mandate_scope, runtime_verified=runtime_verified)
+        validation_actions = (proposal_validation.get("actions", [])
+                              if isinstance(proposal_validation, dict) else [])
+        validated_action = next((item for item in validation_actions
+                                 if isinstance(item, dict) and item.get("dedup_key") == action_key), None) \
+            if isinstance(validation_actions, list) else None
+        validation_mismatch = (validated_action is not None
+                               and validated_action.get("status") != resolution.get("status"))
+        if (proposal["runner"] == _LOCAL_CORPUS_RUNNER and validated_action is not None
+                and validated_action.get("status") == "READY"
+                and (validated_action.get("index_reference") != resolution.get("index_reference")
+                     or validated_action.get("index_fingerprint") != resolution.get("index_fingerprint"))):
+            validation_mismatch = True
+        if proposal["runner"] == _LOCAL_CORPUS_RUNNER and validation_mismatch:
+            validation_blockers = validated_action.get("blockers", [])
+            resolution_blockers = resolution.get("blockers", [])
+            blockers.append({"code": "proposal_validation_execution_mismatch", "track_id": track_id,
+                             "details": list(dict.fromkeys([*validation_blockers, *resolution_blockers]))})
+            outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "BLOCKED",
+                             "blockers": ["proposal_validation_execution_mismatch", *validation_blockers,
+                                          *resolution_blockers]})
+            continue
         if resolution["status"] != "READY":
             blockers.extend({"code": code, "track_id": track_id} for code in resolution["blockers"])
             outcomes.append({"track_id": track_id, "runner": proposal.get("runner"), "status": "BLOCKED",
@@ -889,9 +977,19 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                     bound_digest = _persisted_local_corpus_checkpoint_digest(
                         ledger, campaign_id, created["action_id"],
                     )
+                    persisted_result = _persisted_local_corpus_action_result(
+                        ledger, campaign_id, created["action_id"],
+                    )
                     if (terminal_result.get("status") == "RECOVERED"
                             and (bound_digest is None or
                                  terminal_result.get("local_corpus_checkpoint_sha256") != bound_digest)):
+                        terminal_result = {"status": "BLOCKED",
+                                           "blockers": ["local_corpus_checkpoint_digest_mismatch"],
+                                           "claim_eligible": False}
+                    elif (terminal_result.get("status") == "RECOVERED" and persisted_result is not None
+                          and persisted_result.get("local_corpus_checkpoint_sha256") == bound_digest):
+                        terminal_result = persisted_result
+                    elif terminal_result.get("status") == "RECOVERED" and persisted_result is not None:
                         terminal_result = {"status": "BLOCKED",
                                            "blockers": ["local_corpus_checkpoint_digest_mismatch"],
                                            "claim_eligible": False}
@@ -900,6 +998,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                                        "error_type": type(exc).__name__, "claim_eligible": False}
             outcome = {"track_id": track_id, "runner": proposal["runner"],
                        "action_id": created["action_id"],
+                       "proposal_digest": action_key,
                        "status": "ALREADY_TERMINAL", "action_state": created["state"]}
             if terminal_result is not None:
                 outcome["result"] = terminal_result
@@ -937,9 +1036,13 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                                  "details": dispatched.get("blockers", [])})
             continue
         corpus_result = None
+        reused_rcp_corpus_result = False
         if proposal["runner"] == _LOCAL_CORPUS_RUNNER:
             try:
                 bound_digest = _persisted_local_corpus_checkpoint_digest(ledger, campaign_id, created["action_id"])
+                persisted_result = _persisted_local_corpus_action_result(
+                    ledger, campaign_id, created["action_id"],
+                )
             except Exception:
                 blockers.append({"code": "rcp_action_checkpoint_invalid", "track_id": track_id})
                 outcomes.append({"track_id": track_id, "runner": proposal["runner"],
@@ -947,10 +1050,35 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                                  "blockers": ["rcp_action_checkpoint_invalid"],
                                  "network": False, "max_cost": 0, "budget_charged": 0})
                 continue
-            corpus_result = _local_corpus_research(
-                Path(resolution["index_reference"]), evidence_store, campaign_id,
-                action_corpus_checkpoint_id, proposal["payload"], resolution["index_fingerprint"], bound_digest,
-            )
+            if persisted_result is not None:
+                if persisted_result.get("status") == "FAILED" and not persisted_result.get(
+                        "local_corpus_checkpoint_sha256"):
+                    corpus_result = persisted_result
+                    reused_rcp_corpus_result = True
+                else:
+                    recovered = _local_corpus_recovered_result(
+                        Path(resolution["index_reference"]), Path(evidence_store), campaign_id,
+                        action_corpus_checkpoint_id, resolution["index_fingerprint"],
+                    )
+                    if recovered.get("status") != "RECOVERED":
+                        corpus_result = {"status": "BLOCKED",
+                                         "blockers": recovered.get("blockers", ["local_corpus_checkpoint_invalid"]),
+                                         "network_used": False, "claim_eligible": False}
+                    elif (bound_digest is None
+                            or recovered.get("local_corpus_checkpoint_sha256") != bound_digest
+                            or persisted_result.get("local_corpus_checkpoint_sha256") != bound_digest
+                            or persisted_result.get("status") not in {"COMPLETED", "NO_RESULT"}):
+                        corpus_result = {"status": "BLOCKED",
+                                         "blockers": ["local_corpus_checkpoint_digest_mismatch"],
+                                         "network_used": False, "claim_eligible": False}
+                    else:
+                        corpus_result = persisted_result
+                        reused_rcp_corpus_result = True
+            else:
+                corpus_result = _local_corpus_research(
+                    Path(resolution["index_reference"]), evidence_store, campaign_id,
+                    action_corpus_checkpoint_id, proposal["payload"], resolution["index_fingerprint"], bound_digest,
+                )
             if corpus_result.get("status") == "BLOCKED":
                 blockers.append({"code": "local_corpus_action_blocked", "track_id": track_id,
                                  "details": corpus_result.get("blockers", [])})
@@ -969,7 +1097,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                          and corpus_result.get("status") == "NO_RESULT" else
                          "FAILED" if isinstance(corpus_result, dict)
                          and corpus_result.get("status") == "FAILED" else "SUCCEEDED")
-        if apply:
+        if apply and not reused_rcp_corpus_result:
             if (proposal["runner"] == _LOCAL_DOCUMENT_RUNNER and
                     local_document_result.get("source_document_review_status") in {"unreviewed", "pending"}):
                 research_state.set_track_status(ledger, track_id, status="awaiting_review")
@@ -994,6 +1122,17 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                          "result": result if proposal["runner"] in {
                              _LOCAL_DOCUMENT_RUNNER, _LOCAL_CORPUS_RUNNER} else None,
                          "budget_charged": 0})
+
+    if (outcomes and not blockers and all(
+            item.get("runner") == _LOCAL_CORPUS_RUNNER and item.get("status") == "ALREADY_TERMINAL"
+            for item in outcomes)):
+        return {"cycle_id": cycle_id, "campaign_id": campaign_id, "mandate_id": state["mandate_id"],
+                "outcomes": outcomes, "blockers": [], "proposal_validation": proposal_validation,
+                "budget_remaining": remaining, "planned_network_cost": 0,
+                "stop_condition": stop_condition,
+                "stop_reason": stop_condition["reason"] if stop_condition else None,
+                "status": "REPLAYED", "next_action": "completed actions recovered without execution",
+                "dispatch_allowed": False, "idempotent": True}
 
     status_by_track: dict[str, list[str]] = {}
     review_tracks = set()
