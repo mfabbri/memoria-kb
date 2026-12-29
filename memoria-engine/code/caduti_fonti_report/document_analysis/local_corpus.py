@@ -52,7 +52,10 @@ def _connect(path: Path) -> sqlite3.Connection:
 def _page(payload: dict, path: Path) -> tuple[str, str, str, dict] | None:
     kind = payload.get("@type")
     if kind == "ProcessedDocumentText":
-        if not (payload.get("transcription_method") or payload.get("ocr_engine") or payload.get("ocr_run_provenance")):
+        rcp_public_capture = (payload.get("document_class") == "public_online_document"
+                              and payload.get("claim_eligible") is False)
+        if not (payload.get("transcription_method") or payload.get("ocr_engine")
+                or payload.get("ocr_run_provenance") or rcp_public_capture):
             return None
         text = payload.get("text", "")
         document = payload.get("source_document_id", "")
@@ -66,6 +69,7 @@ def _page(payload: dict, path: Path) -> tuple[str, str, str, dict] | None:
             k: payload.get(k)
             for k in (
                 "source_id",
+                "document_class",
                 "raw_file",
                 "metadata_file",
                 "review_status",

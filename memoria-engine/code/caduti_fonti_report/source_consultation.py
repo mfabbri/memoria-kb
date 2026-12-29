@@ -217,7 +217,8 @@ def _browser(url):
             browser.close()
 
 
-def run_consultation(plan, ledger_path, *, policies=None, http=None, browser=None, sleep=time.sleep, now=time.time):
+def run_consultation(plan, ledger_path, *, policies=None, http=None, browser=None, capture_path=None,
+                     sleep=time.sleep, now=time.time):
     policies = _policies() if policies is None else policies
     validate_plan(plan, policies)
     http, browser = http or _http, browser or _browser
@@ -230,8 +231,19 @@ def run_consultation(plan, ledger_path, *, policies=None, http=None, browser=Non
             primary = item.get("primary", "http")
             result = {"source_id": source, "url": url, "primary": primary, "status": "stopped"}
             results.append(result)
-            if any(a["url"] == url for a in attempts):
+            previous_attempt = next((a for a in attempts if a["url"] == url), None)
+            if previous_attempt:
                 result["status"] = "already_attempted"
+                if (previous_attempt.get("status") == "success" and capture_path is not None
+                        and previous_attempt.get("capture_sha256")):
+                    capture = Path(capture_path).resolve()
+                    if capture.is_file():
+                        raw = capture.read_bytes()
+                        if hashlib.sha256(raw).hexdigest() != previous_attempt["capture_sha256"]:
+                            raise ValueError("Persisted consultation capture digest mismatch")
+                        result.update(status="success", channel=previous_attempt.get("channel"),
+                                      content=raw.decode("utf-8"), content_sha256=previous_attempt.get("content_sha256"),
+                                      recovered_capture=True)
                 continue
             if primary in {"denied", "authentication", "rate_limit", "stopped"}:
                 stopped_sources.add(source)
@@ -260,7 +272,23 @@ def run_consultation(plan, ledger_path, *, policies=None, http=None, browser=Non
                         content, pdf = _pdf_details(content, item.get("pdf_terms", ()))
                     if not isinstance(content, str):
                         raise ValueError("Unexpected response type")
+                    capture_digest = None
+                    if capture_path is not None:
+                        capture = Path(capture_path).resolve()
+                        capture.parent.mkdir(parents=True, exist_ok=True)
+                        raw_capture = content.encode("utf-8")
+                        capture_digest = hashlib.sha256(raw_capture).hexdigest()
+                        if capture.exists():
+                            if capture.read_bytes() != raw_capture:
+                                raise ValueError("Existing consultation capture differs; refusing overwrite")
+                        else:
+                            with capture.open("xb") as stream:
+                                stream.write(raw_capture)
+                                stream.flush()
+                                os.fsync(stream.fileno())
                     attempt.update(status="success", content_sha256=hashlib.sha256(content.encode()).hexdigest())
+                    if capture_digest is not None:
+                        attempt["capture_sha256"] = capture_digest
                     result.update(status="success", channel=channel, content=content, content_sha256=attempt["content_sha256"])
                     if pdf is not None:
                         result["pdf"] = pdf
