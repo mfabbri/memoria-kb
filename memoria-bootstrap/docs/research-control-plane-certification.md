@@ -68,6 +68,25 @@ registrare SHA base, candidato, SHA esatto testato (merge sintetico distinto),
 check, review indipendente; ricertificare SHA integrato prima di successore.
 Tutti i gate scientifici restano immutati.
 
+## Verifica del ciclo host indipendente dall'oggetto
+
+Il test del contratto host usa almeno due obiettivi e corpora sintetici distinti,
+con sessioni Codex nuove e un mandato minimale (obiettivo, budget e fonti; nessun
+runner, URL o ID fornito nel prompt). Non effettua richieste esterne. Transcript,
+ledger e checkpoint devono mostrare: retrieval locale prima della rete quando
+disponibile; lacuna e pista motivate da riferimenti osservati; creazione
+idempotente della pista; refresh di contesto/fingerprint fra azioni dipendenti;
+blocker operativo tipizzato; sospensione e ripresa dello stesso mandato senza
+duplicare costi; stop respinto se una pista è in review o se la valutazione delle
+piste è incompleta. Il host non può ottenere PASS dopo correzioni procedurali
+dell'operatore.
+
+Le prove su fixture certificano il protocollo e gli invarianti, non il valore
+storico dei risultati. Le tracce Purocielo anteriori al candidato sono baseline
+negativa/regressione e non prova positiva del candidato. La verifica operativa
+reale richiede una successiva campagna autorizzata sullo SHA integrato; i dati e
+il budget della campagna precedente restano separati e invariati.
+
 ## Benchmark e distinguo
 
 Confronto attività equivalenti in baseline e candidato, stesso mandato,

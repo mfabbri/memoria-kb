@@ -27,7 +27,7 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
     mandate = audit["mandates"][0]
     with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         tracks = db.execute(
-            "SELECT track_id,question,gaps_json,priority,status FROM rcp_tracks "
+            "SELECT track_id,question,gaps_json,priority,status,scope_json FROM rcp_tracks "
             "WHERE campaign_id=? ORDER BY priority DESC,track_id", (campaign_id,),
         ).fetchall()
         actions = db.execute(
@@ -35,8 +35,13 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
             "FROM rcp_actions a JOIN rcp_tracks t ON t.track_id=a.track_id "
             "WHERE t.campaign_id=? ORDER BY t.priority DESC,a.created_at,a.action_id", (campaign_id,),
         ).fetchall()
-    track_items = [{"kind": "track", "track_id": row[0], "question": row[1], "gaps": json.loads(row[2]),
-                    "priority": row[3], "status": row[4]} for row in tracks]
+    track_items = []
+    for row in tracks:
+        scope = json.loads(row[5]) if isinstance(row[5], str) else {}
+        track_items.append({"kind": "track", "track_id": row[0], "question": row[1],
+                            "gaps": json.loads(row[2]), "priority": row[3], "status": row[4],
+                            "rationale": scope.get("host_rationale"),
+                            "evidence_refs": scope.get("evidence_refs", [])})
     action_items = [{"kind": "action", "action_id": row[0], "track_id": row[1], "capability": row[2], "runner": row[3],
                      "payload_sha256": row[4], "max_cost": row[5], "status": row[6], "reason": row[7]}
                     for row in actions]
@@ -55,6 +60,8 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
         "outcomes": prior_outcomes,
         "budget_remaining": checkpoint_payload.get("budget_remaining") if isinstance(checkpoint_payload, dict) else None,
         "next_action": checkpoint_payload.get("next_action") if isinstance(checkpoint_payload, dict) else None,
+        "suspension_condition": checkpoint_payload.get("suspension_condition")
+        if isinstance(checkpoint_payload, dict) else None,
     }
     state_digest = _digest(context_state)
     combined = [*track_items, *action_items]
@@ -65,6 +72,7 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
             "offset": offset, "limit": limit, "total_items": len(combined),
             "next_offset": offset + len(page) if offset + len(page) < len(combined) else None,
             "items": page, "previous_increment": context_state["previous_increment"],
+            "pending_reconciliation": context_state["pending_reconciliation"],
             "execution_allowed": False, "claim_promotion": False}
 
 

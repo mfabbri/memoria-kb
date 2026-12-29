@@ -442,7 +442,17 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
             "evaluation_request": {"task": "select_next_scientific_increment",
                                    "context_sha256": context["context_sha256"],
                                    "context": minimal_context,
-                                   "response_schema": {"decision": "continue|stop", "rationale": "string",
+                                   "response_schema": {"decision": "continue|suspend|stop", "rationale": "string",
+                                                       "track_proposals": [{"question": "string",
+                                                                            "gaps": ["string"],
+                                                                            "priority": "integer 0..1000",
+                                                                            "rationale": "string",
+                                                                            "evidence_refs": ["persisted reference"]}],
+                                                       "track_assessments": [{"track_id": "persisted track ID",
+                                                                              "disposition": "resolved|exhausted|blocked",
+                                                                              "rationale": "string",
+                                                                              "resource_refs": ["considered source/query/action"],
+                                                                              "evidence_refs": ["persisted reference"]}],
                                                        "actions": [{"track_id": "persisted track ID",
                                                                     "capability": "authorized capability",
                                                                     "runner": "authorized runner",
@@ -451,6 +461,119 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
                                                                     "priority": "integer",
                                                                     "expected_gain": "number 0..1"}]}},
             "dispatch_allowed": False}
+
+
+def _validated_track_proposals(value: object) -> list[dict]:
+    if not isinstance(value, list) or len(value) > 8:
+        raise ValueError("track_proposals must be a list of at most eight tracks")
+    result = []
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {
+                "question", "gaps", "priority", "rationale", "evidence_refs"}:
+            raise ValueError("track proposal fields are invalid")
+        question, rationale = item.get("question"), item.get("rationale")
+        gaps, refs, priority = item.get("gaps"), item.get("evidence_refs"), item.get("priority")
+        if (not isinstance(question, str) or not question.strip() or len(question) > 500
+                or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000
+                or type(priority) is not int or not 0 <= priority <= 1000
+                or not isinstance(gaps, list) or not 1 <= len(gaps) <= 8
+                or any(not isinstance(value, str) or not value.strip() or len(value) > 250 for value in gaps)
+                or len({value.strip() for value in gaps}) != len(gaps)
+                or not isinstance(refs, list) or len(refs) > 20
+                or any(not isinstance(value, str) or not value.strip() or len(value) > 512 for value in refs)
+                or len({value.strip() for value in refs}) != len(refs)):
+            raise ValueError("track proposal values are invalid")
+        result.append({"question": question.strip(), "gaps": [value.strip() for value in gaps],
+                       "priority": priority, "rationale": rationale.strip(),
+                       "evidence_refs": [value.strip() for value in refs]})
+    return result
+
+
+def _persist_track_proposals(database: Path, campaign_id: str, objective: str,
+                             context_sha256: str, expected_version: int,
+                             proposals: list[dict]) -> dict:
+    tracks = []
+    for proposal in proposals:
+        identity = {"campaign_id": campaign_id, "question": proposal["question"],
+                    "gaps": proposal["gaps"], "priority": proposal["priority"],
+                    "rationale": proposal["rationale"], "evidence_refs": proposal["evidence_refs"]}
+        suffix = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False,
+                                            separators=(",", ":")).encode("utf-8")).hexdigest()[:24]
+        track_id = campaign_id + ":host:" + suffix
+        scope = {"objective_ref": objective, "host_rationale": proposal["rationale"],
+                 "evidence_refs": proposal["evidence_refs"]}
+        tracks.append({"track_id": track_id, "question": proposal["question"], "scope": scope,
+                       "gaps": proposal["gaps"], "priority": proposal["priority"],
+                       "evidence_refs": proposal["evidence_refs"]})
+    state = research_state.resume_campaign(database, campaign_id)
+    audit = research_state.audit(database, state["mandate_id"])
+    mandate = next(item for item in audit["mandates"] if item["mandate_id"] == state["mandate_id"])
+    persisted = research_state.create_tracks_checkpoint(
+        database, campaign_id,
+        [{key: value for key, value in item.items() if key != "evidence_refs"} for item in tracks],
+        {"increment_kind": "host_track_proposals", "base_context_sha256": context_sha256,
+         "tracks": [{key: value for key, value in item.items() if key != "scope"} for item in tracks],
+         "budget_used": mandate["budget_used"], "budget_remaining": mandate["budget_remaining"],
+         "network_used": False, "claim_promotion": False, "canonical_write_allowed": False},
+        expected_version=expected_version,
+    )
+    return {"tracks": [{key: value for key, value in item.items() if key != "scope"}
+                        | {"status": persisted["tracks"][index]["status"]}
+                        for index, item in enumerate(tracks)],
+            "idempotent": not any(item["status"] == "open" for item in persisted["tracks"]),
+            "checkpoint_version": persisted["checkpoint_version"]}
+
+
+def _complete_context(database: Path, campaign_id: str) -> dict | None:
+    first = build_context_page(database, campaign_id, offset=0, limit=100)
+    if first.get("status") != "READY":
+        return None
+    items = list(first.get("items", []))
+    offset = first.get("next_offset")
+    while offset is not None:
+        page = build_context_page(database, campaign_id, offset=offset, limit=100)
+        if (page.get("status") != "READY"
+                or page.get("context_sha256") != first.get("context_sha256")
+                or page.get("offset") != offset):
+            return None
+        items.extend(page.get("items", []))
+        offset = page.get("next_offset")
+    return {**first, "items": items, "next_offset": None}
+
+
+def _validated_track_assessments(context: dict, value: object) -> list[dict] | None:
+    if not isinstance(value, list):
+        return None
+    tracks = {item["track_id"]: item for item in context.get("items", [])
+              if item.get("kind") == "track" and isinstance(item.get("track_id"), str)}
+    if not tracks or len(value) != len(tracks):
+        return None
+    assessments = {}
+    terminal_actions = {"SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
+    active_actions = [item for item in context.get("items", [])
+                      if item.get("kind") == "action" and item.get("status") not in terminal_actions]
+    if active_actions or context.get("pending_reconciliation"):
+        return None
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {
+                "track_id", "disposition", "rationale", "resource_refs", "evidence_refs"}:
+            return None
+        track_id, disposition = item.get("track_id"), item.get("disposition")
+        rationale, resources, evidence = item.get("rationale"), item.get("resource_refs"), item.get("evidence_refs")
+        if (track_id not in tracks or track_id in assessments
+                or tracks[track_id].get("status") == "awaiting_review"
+                or disposition not in {"resolved", "exhausted", "blocked"}
+                or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000
+                or not isinstance(resources, list) or any(not isinstance(ref, str) or not ref.strip()
+                                                          or len(ref) > 512 for ref in resources)
+                or not isinstance(evidence, list) or any(not isinstance(ref, str) or not ref.strip()
+                                                         or len(ref) > 512 for ref in evidence)
+                or disposition in {"resolved", "exhausted"} and not resources):
+            return None
+        assessments[track_id] = {"track_id": track_id, "disposition": disposition,
+                                 "rationale": rationale.strip(), "resource_refs": resources,
+                                 "evidence_refs": evidence}
+    return [assessments[key] for key in sorted(assessments)]
 
 
 def _run_prompt(args) -> dict:
@@ -516,27 +639,72 @@ def _run_prompt(args) -> dict:
     response = _read_json(args.evaluation_response_json or args.proposals_json)
     legacy_proposal_file = bool(args.proposals_json and not args.evaluation_response_json)
     actions = response.get("actions")
+    raw_track_proposals = response.get("track_proposals", [])
+    raw_track_assessments = response.get("track_assessments", [])
     decision = response.get("decision", "continue")
     rationale = response.get("rationale", "")
     base_context_sha256 = response.get("base_context_sha256")
-    if not isinstance(actions, list) or decision not in {"continue", "stop"}:
+    if not isinstance(actions, list) or decision not in {"continue", "suspend", "stop"}:
         return {"status": "BLOCKED", "blockers": ["structured_evaluation_response_invalid"],
                 "dispatch_allowed": False}
-    if decision == "stop" and (actions or not isinstance(rationale, str) or not rationale.strip()):
+    if decision in {"suspend", "stop"} and (
+            actions or raw_track_proposals or not isinstance(rationale, str) or not rationale.strip()):
         return {"status": "BLOCKED", "blockers": ["motivated_stop_condition_required"],
                 "dispatch_allowed": False}
-    if decision == "continue" and not actions and not legacy_proposal_file:
+    if decision != "stop" and raw_track_assessments:
+        return {"status": "BLOCKED", "blockers": ["track_assessments_only_allowed_for_stop"],
+                "dispatch_allowed": False}
+    if decision == "continue" and not actions and not raw_track_proposals and not legacy_proposal_file:
         return {"status": "BLOCKED", "blockers": ["continuation_requires_actions"],
                 "dispatch_allowed": False}
     context = build_context_page(database, campaign_id, offset=0, limit=100)
-    if (not isinstance(base_context_sha256, str) and not (legacy_proposal_file and not actions)) or \
-            base_context_sha256 and base_context_sha256 != context.get("context_sha256"):
+    legacy_empty_noop = (legacy_proposal_file and decision == "continue" and not actions
+                         and not raw_track_proposals)
+    requires_digest = not legacy_empty_noop
+    if ((requires_digest and (not isinstance(base_context_sha256, str)
+                              or base_context_sha256 != context.get("context_sha256")))
+            or (base_context_sha256 is not None
+                and base_context_sha256 != context.get("context_sha256"))):
         return {"status": "STALE", "blockers": ["context_digest_changed"], "dispatch_allowed": False}
-    if decision == "stop" and any(
-            item.get("kind") == "track" and item.get("status") in {"open", "ready", "running"}
-            for item in context.get("items", [])):
-        return {"status": "BLOCKED", "blockers": ["eligible_tracks_remain"],
-                "dispatch_allowed": False}
+    if decision == "continue" and raw_track_proposals:
+        if actions:
+            return {"status": "BLOCKED", "blockers": ["track_proposals_require_fresh_context"],
+                    "dispatch_allowed": False}
+        try:
+            track_proposals = _validated_track_proposals(raw_track_proposals)
+            if not track_proposals:
+                raise ValueError("At least one track proposal is required")
+        except ValueError:
+            return {"status": "BLOCKED", "blockers": ["track_proposal_invalid"],
+                    "dispatch_allowed": False}
+        checkpoint_version = context.get("previous_increment", {}).get("checkpoint_version") or 0
+        try:
+            created = _persist_track_proposals(database, campaign_id, objective,
+                                               context["context_sha256"], checkpoint_version,
+                                               track_proposals)
+        except ValueError as exc:
+            if "stale" in str(exc).casefold():
+                return {"status": "STALE", "blockers": ["context_digest_changed"],
+                        "dispatch_allowed": False}
+            raise
+        return {**_evaluation_request(database, campaign_id, objective),
+                "last_increment": {"status": "TRACKS_PERSISTED", **created,
+                                   "budget_used": mandate["budget_used"],
+                                   "budget_remaining": mandate["budget_remaining"],
+                                   "dispatch_allowed": False}}
+    track_assessments = None
+    if decision == "stop":
+        complete_context = _complete_context(database, campaign_id)
+        if complete_context is None or complete_context.get("context_sha256") != context.get("context_sha256"):
+            return {"status": "STALE", "blockers": ["context_digest_changed"],
+                    "dispatch_allowed": False}
+        track_assessments = _validated_track_assessments(complete_context, raw_track_assessments)
+        if track_assessments is None:
+            tracks = [item for item in context.get("items", []) if item.get("kind") == "track"]
+            blocker = ("human_review_pending_requires_suspend" if any(
+                item.get("status") == "awaiting_review" for item in tracks)
+                else "track_assessment_incomplete")
+            return {"status": "BLOCKED", "blockers": [blocker], "dispatch_allowed": False}
     evidence_store = None
     if any(isinstance(item, dict) and item.get("runner") in {
             "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
@@ -582,17 +750,23 @@ def _run_prompt(args) -> dict:
         authorization_ref=authorization_ref, source_registry=args.source_registry,
         index_path=Path(index_ref) if isinstance(index_ref, str) else None,
     ) if has_document_acquisition else native_runner_executors(root))
-    stop_condition = {"kind": "scientific_assessment", "reason": rationale.strip()} if decision == "stop" else None
+    stop_condition = ({"kind": "scientific_assessment", "reason": rationale.strip(),
+                       "track_assessments": track_assessments} if decision == "stop" else None)
+    suspension_condition = ({"kind": "recoverable_pause", "reason": rationale.strip()}
+                            if decision == "suspend" else None)
     result = run_campaign_cycle(
         database, campaign_id, actions, source_registry=args.source_registry,
         runtime_verified=runtime_verified, apply=not args.preview, evidence_store=evidence_store,
         authorization_ref=authorization_ref, runner_executors=executors,
         proposal_validation=proposal_validation, stop_condition=stop_condition,
+        suspension_condition=suspension_condition,
+        expected_checkpoint_version=(context.get("previous_increment", {}).get("checkpoint_version") or 0)
+        if decision in {"stop", "suspend"} else None,
     )
     if args.preview:
         return {"status": "PREVIEW", "preview": True, "writes": False,
                 "cycle_preview": result, "dispatch_allowed": False}
-    if result.get("status") == "STOPPED":
+    if result.get("status") in {"STOPPED", "SUSPENDED", "STALE"}:
         return result
     if legacy_proposal_file:
         return result

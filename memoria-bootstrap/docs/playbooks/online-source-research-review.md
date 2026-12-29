@@ -115,6 +115,32 @@ lo stesso Evidence Store. Un'eccezione motivata deve essere registrata nel
 mandato come `local_discovery_exception`. Una scansione parziale non soddisfa
 il gate. L'indice e i checkpoint restano fuori Git e separati dall'Evidence Store.
 
+## Ciclo RCP con Codex host
+
+L'operatore fornisce obiettivo, budget e fonti autorizzate; non deve indicare
+runner, identificativi di pista o passaggi CLI. Al primo ciclo il host usa il
+contesto RCP e, se il workspace lo consente, controlla prima corpus locale ed
+Evidence Store. Distingue documenti, record collegati, claim e stati di review;
+non tratta hit o OCR non revisionato come fatto storico.
+
+Il host formula nuove piste solo quando una lacuna emerge dalle evidenze o da un
+risultato. `track_proposals` contiene domanda, lacune, priorità, motivazione e
+riferimenti osservati; dopo la registrazione legge il nuovo contesto prima di
+proporre azioni sulla pista. Le azioni che dipendono da un'acquisizione o da una
+modifica dell'indice vanno in cicli separati: dopo ogni mutazione il host
+recupera il contesto e il fingerprint correnti. Un contesto stale è un blocker,
+non un motivo per ripresentare la vecchia proposta.
+
+Un risultato vuoto, una fonte limitata o una review pendente non arrestano le
+altre piste utili autorizzate. Per un blocker reversibile il host usa
+`decision: suspend` con motivazione; una chiamata successiva riprende lo stesso
+mandato e budget dal checkpoint. `decision: stop` è terminale: richiede una
+valutazione per ogni pista, con stato `resolved`, `exhausted` o `blocked`,
+motivazione, risorse considerate e riferimenti probatori. Non usare stop mentre
+una pista attende review o restano azioni attive. Il motore persiste la
+valutazione, ma la qualità scientifica delle esclusioni resta verificabile dal
+transcript, dal ledger e dalle ricevute; il host non autocertifica un claim.
+
 Prima del dispatch usare `consolidate research-retrieve` per gli ID esatti
 dei profili o delle identità disponibili. Il comando
 `bibliography campaign` registra il mandato nel ledger esistente. Nel campo
