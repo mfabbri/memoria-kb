@@ -28,6 +28,17 @@ _LOCAL_CORPUS_RUNNER = "local-corpus-research"
 _DOCUMENT_ACQUIRE_RUNNER = "rcp-public-document-acquire"
 
 
+def _safe_storage_error(prefix: str, exc: Exception) -> str:
+    """Return a stable diagnostic class without persisting paths or exception text."""
+    if isinstance(exc, PermissionError):
+        return prefix + "_permission_denied"
+    if isinstance(exc, FileNotFoundError):
+        return prefix + "_unavailable"
+    if isinstance(exc, sqlite3.Error):
+        return prefix + "_database_error"
+    return prefix + "_invalid"
+
+
 def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -199,8 +210,10 @@ class CapabilityResolver:
                     return {"status": "BLOCKED", "blockers": ["local_corpus_fingerprint_mismatch"]}
             except FileNotFoundError:
                 return {"status": "BLOCKED", "blockers": ["local_corpus_index_unavailable"]}
-            except Exception:
-                return {"status": "BLOCKED", "blockers": ["local_corpus_index_invalid"]}
+            except Exception as exc:
+                return {"status": "BLOCKED",
+                        "blockers": [_safe_storage_error("local_corpus_index", exc)],
+                        "error_type": type(exc).__name__}
             return {"status": "READY", "runner": runner, "source_id": None,
                     "network": False, "max_cost": 0, "index_reference": str(index),
                     "index_fingerprint": fingerprint, "corpus_root": str(corpus_root), "blockers": []}
@@ -730,7 +743,7 @@ def _local_corpus_research(index: Path, evidence_store: Path | None, campaign_id
     except Exception as exc:
         detail = str(exc).casefold()
         code = ("local_corpus_fingerprint_mismatch" if "fingerprint" in detail or "changed" in detail
-                else "local_corpus_index_invalid")
+                else _safe_storage_error("local_corpus_index", exc))
         return {"status": "BLOCKED", "blockers": [code],
                 "error_type": type(exc).__name__, "network_used": False, "claim_eligible": False}
 
@@ -776,7 +789,7 @@ def _local_corpus_research(index: Path, evidence_store: Path | None, campaign_id
             if recovered.get("status") != "RECOVERED":
                 return recovered
     except Exception as exc:
-        return {"status": "FAILED", "blockers": ["local_corpus_research_failed"],
+        return {"status": "FAILED", "blockers": [_safe_storage_error("local_corpus_research", exc)],
                 "error_type": type(exc).__name__, "network_used": False, "claim_eligible": False}
 
     hits = []
@@ -865,7 +878,10 @@ def dispatch_ready_action(ledger: Path, campaign_id: str, proposal: dict[str, An
                        "failed": "FAILED", "denied": "DENIED", "indeterminate": "INDETERMINATE"}.get(
                            str(result.get("status", "")).casefold(), "INDETERMINATE")
     except Exception as exc:
-        result = {"error_type": type(exc).__name__}
+        prefix = ("document_acquisition_storage" if proposal.get("runner") == _DOCUMENT_ACQUIRE_RUNNER
+                  else "runner_execution")
+        result = {"error_type": type(exc).__name__,
+                  "error_code": _safe_storage_error(prefix, exc)}
         outcome = "INDETERMINATE"
     finished = research_state.finish_attempt(ledger, reservation["reservation_id"], outcome=outcome)
     result_payload = {"status": finished["status"].upper(), "action_id": action["action_id"],
@@ -894,10 +910,15 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                        authorization_ref: str | None = None,
                        runner_executors: dict[str, Any] | None = None,
                        proposal_validation: dict[str, Any] | None = None,
-                       stop_condition: dict[str, str] | None = None) -> dict[str, Any]:
+                       stop_condition: dict[str, Any] | None = None,
+                       suspension_condition: dict[str, str] | None = None,
+                       expected_checkpoint_version: int | None = None) -> dict[str, Any]:
     """Validate and run one persisted multi-track increment, isolating action failures."""
     if not isinstance(proposals, list) or any(not isinstance(item, dict) for item in proposals):
         raise ValueError("Action proposals must be objects")
+    if expected_checkpoint_version is not None and (
+            type(expected_checkpoint_version) is not int or expected_checkpoint_version < 0):
+        raise ValueError("Expected checkpoint version is invalid")
     state = research_state.resume_campaign(ledger, campaign_id)
     audit = research_state.audit(ledger, state["mandate_id"])
     audit_status = audit.get("status")
@@ -979,6 +1000,10 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                       "runtime_verified": runtime_verified, "registry_sha256": registry_sha,
                       "mandate_revision": mandate["revision"],
                       "stop_condition": stop_condition, "apply": apply}
+    if suspension_condition is not None:
+        cycle_identity["suspension_condition"] = suspension_condition
+    if expected_checkpoint_version is not None:
+        cycle_identity["expected_checkpoint_version"] = expected_checkpoint_version
     if local_corpus_resolutions:
         cycle_identity["local_corpus_resolutions"] = {
             key: {"status": value.get("status"), "blockers": value.get("blockers"),
@@ -1144,10 +1169,11 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                                      "max_cost": 0, "budget_charged": 0})
                     continue
             except Exception as exc:
+                error_code = _safe_storage_error("document_acquisition_receipt", exc)
                 blockers.append({"code": "document_acquisition_resume_blocked", "track_id": track_id,
-                                 "details": [type(exc).__name__]})
+                                 "details": [error_code], "error_type": type(exc).__name__})
                 outcomes.append({"track_id": track_id, "runner": proposal["runner"], "status": "BLOCKED",
-                                 "blockers": ["document_acquisition_receipt_or_checkpoint_invalid"]})
+                                 "blockers": [error_code]})
                 continue
         if audit_status == "READY_OFFLINE" and resolution["network"]:
             blockers.append({"code": "offline_mandate_blocks_external_action", "track_id": track_id})
@@ -1256,7 +1282,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                                            "blockers": ["document_acquisition_checkpoint_digest_mismatch"],
                                            "claim_eligible": False}
                 except Exception as exc:
-                    terminal_result = {"status": "BLOCKED", "blockers": ["document_acquisition_receipt_invalid"],
+                    terminal_result = {"status": "BLOCKED",
+                                       "blockers": [_safe_storage_error("document_acquisition_receipt", exc)],
                                        "error_type": type(exc).__name__, "claim_eligible": False}
             outcome = {"track_id": track_id, "runner": proposal["runner"],
                        "action_id": created["action_id"],
@@ -1429,6 +1456,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                               if "AWAITING_REVIEW" in statuses or track_id in review_tracks)
     if stop_condition:
         next_action = "campaign stopped by persisted scientific assessment: " + stop_condition["reason"]
+    elif suspension_condition:
+        next_action = "campaign suspended at checkpoint: " + suspension_condition["reason"]
     elif awaiting_review:
         next_action = "human review remains pending on " + ", ".join(awaiting_review) + "; continue other eligible tracks"
     elif mandate["budget_remaining"] - planned_cost <= 0:
@@ -1442,8 +1471,9 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                "proposal_validation": proposal_validation,
                "budget_remaining": remaining, "planned_network_cost": planned_cost,
                "stop_condition": stop_condition,
+               "suspension_condition": suspension_condition,
                "stop_reason": stop_condition["reason"] if stop_condition else None,
-               "status": "STOPPED" if stop_condition else "COMPLETED",
+               "status": "STOPPED" if stop_condition else "SUSPENDED" if suspension_condition else "COMPLETED",
                "next_action": next_action,
                "dispatch_allowed": False}
     if apply:
@@ -1452,9 +1482,17 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             payload["budget_remaining"] = updated_audit["mandates"][0]["budget_remaining"]
             payload["budget_used"] = updated_audit["mandates"][0]["budget_used"]
         latest = research_state.resume_campaign(ledger, campaign_id).get("checkpoint")
-        research_state.append_checkpoint(ledger, campaign_id, payload,
-                                         expected_version=latest["version"] if latest else 0)
+        checkpoint_version = (expected_checkpoint_version if expected_checkpoint_version is not None
+                              else latest["version"] if latest else 0)
+        try:
+            research_state.append_checkpoint(ledger, campaign_id, payload,
+                                             expected_version=checkpoint_version)
+        except ValueError as exc:
+            if expected_checkpoint_version is not None and "stale" in str(exc).casefold():
+                return {"status": "STALE", "blockers": ["checkpoint_version_changed"],
+                        "persisted": False, "dispatch_allowed": False}
+            raise
     else:
         payload["persisted"] = False
-    status = "STOPPED" if stop_condition else "PARTIAL" if blockers else "READY"
+    status = "STOPPED" if stop_condition else "SUSPENDED" if suspension_condition else "PARTIAL" if blockers else "READY"
     return {**payload, "status": status, "idempotent": False}

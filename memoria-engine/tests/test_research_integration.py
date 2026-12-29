@@ -70,6 +70,19 @@ class ResearchIntegrationTests(unittest.TestCase):
         self.assertEqual(stale["status"], "STALE")
         self.assertFalse(stale["execution_allowed"])
 
+    def test_context_preserves_host_track_rationale_and_evidence_references(self):
+        research_state.create_track(
+            self.ledger, track_id="t-derived", campaign_id="c1",
+            question="Check an independent event record", scope={
+                "host_rationale": "A local document leaves the event date unresolved.",
+                "evidence_refs": ["source-document:fixture-1"],
+            }, gaps=["independent date source"], priority=75,
+        )
+        context = build_context_page(self.ledger, "c1", offset=0, limit=100)
+        track = next(item for item in context["items"] if item.get("track_id") == "t-derived")
+        self.assertEqual(track["rationale"], "A local document leaves the event date unresolved.")
+        self.assertEqual(track["evidence_refs"], ["source-document:fixture-1"])
+
     def test_registered_urls_are_checked_without_network_or_dynamic_policy_widening(self):
         exact = resolve_registered_resource(self.registry, "fixture_source", "https://example.org/catalogue")
         prefix = resolve_registered_resource(self.registry, "fixture_source", "https://example.org/archive/item/1")

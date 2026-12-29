@@ -1,0 +1,245 @@
+import json
+import tempfile
+import unittest
+from types import SimpleNamespace
+from pathlib import Path
+from unittest.mock import patch
+
+from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis.research_integration import (
+    build_context_page,
+    validate_context_proposal,
+)
+from caduti_fonti_report.document_analysis.research_orchestrator import (
+    _safe_storage_error,
+    run_campaign_cycle,
+)
+from caduti_fonti_report.memoria_cli_research_group import (
+    _complete_context,
+    _run_prompt,
+    _persist_track_proposals,
+    _validated_track_assessments,
+    _validated_track_proposals,
+)
+
+
+class RcpHostLoopTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.ledger = self.root / "research.sqlite"
+        self.registry = self.root / "sources.yaml"
+        self.registry.write_text("sources: []\n", encoding="utf-8")
+        research_state.initialize(self.ledger, create=True)
+        workspace = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="host-loop-fixture",
+            binding={"kind": "fixture", "ref": "ledger"},
+        )
+        research_state.create_mandate(
+            self.ledger, mandate_id="m1", workspace_id=workspace["workspace_id"],
+            objective_ref="fixture history", consent_ref="fixture-consent",
+            scope={"allowed_runners": ["local-deduplicate"], "allowed_sources": []},
+            budget_limit=3, actor="test",
+        )
+        research_state.create_campaign(
+            self.ledger, campaign_id="c1", mandate_id="m1", parent_campaign_id=None,
+            config={"max_requests": 3}, max_attempts=3,
+        )
+        research_state.create_track(
+            self.ledger, track_id="t1", campaign_id="c1", question="Initial gap",
+            scope={}, gaps=["initial"], priority=50,
+        )
+
+    def test_host_track_proposal_is_persisted_and_idempotent(self):
+        proposal = {"question": "Check an independent event record", "gaps": ["date source"],
+                    "priority": 75, "rationale": "The first record does not resolve the date.",
+                    "evidence_refs": ["source-document:fixture-1"]}
+        normalized = _validated_track_proposals([proposal])
+        first = _persist_track_proposals(self.ledger, "c1", "fixture history", "context-a", 0, normalized)
+        second = _persist_track_proposals(self.ledger, "c1", "fixture history", "context-b", 1, normalized)
+        self.assertEqual(len(first["tracks"]), 1)
+        self.assertEqual(first["tracks"][0]["status"], "open")
+        self.assertTrue(second["idempotent"])
+        context = build_context_page(self.ledger, "c1", limit=100)
+        matches = [item for item in context["items"] if item.get("question") == proposal["question"]]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["rationale"], proposal["rationale"])
+        self.assertEqual(matches[0]["evidence_refs"], proposal["evidence_refs"])
+        self.assertEqual(research_state.audit(self.ledger, "m1")["mandates"][0]["budget_used"], 0)
+
+    def test_stale_track_checkpoint_is_atomic(self):
+        proposed = [{"track_id": "new-track", "question": "Independent record", "scope": {},
+                     "gaps": ["date"], "priority": 10}]
+        with self.assertRaisesRegex(ValueError, "stale"):
+            research_state.create_tracks_checkpoint(
+                self.ledger, "c1", proposed, {"increment_kind": "host_track_proposals"},
+                expected_version=1,
+            )
+        context = build_context_page(self.ledger, "c1", limit=100)
+        self.assertNotIn("new-track", [item.get("track_id") for item in context["items"]])
+
+    def test_stop_requires_complete_terminal_assessment_and_review_uses_suspend(self):
+        context = {"items": [
+            {"kind": "track", "track_id": "t1", "status": "open"},
+            {"kind": "track", "track_id": "t2", "status": "exhausted"},
+        ], "pending_reconciliation": []}
+        assessment = [
+            {"track_id": "t1", "disposition": "exhausted", "rationale": "Both permitted records were checked.",
+             "resource_refs": ["query:catalogue-A", "url:https://example.org/item"], "evidence_refs": []},
+            {"track_id": "t2", "disposition": "blocked", "rationale": "The only runner is unavailable.",
+             "resource_refs": ["runner:fixture"], "evidence_refs": []},
+        ]
+        self.assertEqual(len(_validated_track_assessments(context, assessment)), 2)
+        self.assertIsNone(_validated_track_assessments(context, assessment[:1]))
+        context["items"][0]["status"] = "awaiting_review"
+        self.assertIsNone(_validated_track_assessments(context, assessment))
+
+    def test_suspension_checkpoint_resumes_same_campaign_without_budget_charge(self):
+        suspended = run_campaign_cycle(
+            self.ledger, "c1", [], source_registry=self.registry, apply=True,
+            proposal_validation={"status": "VALIDATED_FOR_REVIEW", "actions": []},
+            suspension_condition={"kind": "recoverable_pause", "reason": "workspace gate pending"},
+        )
+        self.assertEqual(suspended["status"], "SUSPENDED")
+        state = research_state.resume_campaign(self.ledger, "c1")
+        self.assertEqual(state["checkpoint"]["payload"]["suspension_condition"]["reason"],
+                         "workspace gate pending")
+        context = build_context_page(self.ledger, "c1", limit=100)
+        proposal = {"track_id": "t1", "capability": "local-deduplicate", "runner": "local-deduplicate",
+                    "payload": {"items": ["a", "a", "b"]}, "reason": "Resume local reconciliation"}
+        validation = validate_context_proposal(
+            self.ledger, "c1", {"base_context_sha256": context["context_sha256"], "actions": [proposal]},
+        )
+        resumed = run_campaign_cycle(
+            self.ledger, "c1", [proposal], source_registry=self.registry,
+            apply=True, proposal_validation=validation,
+        )
+        self.assertEqual(resumed["outcomes"][0]["status"], "SUCCEEDED")
+        self.assertEqual(research_state.audit(self.ledger, "m1")["mandates"][0]["budget_used"], 0)
+
+    def test_stale_stop_cannot_overwrite_concurrent_new_track(self):
+        append_checkpoint = research_state.append_checkpoint
+
+        def append_after_competing_track(path, campaign_id, payload, *, expected_version):
+            if payload.get("stop_condition"):
+                research_state.create_tracks_checkpoint(
+                    path, campaign_id,
+                    [{"track_id": "concurrent-track", "question": "New unresolved gap", "scope": {},
+                      "gaps": ["new gap"], "priority": 90}],
+                    {"increment_kind": "concurrent_host_track"}, expected_version=expected_version,
+                )
+            return append_checkpoint(path, campaign_id, payload, expected_version=expected_version)
+
+        with patch("caduti_fonti_report.document_analysis.research_orchestrator.research_state.append_checkpoint",
+                   side_effect=append_after_competing_track):
+            result = run_campaign_cycle(
+                self.ledger, "c1", [], source_registry=self.registry, apply=True,
+                proposal_validation={"status": "VALIDATED_FOR_REVIEW", "actions": []},
+                stop_condition={"kind": "scientific_assessment", "reason": "all current tracks assessed"},
+                expected_checkpoint_version=0,
+            )
+        self.assertEqual(result["status"], "STALE")
+        state = research_state.resume_campaign(self.ledger, "c1")
+        self.assertEqual(state["checkpoint"]["version"], 1)
+        self.assertEqual(state["checkpoint"]["payload"]["increment_kind"], "concurrent_host_track")
+        context = build_context_page(self.ledger, "c1", limit=100)
+        new_track = next(item for item in context["items"] if item.get("track_id") == "concurrent-track")
+        self.assertEqual(new_track["status"], "open")
+
+    def test_storage_errors_have_stable_non_path_diagnostics(self):
+        self.assertEqual(_safe_storage_error("local_corpus_index", PermissionError("private path")),
+                         "local_corpus_index_permission_denied")
+        self.assertEqual(_safe_storage_error("local_corpus_index", FileNotFoundError("private path")),
+                         "local_corpus_index_unavailable")
+        self.assertEqual(_safe_storage_error("local_corpus_index", ValueError("details omitted")),
+                         "local_corpus_index_invalid")
+
+    def test_minimal_run_prompt_persists_track_then_suspends_and_resumes(self):
+        prompt = "Prosegui la ricerca storica su fixture history. Budget: 3 richieste esterne"
+        current = build_context_page(self.ledger, "c1", limit=100)
+        proposal_path = self.root / "host-response.json"
+        response = {"decision": "continue", "rationale": "", "actions": [],
+                    "track_proposals": [{"question": "Independent fixture record",
+                                         "gaps": ["second source"], "priority": 70,
+                                         "rationale": "The first local record leaves this gap open.",
+                                         "evidence_refs": ["source-document:fixture-1"]}]}
+        proposal_path.write_text(json.dumps(response), encoding="utf-8")
+        args = SimpleNamespace(prompt=prompt, database=None, campaign_id=None, preview=False,
+                               proposals_json=None, evaluation_response_json=proposal_path,
+                               source_registry=self.registry)
+        patches = (
+            patch("caduti_fonti_report.memoria_cli_research_group.resolve_data_root",
+                  return_value=SimpleNamespace(path=self.root)),
+            patch("caduti_fonti_report.memoria_cli_research_group._resolved_database",
+                  return_value=self.ledger),
+            patch("caduti_fonti_report.memoria_cli_research_group._prompt_scope",
+                  return_value=("fixture history", 3)),
+            patch("caduti_fonti_report.memoria_cli_research_group._ensure_prompt_campaign",
+                  return_value=research_state.resume_campaign(self.ledger, "c1")),
+        )
+        with patches[0], patches[1], patches[2], patches[3]:
+            rejected_missing_digest = _run_prompt(args)
+        self.assertEqual(rejected_missing_digest["status"], "STALE")
+        self.assertNotIn("Independent fixture record", [item.get("question")
+                         for item in build_context_page(self.ledger, "c1", limit=100)["items"]])
+        response["base_context_sha256"] = current["context_sha256"]
+        proposal_path.write_text(json.dumps(response), encoding="utf-8")
+        with patches[0], patches[1], patches[2], patches[3]:
+            created = _run_prompt(args)
+        self.assertEqual(created["status"], "EVALUATION_REQUIRED")
+        self.assertEqual(created["last_increment"]["status"], "TRACKS_PERSISTED")
+        self.assertFalse(created["dispatch_allowed"])
+
+        research_state.set_track_status(self.ledger, "t1", status="awaiting_review")
+        current = build_context_page(self.ledger, "c1", limit=100)
+        stop = {"decision": "stop", "rationale": "All fixture resources were assessed.", "actions": [],
+                "base_context_sha256": current["context_sha256"],
+                "track_assessments": [
+                    {"track_id": item["track_id"], "disposition": "exhausted",
+                     "rationale": "The available fixture resource was checked.",
+                     "resource_refs": ["fixture-resource:checked"], "evidence_refs": []}
+                    for item in current["items"] if item.get("kind") == "track"]}
+        proposal_path.write_text(json.dumps(stop), encoding="utf-8")
+        with patches[0], patches[1], patches[2], patches[3]:
+            rejected = _run_prompt(args)
+        self.assertEqual(rejected["blockers"], ["human_review_pending_requires_suspend"])
+        self.assertNotEqual(research_state.resume_campaign(self.ledger, "c1")["checkpoint"], None)
+
+        suspend = {"decision": "suspend", "rationale": "Waiting for the review gate.", "actions": [],
+                   "base_context_sha256": build_context_page(self.ledger, "c1", limit=100)["context_sha256"]}
+        proposal_path.write_text(json.dumps(suspend), encoding="utf-8")
+        with patches[0], patches[1], patches[2], patches[3]:
+            suspended = _run_prompt(args)
+        self.assertEqual(suspended["status"], "SUSPENDED")
+        self.assertEqual(suspended["suspension_condition"]["reason"], "Waiting for the review gate.")
+        with patches[0], patches[1], patches[2], patches[3]:
+            resumed = _run_prompt(args.__class__(prompt=prompt, database=None, campaign_id=None, preview=False,
+                                                  proposals_json=None, evaluation_response_json=None,
+                                                  source_registry=self.registry))
+        self.assertEqual(resumed["status"], "EVALUATION_REQUIRED")
+        self.assertEqual(resumed["evaluation_request"]["context"]["previous_increment"][
+            "suspension_condition"]["reason"], "Waiting for the review gate.")
+        self.assertEqual(research_state.audit(self.ledger, "m1")["mandates"][0]["budget_used"], 0)
+
+    def test_stop_assessment_accepts_complete_paginated_context(self):
+        tracks = [{"kind": "track", "track_id": f"t{index}", "status": "exhausted"}
+                  for index in range(101)]
+        pages = [
+            {"status": "READY", "context_sha256": "stable", "items": tracks[:100],
+             "next_offset": 100, "offset": 0},
+            {"status": "READY", "context_sha256": "stable", "items": tracks[100:],
+             "next_offset": None, "offset": 100},
+        ]
+        with patch("caduti_fonti_report.memoria_cli_research_group.build_context_page",
+                   side_effect=pages):
+            complete = _complete_context(self.ledger, "c1")
+        self.assertEqual(len(complete["items"]), 101)
+        assessments = [{"track_id": item["track_id"], "disposition": "exhausted",
+                        "rationale": "Resources checked.", "resource_refs": ["query:checked"],
+                        "evidence_refs": []} for item in complete["items"]]
+        self.assertEqual(len(_validated_track_assessments(complete, assessments)), 101)
+
+
+if __name__ == "__main__":
+    unittest.main()

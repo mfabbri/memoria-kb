@@ -462,6 +462,65 @@ def create_track(path: Path, *, track_id: str, campaign_id: str, question: str,
     return {"track_id": track_id, "status": "open"}
 
 
+def create_tracks_checkpoint(path: Path, campaign_id: str, tracks: list[dict[str, Any]],
+                             payload: dict[str, Any], *, expected_version: int) -> dict[str, Any]:
+    """Atomically persist host-proposed tracks and their checkpoint at one state version."""
+    campaign_id = _required_id(campaign_id, "campaign_id")
+    if (not isinstance(tracks, list) or not tracks or not isinstance(payload, dict)
+            or type(expected_version) is not int or expected_version < 0):
+        raise ValueError("Invalid track batch or checkpoint version")
+    normalized = []
+    for item in tracks:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid research track")
+        track_id = _required_id(item.get("track_id"), "track_id")
+        question, scope, gaps, priority = (item.get("question"), item.get("scope"),
+                                            item.get("gaps"), item.get("priority"))
+        if (not isinstance(question, str) or not question.strip() or not isinstance(scope, dict)
+                or not isinstance(gaps, list) or type(priority) is not int):
+            raise ValueError("Invalid research track")
+        normalized.append((track_id, question.strip(), _json(scope), _json(gaps), priority))
+    payload_json, digest = _json(payload), _digest(payload)
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        if not db.execute("SELECT 1 FROM rcp_campaigns WHERE campaign_id=?", (campaign_id,)).fetchone():
+            raise ValueError("Unknown campaign")
+        row = db.execute("SELECT version,digest FROM rcp_checkpoints WHERE campaign_id=? "
+                         "ORDER BY version DESC LIMIT 1", (campaign_id,)).fetchone()
+        version, predecessor = (row[0], row[1]) if row else (0, None)
+        if expected_version != version:
+            raise ValueError("Checkpoint version is stale")
+        created = []
+        for track_id, question, scope_json, gaps_json, priority in normalized:
+            existing = db.execute("SELECT campaign_id,question,scope_json,gaps_json,priority "
+                                  "FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
+            candidate = (campaign_id, question, scope_json, gaps_json, priority)
+            if existing:
+                if existing != candidate:
+                    raise ValueError("Track ID already bound to different content")
+                created.append({"track_id": track_id, "status": "already_registered"})
+            else:
+                db.execute("INSERT INTO rcp_tracks VALUES (?,?,?,?,?,?,'open',?,?)",
+                           (track_id, campaign_id, question, scope_json, gaps_json, priority,
+                            _timestamp(), _timestamp()))
+                created.append({"track_id": track_id, "status": "open"})
+        if any(item["status"] == "open" for item in created):
+            next_version = version + 1
+            db.execute("INSERT INTO rcp_checkpoints VALUES (?,?,?,?,?,?)",
+                       (campaign_id, next_version, predecessor, digest, payload_json, _timestamp()))
+            db.execute("UPDATE rcp_campaigns SET status='CHECKPOINTED',updated_at=? WHERE campaign_id=?",
+                       (_timestamp(), campaign_id))
+            db.commit()
+            checkpoint_status = "checkpointed"
+        else:
+            db.commit()
+            next_version = version
+            checkpoint_status = "already_registered"
+    return {"tracks": created, "checkpoint_version": next_version,
+            "checkpoint_status": checkpoint_status}
+
+
 def set_track_status(path: Path, track_id: str, *, status: str) -> dict[str, Any]:
     """Persist a conservative piste status without changing mandate or budget."""
     allowed = {"open", "ready", "running", "awaiting_review", "blocked", "exhausted", "resolved"}
