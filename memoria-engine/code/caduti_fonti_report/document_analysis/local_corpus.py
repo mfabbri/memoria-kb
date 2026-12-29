@@ -776,6 +776,9 @@ def recover_research(index: Path, campaign: str, database: Path) -> dict:
 
     with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
         fingerprint = _fingerprint(db)
+    latest_result = json.loads(current_payload)
+    if not isinstance(latest_result, dict):
+        raise ValueError("Persisted local discovery checkpoint result is invalid")
     merged: dict[str, dict] = {}
     checkpoint_digests = []
     for checkpoint_digest, encoded in versions:
@@ -827,7 +830,7 @@ def recover_research(index: Path, campaign: str, database: Path) -> dict:
             "checkpoint_count": len(checkpoint_digests), "checkpoint_digests": checkpoint_digests,
             "corpus_fingerprint": fingerprint, "evidence_database": str(database),
             "hit_count": len(merged), "hits": list(merged.values()), "network_used": False,
-            "writes": False, "claim_eligible": False}
+            "latest_result": latest_result, "writes": False, "claim_eligible": False}
 
 
 def expand_queries(index: Path, queries: list[str]) -> list[str]:

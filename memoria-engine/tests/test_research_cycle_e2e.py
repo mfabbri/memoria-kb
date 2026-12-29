@@ -9,8 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import caduti_fonti_report.memoria_cli_research_group as research_cli
-from caduti_fonti_report.document_analysis import research_state
-from caduti_fonti_report.document_analysis import local_corpus
+from caduti_fonti_report.document_analysis import local_corpus, research_state
 from caduti_fonti_report.document_analysis.research_integration import build_context_page
 from caduti_fonti_report.document_analysis.research_orchestrator import native_runner_executors
 from caduti_fonti_report.memoria_cli import build_parser
@@ -21,6 +20,64 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ResearchCycleEndToEndTests(unittest.TestCase):
+    def test_research_run_validates_local_corpus_against_the_bound_store_before_execution(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
+            evidence = root / "database" / "evidence.sqlite"
+            evidence.parent.mkdir(parents=True)
+            SQLiteEvidenceStore(evidence).init_schema()
+            processed = root / "documenti_processati"
+            processed.mkdir()
+            text = "Purocielo Dino Andreoli local fixture"
+            (processed / "fixture.text.json").write_text(json.dumps({
+                "@type": "ProcessedDocumentText", "source_document_id": "fixture:andreoli",
+                "transcription_method": "fixture_ocr_unreviewed", "text": text,
+                "text_sha256": __import__("hashlib").sha256(text.encode()).hexdigest(),
+                "review_status": "unreviewed",
+            }), encoding="utf-8")
+            (root / "risultati").mkdir(exist_ok=True)
+            index = root / "derived_indexes" / "ocr-search.sqlite"
+            index.parent.mkdir()
+            local_corpus.update(root, index)
+
+            research_state.initialize(ledger, create=True)
+            research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger), "evidence_store_database": str(evidence)},
+            )
+            prompt = "Prosegui la ricerca documentale su Purocielo. Budget: 0 richieste esterne."
+            started = research_cli._ensure_prompt_campaign(
+                root, ledger, objective="Purocielo", budget=0, prompt=prompt,
+            )
+            campaign_id = started["campaign_id"]
+            research_state.create_track(ledger, track_id="t-local-corpus-run", campaign_id=campaign_id,
+                                        question="Dino Andreoli", scope={}, gaps=[], priority=1)
+            proposal = {"track_id": "t-local-corpus-run", "capability": "local-corpus-research",
+                        "runner": "local-corpus-research",
+                        "payload": {"goal": "Dino Andreoli", "variants": [], "limit": 5,
+                                    "index_fingerprint": local_corpus.inventory(index)["fingerprint"]},
+                        "reason": "Check the local Andreoli document", "priority": 1, "expected_gain": 0.5}
+            proposal_file = root / "proposal.json"
+            proposal_file.write_text(json.dumps({
+                "base_context_sha256": build_context_page(ledger, campaign_id)["context_sha256"],
+                "actions": [proposal],
+            }), encoding="utf-8")
+            args = build_parser().parse_args([
+                "research", "run", "--prompt", prompt, "--database", str(ledger),
+                "--campaign-id", campaign_id, "--proposals-json", str(proposal_file),
+                "--source-registry", str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"),
+            ])
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0, output.getvalue())
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["proposal_validation"]["actions"][0]["status"], "READY")
+            self.assertEqual(result["outcomes"][0]["status"], "SUCCEEDED")
+            self.assertEqual(result["outcomes"][0]["budget_charged"], 0)
+
     def test_research_cycle_passes_bound_evidence_store_to_local_corpus_runner(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "workspace"

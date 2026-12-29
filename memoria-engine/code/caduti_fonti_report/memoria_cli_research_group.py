@@ -149,6 +149,26 @@ def _resolved_database(args, *, evidence: bool = False) -> Path:
             root / "risultati" / "research-state.sqlite")
 
 
+def _bound_evidence_store(root: Path, database: Path) -> Path:
+    """Resolve the same verified local Evidence Store binding used at execution."""
+    root = Path(root).resolve()
+    binding = _resolved_workspace_binding(root)
+    ledger_ref = binding.get("research_state_database") if binding else None
+    evidence_ref = binding.get("evidence_store_database") if binding else None
+    if not isinstance(ledger_ref, str) or not isinstance(evidence_ref, str):
+        raise ValueError("Workspace database binding is missing")
+    bound_ledger = Path(ledger_ref).expanduser().resolve()
+    evidence_store = Path(evidence_ref).expanduser().resolve()
+    requested_ledger = Path(database).expanduser().resolve()
+    if (not bound_ledger.is_relative_to(root) or not evidence_store.is_relative_to(root)
+            or bound_ledger == evidence_store or requested_ledger != bound_ledger
+            or not bound_ledger.is_file() or not evidence_store.is_file()
+            or not research_state.workspace_binding_matches(
+                bound_ledger, provider="local", workspace_ref=str(root), binding=binding)):
+        raise ValueError("Workspace database paths are incoherent or outside the verified binding")
+    return evidence_store
+
+
 def _persisted_authorization_ref(database: Path, mandate_id: str) -> str | None:
     if not Path(database).is_file():
         return None
@@ -501,31 +521,21 @@ def _run_prompt(args) -> dict:
             for item in context.get("items", [])):
         return {"status": "BLOCKED", "blockers": ["eligible_tracks_remain"],
                 "dispatch_allowed": False}
-    proposal_validation = validate_context_proposal(
-        database, campaign_id,
-        {"base_context_sha256": base_context_sha256 or context["context_sha256"], "actions": actions},
-    )
-    if proposal_validation.get("status") != "VALIDATED_FOR_REVIEW":
-        return proposal_validation
     evidence_store = None
     if any(isinstance(item, dict) and item.get("runner") in {
             "local-evidence-document", "local-corpus-research"} for item in actions):
-        binding = _resolved_workspace_binding(root)
-        ledger_ref = binding.get("research_state_database") if binding else None
-        evidence_ref = binding.get("evidence_store_database") if binding else None
-        if not isinstance(ledger_ref, str) or not isinstance(evidence_ref, str):
-            return {"status": "BLOCKED", "blockers": ["workspace_database_binding_missing"],
-                    "dispatch_allowed": False}
-        bound_ledger = Path(ledger_ref).expanduser().resolve()
-        evidence_store = Path(evidence_ref).expanduser().resolve()
-        requested_ledger = Path(database).expanduser().resolve()
-        if (not bound_ledger.is_relative_to(root) or not evidence_store.is_relative_to(root)
-                or bound_ledger == evidence_store or requested_ledger != bound_ledger
-                or not bound_ledger.is_file() or not evidence_store.is_file()
-                or not research_state.workspace_binding_matches(
-                    bound_ledger, provider="local", workspace_ref=str(root), binding=binding)):
+        try:
+            evidence_store = _bound_evidence_store(root, database)
+        except (OSError, ValueError, sqlite3.Error):
             return {"status": "BLOCKED", "blockers": ["workspace_database_binding_invalid"],
                     "dispatch_allowed": False}
+    proposal_validation = validate_context_proposal(
+        database, campaign_id,
+        {"base_context_sha256": base_context_sha256 or context["context_sha256"], "actions": actions},
+        evidence_store=evidence_store,
+    )
+    if proposal_validation.get("status") != "VALIDATED_FOR_REVIEW":
+        return proposal_validation
     state = research_state.resume_campaign(database, campaign_id)
     authorization_ref = _persisted_authorization_ref(database, state["mandate_id"])
     repository_root = Path(__file__).resolve().parents[3]
@@ -1142,7 +1152,16 @@ def _run(args) -> int:
         elif args.research_command == "context":
             result = build_context_page(args.database, args.campaign_id, offset=args.offset, limit=args.limit)
         elif args.research_command == "proposal-check":
-            result = validate_context_proposal(args.database, args.campaign_id, _read_json(args.input))
+            proposal = _read_json(args.input)
+            actions = proposal.get("actions", [])
+            evidence_store = None
+            if any(isinstance(item, dict) and item.get("runner") in {
+                    "local-evidence-document", "local-corpus-research"} for item in actions):
+                root = resolve_data_root().path.resolve()
+                evidence_store = _bound_evidence_store(root, args.database)
+            result = validate_context_proposal(
+                args.database, args.campaign_id, proposal, evidence_store=evidence_store,
+            )
         elif args.research_command == "resource-check":
             result = resolve_registered_resource(args.source_registry, args.source_id, args.url)
         else:
