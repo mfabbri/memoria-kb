@@ -14,3 +14,7 @@ Per Salva un checkpoint usa session checkpoint con summary strutturata fornita
 dall'host. Per Chiudi la sessione usa checkpoint e close con lo stesso ID e
 summary, poi verifica status. Non autorizzare documenti sporchi. Conserva le
 proposte non consolidate.
+
+Prima di chiudere esegui `memoria database snapshot --destination <cartella>`, con la
+cartella indicata dall'operatore fuori da pCloud, e riporta l'esito. Senza cartella
+nota chiedila; un `NO-GO` va riferito e non autorizza altri rimedi.
