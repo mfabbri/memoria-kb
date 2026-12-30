@@ -858,7 +858,8 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             self.assertEqual(audited_mandates["legacy-mandate:prior-purocielo"]["budget_used"], 0)
             self.assertEqual(audited_mandates["unrelated-active-mandate"]["budget_used"], 1)
             self.assertIn("awaiting_review", track_statuses.values())
-            self.assertEqual(list(track_statuses.values()).count("resolved"), 2)
+            # The final stop was rejected, so successful actions must not have closed any track.
+            self.assertNotIn("resolved", track_statuses.values())
 
     def test_run_with_different_consent_creates_independent_mandate(self):
         with tempfile.TemporaryDirectory() as temporary:

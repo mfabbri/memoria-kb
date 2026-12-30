@@ -1,4 +1,20 @@
-# Obiettivo corrente — contratto host RCP
+# Obiettivo corrente — chiusura delle piste RCP (G10)
+
+Mandato tecnico esplicito del 30 dicembre: un'azione riuscita non deve chiudere
+la pista. Corretto: la pista resta `open` e accetta azioni successive; lo stato
+`resolved`, `exhausted` o `blocked` viene applicato solo da una valutazione
+`stop` accettata e salvata nel checkpoint. Uno `stop` in anteprima, rifiutato o
+stale non cambia alcuna pista. Verifiche offline su fixture: due test nuovi,
+falliti prima della correzione e passati dopo; Ruff passa.
+
+Limiti emersi e non corretti, in [roadmap](roadmap/03-research-delivery-roadmap.md)
+come G15 e G16: un'azione rifiutata riapre una pista in attesa di review;
+lo `stop` accetta riferimenti solo dall'ultimo incremento. Le piste già segnate
+`resolved` in ledger esistenti non vengono modificate. Nessuna rete, nessun dato
+reale o canonico toccato. Prossimo passo proposto: G15, perché riguarda il gate
+di review.
+
+# Obiettivo precedente — contratto host RCP
 
 Mandato tecnico esplicito: completare il contratto provider-neutral tra host
 LLM e Research Control Plane e verificarne il ciclo offline, senza rete,

@@ -202,7 +202,9 @@ non un motivo per ripresentare la vecchia proposta.
 Un risultato vuoto, una fonte limitata o una review pendente non arrestano le
 altre piste utili autorizzate. Per un blocker reversibile il host usa
 `decision: suspend` con motivazione; una chiamata successiva riprende lo stesso
-mandato e budget dal checkpoint. `decision: stop` è terminale: richiede una
+mandato e budget dal checkpoint. Un'azione riuscita non chiude la pista, che
+resta `open` per azioni successive: la chiude solo la valutazione finale
+accettata. `decision: stop` è terminale: richiede una
 valutazione per ogni pista, con stato `resolved`, `exhausted` o `blocked`,
 motivazione, risorse considerate e riferimenti probatori. Non usare stop mentre
 una pista attende review o restano azioni attive. Il motore persiste la
