@@ -1,4 +1,18 @@
-# Obiettivo corrente — lettura e consultazione dal ciclo RCP (G11)
+# Obiettivo corrente — ricerca storica: morti di Ca' di Marcone
+
+Galassi p.350 colloca la morte di Andreoli, Bergonzoni e Balboni a Ca' di
+Marcone l'11 ottobre. Per Bergonzoni, Ci Portano Via riporta invece la
+fucilazione a Bologna il 20 ottobre, con rinvio ai registri del carcere. Il
+[rapporto del 30 dicembre](reports/galassi-verifica-bergonzoni-2026-12-30.md)
+ha letture, divergenza e limiti. Nessun claim né scrittura canonica.
+
+Campagna `galassi-marcone-20261230-b10`: 7 richieste addebitate su 10.
+La prova con sola `research run` è fatta: 3 richieste su 5, campagna sospesa;
+esiti e attriti nel rapporto. Prossimo passo: decidere con Marco fra review
+storica della divergenza e i fix per peso della richiesta (G12) e percorso dalla
+consultazione alla review.
+
+# Obiettivo precedente — lettura e consultazione dal ciclo RCP (G11)
 
 Mandato tecnico esplicito del 30 dicembre: l'host deve poter leggere e
 consultare usando solo `research run`. Aggiunte le azioni `local-corpus-read` e
