@@ -202,6 +202,45 @@ class RcpHostLoopTests(unittest.TestCase):
         self.assertEqual(resumed["outcomes"][0]["status"], "SUCCEEDED")
         self.assertEqual(research_state.audit(self.ledger, "m1")["mandates"][0]["budget_used"], 0)
 
+    def _run_local_action(self, items):
+        context = build_context_page(self.ledger, "c1", limit=100)
+        proposal = {"track_id": "t1", "capability": "local-deduplicate", "runner": "local-deduplicate",
+                    "payload": {"items": items}, "reason": "Local reconciliation"}
+        validation = validate_context_proposal(
+            self.ledger, "c1", {"base_context_sha256": context["context_sha256"], "actions": [proposal]},
+        )
+        return run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                  apply=True, proposal_validation=validation)
+
+    def _track_status(self):
+        context = build_context_page(self.ledger, "c1", limit=100)
+        return next(item["status"] for item in context["items"] if item.get("track_id") == "t1")
+
+    def test_successful_action_leaves_track_open_for_further_actions(self):
+        first = self._run_local_action(["a", "a"])
+        self.assertEqual(first["outcomes"][0]["status"], "SUCCEEDED")
+        self.assertEqual(self._track_status(), "open")
+        second = self._run_local_action(["b", "b"])
+        self.assertEqual(second["outcomes"][0]["status"], "SUCCEEDED")
+        self.assertEqual(second["blockers"], [])
+        self.assertEqual(self._track_status(), "open")
+
+    def test_only_persisted_stop_assessment_closes_track(self):
+        self._run_local_action(["a", "a"])
+        stop = {"kind": "scientific_assessment", "reason": "assessed",
+                "track_assessments": [{"track_id": "t1", "disposition": "exhausted",
+                                       "rationale": "Checked.", "resource_refs": [], "evidence_refs": []}]}
+        run = {"source_registry": self.registry, "stop_condition": stop,
+               "proposal_validation": {"status": "VALIDATED_FOR_REVIEW", "actions": []}}
+        run_campaign_cycle(self.ledger, "c1", [], apply=False, **run)
+        self.assertEqual(self._track_status(), "open")
+        stale = run_campaign_cycle(self.ledger, "c1", [], apply=True, expected_checkpoint_version=0, **run)
+        self.assertEqual(stale["status"], "STALE")
+        self.assertEqual(self._track_status(), "open")
+        stopped = run_campaign_cycle(self.ledger, "c1", [], apply=True, **run)
+        self.assertEqual(stopped["status"], "STOPPED")
+        self.assertEqual(self._track_status(), "exhausted")
+
     def test_stale_stop_cannot_overwrite_concurrent_new_track(self):
         append_checkpoint = research_state.append_checkpoint
 

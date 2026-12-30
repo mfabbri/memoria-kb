@@ -1462,9 +1462,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                 research_state.set_track_status(ledger, track_id, status="awaiting_review")
             elif "BUDGET_EXHAUSTED" in statuses:
                 research_state.set_track_status(ledger, track_id, status="ready")
-            elif statuses and all(status in {"SUCCEEDED", "ALREADY_TERMINAL"} for status in statuses):
-                research_state.set_track_status(ledger, track_id, status="resolved")
             else:
+                # Successful actions never close a track: only a persisted host stop assessment does.
                 research_state.set_track_status(ledger, track_id, status="open")
 
     awaiting_review = sorted(track_id for track_id, statuses in status_by_track.items()
@@ -1507,6 +1506,9 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                 return {"status": "STALE", "blockers": ["checkpoint_version_changed"],
                         "persisted": False, "dispatch_allowed": False}
             raise
+        # Applied after the checkpoint, so a stale stop leaves every track untouched.
+        for assessment in (stop_condition or {}).get("track_assessments") or []:
+            research_state.set_track_status(ledger, assessment["track_id"], status=assessment["disposition"])
     else:
         payload["persisted"] = False
     status = "STOPPED" if stop_condition else "SUSPENDED" if suspension_condition else "PARTIAL" if blockers else "READY"
