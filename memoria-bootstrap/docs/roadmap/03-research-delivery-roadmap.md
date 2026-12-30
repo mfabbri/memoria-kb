@@ -336,6 +336,9 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G29 | Prova cieca: `stop` rifiutato tre volte (`track_assessment_evidence_unresolved`), chiusura con `suspend`; ipotesi non verificata: G16 |
 | G30 | Riferito dall'host della prova cieca: fuori dalla radice del repository la CLI dà `Data root non configurato` |
 | G31 | Riferito dall'host della prova cieca: una vista di 12.593 caratteri oltre il limite di 12.000 (`request_budget_too_small`) |
+| G32 | `consolidate research-import` accetta solo documenti da file locale registrato: un documento online (`register-online-source`) non può sostenere un claim importato; la scheda Andreoli è stata registrata di nuovo con un secondo ID |
+| G33 | `ci_portano_via` non è fra le `enabled_sources` del registry: la sua versione su Bergonzoni (fucilato il 20 ottobre) non è registrata come claim, solo annotata nel contesto |
+| G34 | `consolidate research-retrieve` su Windows fallisce in cp1252 (profili Andreoli e Balboni) senza `PYTHONUTF8=1` |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
