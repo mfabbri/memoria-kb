@@ -1455,11 +1455,18 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                      in {"unreviewed", "pending"})) and outcome.get("status") == "SUCCEEDED":
                 review_tracks.add(track_id)
     if apply:
+        with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            # A review wait or a closed track is never undone by the outcome of a cycle.
+            held_tracks = {row[0] for row in db.execute(
+                "SELECT track_id FROM rcp_tracks WHERE campaign_id=? "
+                "AND status IN ('awaiting_review','resolved','exhausted','blocked')", (campaign_id,))}
         for track_id, statuses in status_by_track.items():
             if statuses and all(status == "ALREADY_TERMINAL" for status in statuses):
                 continue
             if "AWAITING_REVIEW" in statuses or track_id in review_tracks:
                 research_state.set_track_status(ledger, track_id, status="awaiting_review")
+            elif track_id in held_tracks:
+                continue
             elif "BUDGET_EXHAUSTED" in statuses:
                 research_state.set_track_status(ledger, track_id, status="ready")
             else:

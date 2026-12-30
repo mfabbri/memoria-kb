@@ -319,13 +319,15 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G12 | RCP: richiesta di valutazione fino a circa 293.000 caratteri, incompatibile con un host locale piccolo |
 | G13 | RCP: lo schema di risposta non descrive `payload` né limiti (varianti ≤4, limit ≤20); dal ciclo non si scoprono i `source_document_id` |
 | G14 | Workspace isolato: un indice clonato con altra radice è rifiutato, serve reindicizzare; output CLI non UTF-8 su Windows |
-| G15 | RCP: un'azione rifiutata su una pista `awaiting_review` la riporta a `open`, aggirando l'attesa di review. Priorità 1 |
+| G15 | Corretto il 30 dicembre: l'esito di un ciclo non toglie l'attesa di review e non riapre piste chiuse |
 | G16 | RCP: `stop` accetta riferimenti solo dagli esiti dell'ultimo checkpoint; le piste lavorate in incrementi precedenti non sono valutabili |
+| G17 | RCP: nessun comando chiude l'attesa di review di una pista; dopo la review umana resta `awaiting_review` e blocca lo `stop`. Priorità 1 |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
 sospensione per review hanno tenuto; la conduzione autonoma non è verificata.
-G15 e G16 sono stati riprodotti su fixture durante la correzione di G10.
+G15 e G16 sono stati riprodotti su fixture durante la correzione di G10; G17 è
+emerso dalla lettura del codice durante la correzione di G15.
 
 ## Gate e metriche
 
