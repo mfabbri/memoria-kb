@@ -51,12 +51,14 @@ def read_corpus_pages(index: Path, payload: dict[str, Any], fingerprint: str) ->
         meta = json.loads(metadata)
         start = payload.get("char_offset", 0)
         end = start + MAX_PAGE_CHARS
-        pages.append({"position": position, "page_id": page_id, "path": path,
+        pages.append({"position": position, "page_id": page_id, "path": path, "char_offset": start,
                       "text": text[start:end], "text_truncated": len(text) > end,
                       "next_char_offset": end if len(text) > end else None,
                       "transcription_method": meta.get("transcription_method"),
                       "text_sha256": meta.get("text_sha256"), "confidence": meta.get("confidence"),
                       "kind": meta.get("kind"), "artifact_sha256": meta.get("artifact_sha256"),
+                      "archival_reference": meta.get("archival_reference"), "raw_file": meta.get("raw_file"),
+                      "ocr_quality_status": meta.get("ocr_quality_status"),
                       "page_ranges": meta.get("page_ranges", []),
                       "review_status": meta.get("review_status")})
     return {"status": "COMPLETED" if pages else "NO_RESULT", "document_id": payload["document_id"],

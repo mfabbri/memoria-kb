@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from .document_analysis import research_bnf_dispatch, research_state
+from .document_analysis import rcp_view, research_bnf_dispatch, research_state
 from .document_analysis.research_integration import (
     build_context_page,
     resolve_registered_resource,
@@ -82,6 +82,8 @@ def register_research_group(subparsers) -> None:
     run.add_argument("--evaluation-response-json", type=Path,
                      help="Risposta host all'ultima richiesta di valutazione strutturata del motore.")
     run.add_argument("--preview", action="store_true", help="Restituisci contesto e costi senza scrivere o dispatchare.")
+    run.add_argument("--max-request-chars", type=int,
+                     help="Host con contesto piccolo: vista compatta entro questo numero di caratteri.")
     run.add_argument("--source-registry", type=Path,
                      default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
     run.set_defaults(handler=_run)
@@ -1765,7 +1767,11 @@ def _run(args) -> int:
         elif args.research_command in {"cycle", "run"}:
             if args.research_command == "run":
                 result = _run_prompt(args)
-                print(json.dumps(result, ensure_ascii=False, indent=2))
+                if args.max_request_chars is None:
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                else:
+                    result = rcp_view.compact_view(result, args.max_request_chars)
+                    print(rcp_view.encode(result))
                 return 2 if result.get("status") in {"BLOCKED", "NO-GO", "STALE"} else 0
             apply_cycle = args.research_command == "run" or args.apply
             database = _resolved_database(args) if args.research_command == "run" else args.database

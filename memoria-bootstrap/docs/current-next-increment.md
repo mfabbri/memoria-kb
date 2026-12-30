@@ -1,4 +1,15 @@
-# Obiettivo corrente — ricerca storica: morti di Ca' di Marcone
+# Obiettivo corrente — vista compatta della richiesta RCP (G12)
+
+Mandato tecnico esplicito del 30 dicembre: passare le informazioni a un host con
+contesto piccolo. Aggiunta `research run --max-request-chars`, descritta nel
+[playbook](playbooks/online-source-research-review.md). Verifiche offline su
+fixture; sugli scambi registrati della prova Bergonzoni la richiesta maggiore
+passa da circa 93.500 a meno di 12.000 caratteri. Nessuna prova con un modello
+locale, nessuna rete, nessuna scrittura sui dati reali. Prossimo passo proposto:
+storico della campagna nella richiesta (G16); oggi arriva solo l'ultimo
+incremento e una proposta di pista lo azzera.
+
+# Obiettivo precedente — ricerca storica: morti di Ca' di Marcone
 
 Galassi p.350 colloca la morte di Andreoli, Bergonzoni e Balboni a Ca' di
 Marcone l'11 ottobre. Per Bergonzoni, Ci Portano Via riporta invece la
