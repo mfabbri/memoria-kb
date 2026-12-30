@@ -28,6 +28,24 @@ memoria research run --host-mandate-json $mandate --database $state --source-reg
   --campaign-id $campaign --evaluation-response-json $response
 ```
 
+L'host legge e consulta soltanto con azioni del ciclo (`capability` uguale al
+`runner`); la richiesta le descrive in `action_payloads`:
+
+| Runner | Payload | Esito leggibile in `previous_increment` |
+|---|---|---|
+| `local-corpus-research` | `goal`, `variants` (0..4), `limit` (1..20) | hit con `document_id`, `page_id` e testo |
+| `local-corpus-read` | `document_id`, facoltativi `page_id`, `offset`, `limit` (1..5), `char_offset` | testo delle pagine, in ordine; costo 0 |
+| `rcp-public-consult` | `source_id`, `url`, facoltativo `pdf_terms` | testo e link ammessi; 1 richiesta |
+
+La consultazione richiede permesso `consult` e `public_consultation` nel
+registry: non registra documenti né claim e non mette la pista in attesa di
+review. Invia una sola richiesta. Un URL già tentato nella campagna non viene
+rinviato né riaddebitato: torna l'esito registrato. Dopo un 401, 403 o 429 la
+fonte resta ferma per la campagna.
+Il testo è tagliato a 16.000 caratteri; la cattura completa resta in
+`risultati/runs/rcp-consult/`. Leggere non equivale a verificare: le
+trascrizioni non riviste restano tali.
+
 Il primo output fornisce l'`evaluation_request`; la risposta dell'host conserva
 il suo `context_sha256` come `base_context_sha256`. Dopo il secondo comando,
 usare soltanto la nuova richiesta e il nuovo digest restituiti dal RCP. Un

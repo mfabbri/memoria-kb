@@ -435,6 +435,12 @@ def bounded_runner_cost(runner: str, payload: dict) -> int:
                            for key in ("source_id", "url", "title"))):
             raise ValueError("One explicitly bound public document is required")
         return 1
+    if runner == "rcp-public-consult":
+        if (not isinstance(payload, dict)
+                or not all(isinstance(payload.get(key), str) and payload[key].strip()
+                           for key in ("source_id", "url"))):
+            raise ValueError("One explicitly bound public URL is required")
+        return 1
     if runner == "route":
         if not payload.get("execute_live") or not payload.get("live_authorized"):
             return 0

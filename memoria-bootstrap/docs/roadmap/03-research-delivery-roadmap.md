@@ -315,9 +315,9 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G8 | Budget trasversale, accesso/diritti e query territoriali; estendere solo quando necessario per una fonte concreta |
 | G9 | `documents text-extract` salta i PDF immagine (`skipped_unsupported_media_type`) lasciando `claim_eligible: true` con testo vuoto: verificare il flag prima di usare questi output |
 | G10 | Corretto il 30 dicembre: le azioni riuscite lasciano la pista `open`; la chiude solo una valutazione `stop` persistita |
-| G11 | RCP: `local-evidence-document` ed `evidence-context` restituiscono ID e hash, non i valori: l'host non può valutare il contenuto |
+| G11 | Corretto il 30 dicembre per il testo: `local-corpus-read` e `rcp-public-consult` lo restituiscono all'host; `local-evidence-document` ed `evidence-context` continuano a dare solo ID e hash |
 | G12 | RCP: richiesta di valutazione fino a circa 293.000 caratteri, incompatibile con un host locale piccolo |
-| G13 | RCP: lo schema di risposta non descrive `payload` né limiti (varianti ≤4, limit ≤20); dal ciclo non si scoprono i `source_document_id` |
+| G13 | RCP: `action_payloads` descrive ricerca, lettura e consultazione; gli altri runner restano senza schema del `payload` |
 | G14 | Workspace isolato: un indice clonato con altra radice è rifiutato, serve reindicizzare; output CLI non UTF-8 su Windows |
 | G15 | Corretto il 30 dicembre: l'esito di un ciclo non toglie l'attesa di review e non riapre piste chiuse |
 | G16 | RCP: `stop` accetta riferimenti solo dagli esiti dell'ultimo checkpoint; le piste lavorate in incrementi precedenti non sono valutabili |

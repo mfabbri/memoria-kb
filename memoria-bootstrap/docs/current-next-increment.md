@@ -1,4 +1,14 @@
-# Obiettivo corrente — attesa di review delle piste RCP (G15)
+# Obiettivo corrente — lettura e consultazione dal ciclo RCP (G11)
+
+Mandato tecnico esplicito del 30 dicembre: l'host deve poter leggere e
+consultare usando solo `research run`. Aggiunte le azioni `local-corpus-read` e
+`rcp-public-consult`, descritte nel
+[playbook](playbooks/online-source-research-review.md). Verifiche offline su
+fixture con un host scriptato; nessuna rete, nessun dato reale o canonico.
+La conduzione su un caso reale non è ancora verificata. Prossimo passo: rifare
+il caso Bergonzoni con sola `research run`, con un budget autorizzato a parte.
+
+# Obiettivo precedente — attesa di review delle piste RCP (G15)
 
 Mandato tecnico esplicito del 30 dicembre: l'esito di un ciclo non deve togliere
 l'attesa di review. Corretto: un'azione rifiutata o un budget esaurito non
