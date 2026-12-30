@@ -313,6 +313,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G6 | PowerShell portabile già verificato; mantenere PATH temporaneo, non allentare sandbox |
 | G7 | Staging selettivo; preservare log/segreti/corpus esterni |
 | G8 | Budget trasversale, accesso/diritti e query territoriali; estendere solo quando necessario per una fonte concreta |
+| G9 | `documents text-extract` salta i PDF immagine (`skipped_unsupported_media_type`) lasciando `claim_eligible: true` con testo vuoto: verificare il flag prima di usare questi output |
 
 ## Gate e metriche
 
