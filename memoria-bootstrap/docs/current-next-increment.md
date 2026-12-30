@@ -29,6 +29,9 @@ dell'indice solo su richiesta esplicita. Nessun dato operativo o claim è stato
 applicato; nessun budget di rete è attivo. Prossimo passo: usare, quando i file
 sono disponibili nel contesto autorizzato, l'indice sul solo perimetro Galassi
 e verificare gli originali indicati nel rapporto.
+I [riscontri sulle pagine del 30 dicembre](reports/galassi-riscontri-pagine-2026-12-30.md)
+registrano passaggi e divergenze ancora non revisionati, fra cui la località di
+morte indicata a p.350.
 
 # Obiettivo precedente — dossier storico R2/R3 Purocielo
 
