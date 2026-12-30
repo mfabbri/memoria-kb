@@ -61,6 +61,7 @@ sources:
     url_prefixes:
       - https://www.ciportanovia.it/le-fucilazioni/
       - https://www.ciportanovia.it/index.php?path=103_108&route=product%2Fcategory
+    content_element_id: content
     browser_fallback: true
     min_interval_seconds: 1
 - id: wikisource_it

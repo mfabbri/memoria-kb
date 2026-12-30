@@ -68,29 +68,72 @@ def read_corpus_pages(index: Path, payload: dict[str, Any], fingerprint: str) ->
 
 
 class _Page(HTMLParser):
-    def __init__(self):
+    """Visible text and links of a page; `content_id` marks the element a source keeps its content in."""
+
+    def __init__(self, content_id: str | None = None):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.links: list[str] = []
+        self.content_parts: list[str] = []
+        self.content_links: list[str] = []
+        self.content_closed = False
+        self._content_id = content_id
+        self._content_tag: str | None = None
+        self._depth = 0
         self._hidden = 0
 
+    def _add(self, text):
+        self.parts.append(text)
+        if self._depth:
+            self.content_parts.append(text)
+
     def handle_starttag(self, tag, attrs):
+        if self._depth and tag == self._content_tag:
+            self._depth += 1
+        elif self._content_id and self._content_tag is None and dict(attrs).get("id") == self._content_id:
+            self._content_tag, self._depth = tag, 1
         if tag in {"script", "style", "noscript"}:
             self._hidden += 1
         elif tag == "a":
             href = dict(attrs).get("href")
             if href:
                 self.links.append(href)
+                if self._depth:
+                    self.content_links.append(href)
         elif tag in {"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4"}:
-            self.parts.append("\n")
+            self._add("\n")
 
     def handle_endtag(self, tag):
         if tag in {"script", "style", "noscript"} and self._hidden:
             self._hidden -= 1
+        if self._depth and tag == self._content_tag:
+            self._depth -= 1
+            self.content_closed = not self._depth
 
     def handle_data(self, data):
         if not self._hidden:
-            self.parts.append(data)
+            self._add(data)
+
+
+def _readable(parts: list[str]) -> str:
+    lines = (" ".join(line.split()) for line in "".join(parts).splitlines())
+    return "\n".join(line for line in lines if line)
+
+
+def _page_text(content: str, content_id: str | None) -> tuple[str, list[str], dict | None]:
+    """Keep the source's content element when it is found and closed; otherwise keep the whole page."""
+    page = _Page(content_id)
+    page.feed(content)
+    whole = _readable(page.parts)
+    if not content_id:
+        return whole, page.links, None
+    kept = _readable(page.content_parts)
+    applied = page.content_closed and bool(kept)
+    report = {"rule": "element_id:" + content_id, "applied": applied,
+              "removed_chars": len(whole) - len(kept) if applied else 0}
+    # Menu links stay usable for navigation, after the ones the content points to.
+    links = page.content_links + page.links if applied else page.links
+    return (kept if applied else whole), links, report
 
 
 def consultation_plan(source_id: str, url: str, policy: dict, authorization_ref: str,
@@ -160,11 +203,10 @@ def consult_url(payload: dict[str, Any], *, policy: dict, data_root: Path, campa
     if pdf is not None:
         text, pdf = _pdf_excerpt(content, pdf)
     elif "<" in content:
-        page = _Page()
-        page.feed(content)
-        lines = (" ".join(line.split()) for line in "".join(page.parts).splitlines())
-        text = "\n".join(line for line in lines if line)
-        links = _allowed_links(url, page.links, source_id, policy)
+        text, hrefs, cleaning = _page_text(content, policy.get("content_element_id"))
+        if cleaning:
+            base["content_cleaning"] = cleaning
+        links = _allowed_links(url, hrefs, source_id, policy)
         truncated = len(text) > MAX_CONSULT_CHARS
     else:
         text = content

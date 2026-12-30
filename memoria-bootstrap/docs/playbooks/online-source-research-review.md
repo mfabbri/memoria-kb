@@ -42,6 +42,12 @@ registry: non registra documenti né claim e non mette la pista in attesa di
 review. Invia una sola richiesta. Un URL già tentato nella campagna non viene
 rinviato né riaddebitato: torna l'esito registrato. Dopo un 401, 403 o 429 la
 fonte resta ferma per la campagna.
+Una fonte può dichiarare in `public_consultation` l'elemento della pagina che
+contiene il testo (`content_element_id`): la consultazione tiene quello, prima
+del taglio, e mette per primi i suoi link; `content_cleaning` riporta regola e
+caratteri tolti. Se l'elemento manca o non è chiuso resta la pagina intera
+(`applied: false`). Prima di aggiungere una regola confrontare testo tenuto e
+tolto su pagine catturate. Oggi solo `ci_portano_via`.
 Il testo è tagliato a 16.000 caratteri; la cattura completa resta in
 `risultati/runs/rcp-consult/`. Leggere non equivale a verificare: le
 trascrizioni non riviste restano tali.
