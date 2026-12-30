@@ -322,11 +322,18 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
     allowed_runners = ["local-deduplicate", "local-evidence-document"]
     document_sources = []
     query_sources = []
+    consultation_sources = []
     permissions = contract["interpretation"]["source_permissions"]
     for source_id in contract["interpretation"]["sources"]["registry_source_ids"]:
         source = by_id.get(source_id)
         if not isinstance(source, dict):
             raise ValueError("host_mandate_source_not_registered")
+        if "consult" in permissions[source_id] and isinstance(source.get("public_consultation"), dict):
+            consultation_sources.append(source_id)
+            allowed_runners.append("rcp-public-consult")
+            if permissions[source_id] == ["consult"]:
+                allowed_sources.append(source_id)
+                continue
         runner = next((key for key, binding_item in RUNNER_SOURCES.items()
                        if binding_item[0] == source_id), None)
         if runner is not None:
@@ -367,7 +374,7 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
         evidence_ref = binding.get("evidence_store_database")
         if isinstance(evidence_ref, str) and evidence_ref.strip():
             root = Path(root).expanduser().resolve()
-            allowed_runners.append("local-corpus-research")
+            allowed_runners.extend(["local-corpus-research", "local-corpus-read"])
             memory = {"database": str(Path(evidence_ref).expanduser().resolve()),
                       "workspace_root": str(root),
                       "local_corpus_index": str((root / "derived_indexes" / "ocr-search.sqlite").resolve())}
@@ -377,6 +384,7 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
         memory = None
     scope = {"allowed_sources": allowed_sources, "allowed_runners": list(dict.fromkeys(allowed_runners)),
              "document_acquisition_sources": document_sources,
+             "consultation_sources": consultation_sources,
              "host_query_authorization": {"kind": "structured_host_mandate",
                                           "authorization_ref": contract["authorization_ref"],
                                           "source_ids": query_sources}}
@@ -732,6 +740,32 @@ def _continuation_context(database: Path, campaign_id: str, child_context_sha256
     return snapshot, combined
 
 
+def _action_payloads(scope: dict) -> dict:
+    """Describe how the host reads text; capability always equals the runner name."""
+    described = {
+        "local-corpus-research": {"payload": {"goal": "string", "variants": "0..4 strings", "limit": "1..20"},
+                                  "returns": "hits with document_id, page_id and text"},
+        "local-corpus-read": {"payload": {"document_id": "from a corpus hit", "page_id": "optional",
+                                          "offset": "optional page position", "limit": "1..5",
+                                          "char_offset": "optional, to continue a long text"},
+                              "returns": "page texts of one document, in order"},
+        "rcp-public-consult": {"payload": {"source_id": "one of consultation_sources",
+                                           "url": "HTTPS URL inside that source policy",
+                                           "pdf_terms": "optional, PDF only"},
+                               "returns": "page text and further allowed links; costs 1 request. A URL already "
+                                          "tried in this campaign returns the recorded result at no cost"},
+    }
+    result = {name: value for name, value in described.items() if name in scope.get("allowed_runners", [])}
+    if "rcp-public-consult" in result:
+        registry = Path(__file__).resolve().parents[3] / "memoria-sources/registry/camalanca_fonti.yaml"
+        rows = yaml.safe_load(registry.read_text(encoding="utf-8-sig"))["sources"]
+        result["rcp-public-consult"]["consultation_sources"] = {
+            row["id"]: {key: row["public_consultation"].get(key, [])
+                        for key in ("url_prefixes", "exact_urls")}
+            for row in rows if row["id"] in scope.get("consultation_sources", [])}
+    return result
+
+
 def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dict:
     context = build_context_page(database, campaign_id, offset=0, limit=100)
     if context.get("status") != "READY":
@@ -775,6 +809,7 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
                        "authorized_runners": scope.get("allowed_runners", []),
                        "authorized_document_sources": scope.get("document_acquisition_sources", []),
                        "authorized_queries": scope.get("manual_queries", {}),
+                       "action_payloads": _action_payloads(scope),
                        "query_authorization": scope.get("host_query_authorization"),
                        "host_mandate": host_contract,
                        "continuation_context": continuation_context,
@@ -1211,7 +1246,8 @@ def _run_prompt(args) -> dict:
                                for item in tracks]}
     evidence_store = None
     if any(isinstance(item, dict) and item.get("runner") in {
-            "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
+            "local-evidence-document", "local-corpus-research", "local-corpus-read",
+            "rcp-public-document-acquire"}
            for item in actions):
         try:
             evidence_store = _bound_evidence_store(root, database)
@@ -1249,11 +1285,13 @@ def _run_prompt(args) -> dict:
         isinstance(item, dict) and item.get("runner") == "rcp-public-document-acquire"
         for item in actions
     )
+    has_consultation = any(isinstance(item, dict) and item.get("runner") == "rcp-public-consult" for item in actions)
     executors = (native_runner_executors(
-        root, evidence_store=evidence_store, campaign_id=campaign_id,
-        authorization_ref=authorization_ref, source_registry=args.source_registry,
+        root, evidence_store=evidence_store if has_document_acquisition else None,
+        campaign_id=campaign_id, authorization_ref=authorization_ref,
+        source_registry=args.source_registry,
         index_path=Path(index_ref) if isinstance(index_ref, str) else None,
-    ) if has_document_acquisition else native_runner_executors(root))
+    ) if has_document_acquisition or has_consultation else native_runner_executors(root))
     stop_condition = ({"kind": "scientific_assessment", "reason": rationale.strip(),
                        "track_assessments": track_assessments} if decision == "stop" else None)
     suspension_condition = (None if decision != "suspend" else {
@@ -1806,7 +1844,7 @@ def _run(args) -> int:
             evidence_store = None
             if isinstance(proposals, list) and any(
                     isinstance(item, dict) and item.get("runner") in {
-                        "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
+                        "local-evidence-document", "local-corpus-research", "local-corpus-read", "rcp-public-document-acquire"}
                     for item in proposals):
                 root = resolve_data_root().path.resolve()
                 binding = _resolved_workspace_binding(root)
@@ -1875,7 +1913,7 @@ def _run(args) -> int:
             actions = proposal.get("actions", [])
             evidence_store = None
             if any(isinstance(item, dict) and item.get("runner") in {
-                    "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
+                    "local-evidence-document", "local-corpus-research", "local-corpus-read", "rcp-public-document-acquire"}
                    for item in actions):
                 root = resolve_data_root().path.resolve()
                 evidence_store = _bound_evidence_store(root, args.database)

@@ -19,7 +19,8 @@ _ACTION_STATES = {"PROPOSED", "VALIDATED", "READY", "RESERVED", "EXECUTING", "RE
 _ATTEMPT_STATES = {"RESERVED", "SUCCEEDED", "NO_RESULT", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED"}
 _TERMINAL_ATTEMPT_STATES = _ATTEMPT_STATES - {"RESERVED"}
 _LOCAL_CORPUS_ACTION = "local-corpus-research"
-_LOCAL_ACTIONS = {"local-deduplicate", "local-evidence-document", _LOCAL_CORPUS_ACTION}
+_CORPUS_READ_ACTION = "local-corpus-read"
+_LOCAL_ACTIONS = {"local-deduplicate", "local-evidence-document", _LOCAL_CORPUS_ACTION, _CORPUS_READ_ACTION}
 
 
 def _json(value: object) -> str:
@@ -572,6 +573,10 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
                     or document_id != document_id.strip() or len(document_id) > 512
                     or "://" in document_id or "/" in document_id or "\\" in document_id):
                 raise ValueError("Invalid local document action")
+        elif runner == _CORPUS_READ_ACTION:
+            from .rcp_reading import valid_read_payload
+            if capability != runner or not valid_read_payload(payload):
+                raise ValueError("Invalid local corpus read action")
         else:
             goal, variants, limit = payload.get("goal"), payload.get("variants"), payload.get("limit", 10)
             fingerprint = payload.get("index_fingerprint")
@@ -652,7 +657,7 @@ def mark_action_ready(path: Path, action_id: str, *, expected_payload_sha256: st
                     or document_id != document_id.strip() or "://" in document_id
                     or "/" in document_id or "\\" in document_id):
                 raise ValueError("Local document action is outside persisted mandate scope")
-        elif runner == _LOCAL_CORPUS_ACTION:
+        elif runner in {_LOCAL_CORPUS_ACTION, _CORPUS_READ_ACTION}:
             memory = scope.get("memory")
             try:
                 campaign_memory = json.loads(campaign_config_json).get("memory", {})
