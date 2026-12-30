@@ -1,13 +1,15 @@
 import hashlib
+import io
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from caduti_fonti_report.document_analysis import local_corpus, research_state
+from caduti_fonti_report.document_analysis import local_corpus, rcp_document_acquisition, research_state
 from caduti_fonti_report.document_analysis.rcp_document_acquisition import (
     document_identity,
     recover_public_document,
@@ -20,6 +22,7 @@ from caduti_fonti_report.document_analysis.research_orchestrator import (
     native_runner_executors,
     run_campaign_cycle,
 )
+from caduti_fonti_report.memoria_cli import build_parser
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
 
@@ -85,6 +88,132 @@ class RcpDocumentAcquisitionTests(unittest.TestCase):
         return {"status": "completed", "requests_used": 1,
                 "results": [{"status": "success", "content": body,
                              "content_sha256": hashlib.sha256(body.encode()).hexdigest()}]}
+
+    def test_host_contract_runs_cli_cycle_and_retrieves_persisted_document_after_resume(self):
+        original = ("Indaga sugli eventi di Purocielo nell'ottobre 1944. "
+                    "Ti autorizzo a consultare al massimo quattro fonti pubbliche pertinenti.")
+        digest = hashlib.sha256(original.encode("utf-8")).hexdigest()
+        contract = {
+            "schema_version": 1,
+            "original_mandate": original,
+            "authorization_ref": "sha256:" + digest,
+            "interpretation": {
+                "objective": "Purocielo",
+                "entities": {"people": [], "events": ["events of Purocielo"],
+                             "places": ["Purocielo"], "periods": ["October 1944"]},
+                "continuation": {"mode": "new", "parent_campaign_id": None},
+                "budget": {"status": "explicit", "max_external_requests": 4},
+                "sources": {"access": "public", "registry_source_ids": [self.SOURCE]},
+                "source_permissions": {self.SOURCE: ["document_acquisition"]},
+                "restrictions": ["Public pages only", "No authenticated access"],
+                "expected_results": ["Persist identifiable source documents and open gaps"],
+                "stop_conditions": ["Stop when every eligible track has an assessed outcome"],
+            },
+        }
+        contract_path = self.root / "host-mandate.json"
+        response_path = self.root / "host-evaluation.json"
+        contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
+
+        def invoke(response=None):
+            argv = ["research", "run", "--host-mandate-json", str(contract_path),
+                    "--database", str(self.ledger), "--source-registry", str(self.registry)]
+            if response is not None:
+                response_path.write_text(json.dumps(response, ensure_ascii=False), encoding="utf-8")
+                argv.extend(["--evaluation-response-json", str(response_path)])
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(self.data_root)}, clear=False), \
+                    patch.object(rcp_document_acquisition, "run_consultation",
+                                 side_effect=self.fake_consultation), redirect_stdout(output):
+                args = build_parser().parse_args(argv)
+                self.assertEqual(args.handler(args), 0, output.getvalue())
+            return json.loads(output.getvalue())
+
+        first = invoke()
+        self.assertEqual(first["status"], "EVALUATION_REQUIRED")
+        self.assertEqual(first["evaluation_request"]["context"]["host_mandate"]["original_mandate"], original)
+        self.assertEqual(first["evaluation_request"]["response_schema"]["schema_version"], 1)
+        mandate_id = first["mandate_id"]
+        with closing(sqlite3.connect(self.ledger)) as db:
+            saved = json.loads(db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?",
+                                          (mandate_id,)).fetchone()[0])
+        self.assertEqual(saved["host_contract"], contract)
+
+        legacy_output = io.StringIO()
+        legacy_args = build_parser().parse_args([
+            "research", "run", "--prompt", "Prosegui la ricerca su Purocielo. Budget: 4 richieste esterne.",
+            "--campaign-id", first["campaign_id"], "--database", str(self.ledger),
+        ])
+        with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(self.data_root)}, clear=False), \
+                redirect_stdout(legacy_output):
+            self.assertEqual(legacy_args.handler(legacy_args), 2)
+        self.assertEqual(json.loads(legacy_output.getvalue())["blockers"],
+                         ["host_campaign_requires_versioned_contract"])
+
+        wrong_resume_output = io.StringIO()
+        wrong_resume_args = build_parser().parse_args([
+            "research", "run", "--host-mandate-json", str(contract_path),
+            "--campaign-id", "unrelated-campaign", "--database", str(self.ledger),
+            "--source-registry", str(self.registry),
+        ])
+        before_mandates = len(research_state.audit(self.ledger)["mandates"])
+        with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(self.data_root)}, clear=False), \
+                redirect_stdout(wrong_resume_output):
+            self.assertEqual(wrong_resume_args.handler(wrong_resume_args), 2)
+        self.assertEqual(json.loads(wrong_resume_output.getvalue())["status"], "BLOCKED")
+        self.assertEqual(len(research_state.audit(self.ledger)["mandates"]), before_mandates)
+
+        proposal = {"question": "Read the public CIDRA event record", "gaps": ["source text"],
+                    "priority": 90, "rationale": "The opening context contains no acquired source text.",
+                    "evidence_refs": []}
+        proposed = invoke({"schema_version": 1, "base_context_sha256": first["context_sha256"],
+                           "decision": "continue", "rationale": "Create a document retrieval track.",
+                           "actions": [], "track_proposals": [proposal]})
+        self.assertEqual(proposed["last_increment"]["status"], "TRACKS_PERSISTED")
+        track_id = proposed["last_increment"]["tracks"][0]["track_id"]
+        document_action = {"track_id": track_id, "capability": self.RUNNER, "runner": self.RUNNER,
+                           "payload": {"source_id": self.SOURCE, "url": self.URL,
+                                       "title": "Purocielo: scheda documentale"},
+                           "reason": "Acquire an exact public registry page", "priority": 90,
+                           "expected_gain": 0.8}
+        acquired = invoke({"schema_version": 1, "base_context_sha256": proposed["context_sha256"],
+                           "decision": "continue", "rationale": "The exact public page resolves a gap.",
+                           "actions": [document_action]})
+        self.assertEqual(acquired["last_increment"]["outcomes"][0]["status"], "SUCCEEDED", acquired)
+        document_id = document_identity(self.SOURCE, self.URL)
+        document = retrieve_document_context(self.evidence, document_id)
+        self.assertEqual(document["status"], "READY")
+        self.assertEqual(document["source_document"]["content_hash"],
+                         acquired["last_increment"]["outcomes"][0]["result"]["capture_sha256"])
+        self.assertFalse(document["source_document"]["payload"]["metadata"]["claim_eligible"])
+        self.assertEqual(acquired["evaluation_request"]["context"]["prior_knowledge"]["source_document_id"],
+                         document_id)
+        self.assertEqual(acquired["evaluation_request"]["context"]["previous_increment"]["outcomes"][0]
+                         ["result"]["source_document_id"], document_id)
+
+        suspended = invoke({"schema_version": 1, "base_context_sha256": acquired["context_sha256"],
+                            "decision": "suspend", "suspension_reason_code": "human_review_pending",
+                            "rationale": "Pause at a persisted checkpoint.",
+                            "actions": []})
+        self.assertEqual(suspended["status"], "SUSPENDED")
+        resumed = invoke()
+        self.assertEqual(resumed["status"], "EVALUATION_REQUIRED")
+        self.assertEqual(resumed["evaluation_request"]["context"]["previous_increment"]
+                         ["suspension_condition"]["reason"], "Human review remains pending.")
+        self.assertEqual(research_state.audit(self.ledger, mandate_id)["mandates"][0]["budget_used"], 1)
+
+        altered = json.loads(json.dumps(contract))
+        altered["interpretation"]["budget"]["max_external_requests"] = 5
+        altered_path = self.root / "altered-host-mandate.json"
+        altered_path.write_text(json.dumps(altered), encoding="utf-8")
+        altered_output = io.StringIO()
+        args = build_parser().parse_args(["research", "run", "--host-mandate-json", str(altered_path),
+                                          "--database", str(self.ledger), "--source-registry", str(self.registry)])
+        with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(self.data_root)}, clear=False), \
+                redirect_stdout(altered_output):
+            self.assertEqual(args.handler(args), 2)
+        altered_result = json.loads(altered_output.getvalue())
+        self.assertEqual(altered_result["status"], "BLOCKED")
+        self.assertEqual(altered_result["blockers"], ["host_mandate_identity_conflict"])
 
     def test_authorized_document_is_registered_indexed_budgeted_and_replayed_from_checkpoint(self):
         context = __import__("caduti_fonti_report.document_analysis.research_integration",

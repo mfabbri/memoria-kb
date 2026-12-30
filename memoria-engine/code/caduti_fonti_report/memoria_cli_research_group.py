@@ -10,6 +10,8 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import yaml
+
 from .document_analysis import research_bnf_dispatch, research_state
 from .document_analysis.research_integration import (
     build_context_page,
@@ -18,7 +20,11 @@ from .document_analysis.research_integration import (
     retrieve_profile_context,
     validate_context_proposal,
 )
-from .document_analysis.research_orchestrator import native_runner_executors, run_campaign_cycle
+from .document_analysis.research_orchestrator import (
+    RUNNER_SOURCES,
+    native_runner_executors,
+    run_campaign_cycle,
+)
 from .workspace_resolver import resolve_data_root
 
 
@@ -65,7 +71,10 @@ def register_research_group(subparsers) -> None:
     cycle.set_defaults(handler=_run)
 
     run = commands.add_parser("run", help="Riprendi, valida e governa un incremento scientifico completo.")
-    run.add_argument("--prompt", required=True, help="Mandato minimale fornito dall'utente, con budget esplicito.")
+    mandate_input = run.add_mutually_exclusive_group(required=True)
+    mandate_input.add_argument("--host-mandate-json", type=Path,
+                               help="Mandato originale e interpretazione strutturata prodotti dall'host LLM.")
+    mandate_input.add_argument("--prompt", help="Compatibilità legacy per mandati con grammatica esplicita.")
     run.add_argument("--database", type=Path, help="Ledger RCP dal binding workspace verificato.")
     run.add_argument("--campaign-id", help="Opzionale; altrimenti risolve la campagna persistita più recente.")
     run.add_argument("--proposals-json", type=Path,
@@ -193,9 +202,194 @@ def _prompt_scope(prompt: str) -> tuple[str, int]:
     return name, amount
 
 
+def _host_mandate_contract(value: object) -> dict:
+    """Validate the provider-neutral host interpretation without parsing its prose."""
+    if not isinstance(value, dict) or set(value) != {
+            "schema_version", "original_mandate", "authorization_ref", "interpretation"}:
+        raise ValueError("host_mandate_schema_invalid")
+    original = value.get("original_mandate")
+    if not isinstance(original, str) or not original.strip() or original != original.strip() \
+            or len(original) > 10000 or "\x00" in original:
+        raise ValueError("host_mandate_original_invalid")
+    if type(value.get("schema_version")) is not int or value["schema_version"] != 1:
+        raise ValueError("host_mandate_version_unsupported")
+    digest = hashlib.sha256(original.encode("utf-8")).hexdigest()
+    if value.get("authorization_ref") != "sha256:" + digest:
+        raise ValueError("host_mandate_authorization_reference_mismatch")
+
+    interpretation = value.get("interpretation")
+    required = {"objective", "entities", "continuation", "budget", "sources", "source_permissions",
+                "restrictions", "expected_results", "stop_conditions"}
+    if not isinstance(interpretation, dict) or set(interpretation) != required:
+        raise ValueError("host_mandate_interpretation_invalid")
+    objective = interpretation.get("objective")
+    if not isinstance(objective, str) or not objective.strip() or objective != objective.strip() \
+            or len(objective) > 500 or "\x00" in objective:
+        raise ValueError("host_mandate_objective_invalid")
+
+    entities = interpretation.get("entities")
+    entity_kinds = {"people", "events", "places", "periods"}
+    if not isinstance(entities, dict) or set(entities) != entity_kinds:
+        raise ValueError("host_mandate_entities_invalid")
+    normalized_entities = {}
+    for kind in sorted(entity_kinds):
+        values = entities[kind]
+        if (not isinstance(values, list) or len(values) > 32
+                or any(not isinstance(item, str) or not item or item != item.strip()
+                       or len(item) > 250 or "\x00" in item for item in values)
+                or len(set(values)) != len(values)):
+            raise ValueError("host_mandate_entities_invalid")
+        normalized_entities[kind] = values
+
+    continuation = interpretation.get("continuation")
+    if not isinstance(continuation, dict) or set(continuation) != {"mode", "parent_campaign_id"}:
+        raise ValueError("host_mandate_continuation_invalid")
+    mode, parent = continuation.get("mode"), continuation.get("parent_campaign_id")
+    if (mode == "new" and parent is not None) or (mode == "from_campaign" and
+            (not isinstance(parent, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,256}", parent))):
+        raise ValueError("host_mandate_continuation_invalid")
+    if mode not in {"new", "from_campaign"}:
+        raise ValueError("host_mandate_continuation_invalid")
+
+    budget = interpretation.get("budget")
+    if not isinstance(budget, dict) or set(budget) != {"status", "max_external_requests"} \
+            or budget.get("status") != "explicit":
+        raise ValueError("host_mandate_budget_ambiguous")
+    maximum = budget.get("max_external_requests")
+    if type(maximum) is not int or not 0 <= maximum <= 10000:
+        raise ValueError("host_mandate_budget_invalid")
+
+    sources = interpretation.get("sources")
+    if (not isinstance(sources, dict) or set(sources) != {"access", "registry_source_ids"}
+            or sources.get("access") != "public"):
+        raise ValueError("host_mandate_source_scope_invalid")
+    source_ids = sources.get("registry_source_ids")
+    if (not isinstance(source_ids, list) or len(source_ids) > 100
+            or any(not isinstance(item, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", item)
+                   for item in source_ids)
+            or len(set(source_ids)) != len(source_ids)):
+        raise ValueError("host_mandate_source_scope_invalid")
+
+    permissions = interpretation.get("source_permissions")
+    if not isinstance(permissions, dict) or set(permissions) != set(source_ids):
+        raise ValueError("host_mandate_source_permissions_invalid")
+    normalized_permissions = {}
+    for source_id in source_ids:
+        operations = permissions.get(source_id)
+        if (not isinstance(operations, list) or not operations
+                or len(set(operations)) != len(operations)
+                or any(item not in {"search", "consult", "document_acquisition"}
+                       for item in operations)):
+            raise ValueError("host_mandate_source_permissions_invalid")
+        normalized_permissions[source_id] = sorted(operations)
+
+    normalized_lists = {}
+    for field in ("restrictions", "expected_results", "stop_conditions"):
+        items = interpretation.get(field)
+        if (not isinstance(items, list) or len(items) > 32
+                or any(not isinstance(item, str) or not item or item != item.strip()
+                       or len(item) > 500 or "\x00" in item for item in items)
+                or len(set(items)) != len(items)):
+            raise ValueError("host_mandate_" + field + "_invalid")
+        normalized_lists[field] = items
+
+    return {"schema_version": 1, "original_mandate": original,
+            "authorization_ref": "sha256:" + digest,
+            "interpretation": {"objective": objective, "entities": normalized_entities,
+                               "continuation": {"mode": mode, "parent_campaign_id": parent},
+                               "budget": {"status": "explicit", "max_external_requests": maximum},
+                               "sources": {"access": "public", "registry_source_ids": source_ids},
+                               "source_permissions": normalized_permissions,
+                               **normalized_lists}}
+
+
+def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
+                        binding: dict | None) -> dict:
+    """Resolve only public registry capabilities; query wording remains host-generated."""
+    try:
+        registry = yaml.safe_load(Path(source_registry).read_text(encoding="utf-8-sig"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise ValueError("source_registry_unavailable") from exc
+    rows = registry.get("sources") if isinstance(registry, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("source_registry_invalid")
+    by_id = {row.get("id"): row for row in rows if isinstance(row, dict)}
+    enabled = registry.get("enabled_sources", [])
+    if not isinstance(enabled, list):
+        raise ValueError("source_registry_invalid")
+
+    allowed_sources = []
+    allowed_runners = ["local-deduplicate", "local-evidence-document"]
+    document_sources = []
+    query_sources = []
+    permissions = contract["interpretation"]["source_permissions"]
+    for source_id in contract["interpretation"]["sources"]["registry_source_ids"]:
+        source = by_id.get(source_id)
+        if not isinstance(source, dict):
+            raise ValueError("host_mandate_source_not_registered")
+        runner = next((key for key, binding_item in RUNNER_SOURCES.items()
+                       if binding_item[0] == source_id), None)
+        if runner is not None:
+            _, runner_module, _ = RUNNER_SOURCES[runner]
+            # BnF keeps its existing manifest-bound dispatch contract.
+            if runner == "bnf-search":
+                raise ValueError("host_mandate_bnf_requires_dedicated_authorization")
+            if "search" not in permissions[source_id]:
+                if permissions[source_id] == ["consult"]:
+                    allowed_sources.append(source_id)
+                    continue
+                raise ValueError("host_mandate_source_capability_unavailable")
+            capability = source.get("bibliographic_capabilities", {})
+            if (source.get("auth") or not isinstance(capability, dict)
+                    or capability.get("search") is not True):
+                raise ValueError("host_mandate_source_capability_unavailable")
+            if runner_module not in {"bibliographic_campaign", "bibliographic_title_search"}:
+                raise ValueError("host_mandate_source_capability_unavailable")
+            allowed_runners.append(runner)
+            query_sources.append(source_id)
+            allowed_sources.append(source_id)
+            continue
+        supports = source.get("supports", [])
+        public_policy = source.get("public_consultation")
+        if (source_id not in enabled or not isinstance(public_policy, dict)
+                or "document_registration" not in supports or source.get("auth")):
+            raise ValueError("host_mandate_source_capability_unavailable")
+        if "document_acquisition" not in permissions[source_id]:
+            if permissions[source_id] == ["consult"]:
+                allowed_sources.append(source_id)
+                continue
+            raise ValueError("host_mandate_source_capability_unavailable")
+        allowed_runners.append("rcp-public-document-acquire")
+        document_sources.append(source_id)
+        allowed_sources.append(source_id)
+
+    if isinstance(binding, dict):
+        evidence_ref = binding.get("evidence_store_database")
+        if isinstance(evidence_ref, str) and evidence_ref.strip():
+            root = Path(root).expanduser().resolve()
+            allowed_runners.append("local-corpus-research")
+            memory = {"database": str(Path(evidence_ref).expanduser().resolve()),
+                      "workspace_root": str(root),
+                      "local_corpus_index": str((root / "derived_indexes" / "ocr-search.sqlite").resolve())}
+        else:
+            memory = None
+    else:
+        memory = None
+    scope = {"allowed_sources": allowed_sources, "allowed_runners": list(dict.fromkeys(allowed_runners)),
+             "document_acquisition_sources": document_sources,
+             "host_query_authorization": {"kind": "structured_host_mandate",
+                                          "authorization_ref": contract["authorization_ref"],
+                                          "source_ids": query_sources}}
+    if memory:
+        scope["memory"] = memory
+    return scope
+
+
 def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, objective: str,
                                            budget: int, mandate_id: str,
-                                           consent_ref: str, scope: dict | None) -> dict:
+                                           consent_ref: str, scope: dict | None,
+                                           parent_campaign_id: str | None = None,
+                                           initialize_tracks: bool = True) -> dict:
     """Start or resume one exact mandate without selecting another mandate by similarity."""
     root = Path(root).expanduser().resolve()
     database = Path(database).expanduser().resolve()
@@ -249,25 +443,37 @@ def _start_campaign_from_persisted_mandate(root: Path, database: Path, *, object
                 "dispatch_allowed": False}
     suffix = hashlib.sha256(mandate_id.encode("utf-8")).hexdigest()[:24]
     campaign_id = "campaign:mandate:" + suffix
+    if parent_campaign_id is not None:
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            parent = db.execute(
+                "SELECT c.campaign_id FROM rcp_campaigns c JOIN rcp_mandates m "
+                "ON m.mandate_id=c.mandate_id WHERE c.campaign_id=? AND m.workspace_id=?",
+                (parent_campaign_id, workspace_id),
+            ).fetchone()
+        if not parent or parent_campaign_id == campaign_id:
+            return {"status": "BLOCKED", "blockers": ["continuation_parent_unavailable"],
+                    "dispatch_allowed": False}
     research_state.create_campaign(
-        database, campaign_id=campaign_id, mandate_id=mandate_id, parent_campaign_id=None,
+        database, campaign_id=campaign_id, mandate_id=mandate_id,
+        parent_campaign_id=parent_campaign_id,
         config={"objective_ref": payload["objective_ref"], "mandate_revision": 1,
                 "max_requests": budget,
                 **({"memory": payload["scope"]["memory"]} if isinstance(payload.get("scope"), dict)
                    and isinstance(payload["scope"].get("memory"), dict) else {}),
                 "source": "persisted_mandate_start"}, max_attempts=budget,
     )
-    for lane, question, gaps, priority in (
-        ("primary-catalogue", f"Locate catalogue records for {objective}", ["primary catalogue coverage"], 100),
-        ("independent-catalogue", f"Compare independent catalogue evidence for {objective}",
-         ["independent source comparison"], 90),
-        ("local-reconciliation", f"Reconcile records with local knowledge of {objective}",
-         ["local provenance and duplicate check"], 80),
-    ):
-        research_state.create_track(
-            database, track_id=f"track:mandate:{suffix}:{lane}", campaign_id=campaign_id,
-            question=question, scope={"objective_ref": objective}, gaps=gaps, priority=priority,
-        )
+    if initialize_tracks:
+        for lane, question, gaps, priority in (
+            ("primary-catalogue", f"Locate catalogue records for {objective}", ["primary catalogue coverage"], 100),
+            ("independent-catalogue", f"Compare independent catalogue evidence for {objective}",
+             ["independent source comparison"], 90),
+            ("local-reconciliation", f"Reconcile records with local knowledge of {objective}",
+             ["local provenance and duplicate check"], 80),
+        ):
+            research_state.create_track(
+                database, track_id=f"track:mandate:{suffix}:{lane}", campaign_id=campaign_id,
+                question=question, scope={"objective_ref": objective}, gaps=gaps, priority=priority,
+            )
     return research_state.resume_campaign(database, campaign_id)
 
 
@@ -401,6 +607,131 @@ def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budge
     )
 
 
+def _ensure_host_mandate_campaign(root: Path, database: Path, *, contract: dict,
+                                  source_registry: Path) -> dict:
+    """Persist one exact host interpretation and resume only that mandate."""
+    root = Path(root).expanduser().resolve()
+    database = Path(database).expanduser().resolve()
+    if not database.is_relative_to(root):
+        return {"status": "BLOCKED", "blockers": ["research_state_outside_workspace"],
+                "dispatch_allowed": False}
+    requested_continuation = contract["interpretation"]["continuation"]
+    if requested_continuation["mode"] == "from_campaign" and not database.is_file():
+        return {"status": "BLOCKED", "blockers": ["continuation_parent_unavailable"],
+                "dispatch_allowed": False}
+    root.mkdir(parents=True, exist_ok=True)
+    database.parent.mkdir(parents=True, exist_ok=True)
+    binding = _resolved_workspace_binding(root)
+    if binding is None:
+        binding = {"research_state_database": str(database)}
+        evidence_default = root / "database" / "evidence.sqlite"
+        if evidence_default.is_file():
+            binding["evidence_store_database"] = str(evidence_default.resolve())
+        research_state.initialize(database, create=not database.exists())
+        research_state.register_workspace(database, provider="local", workspace_ref=str(root), binding=binding)
+    elif Path(str(binding.get("research_state_database", ""))).expanduser().resolve() != database:
+        return {"status": "BLOCKED", "blockers": ["workspace_binding_path_conflict"],
+                "dispatch_allowed": False}
+    elif not database.exists():
+        return {"status": "BLOCKED", "blockers": ["research_state_database_unavailable"],
+                "dispatch_allowed": False}
+    workspace_id = research_state.stable_workspace_id("local", str(root))
+    check = research_state.preflight(database, workspace_id=workspace_id)
+    if check.get("status") != "READY":
+        return {"status": "BLOCKED", "blockers": check.get("blockers", ["research_state_preflight_failed"]),
+                "dispatch_allowed": False}
+    audit = research_state.audit(database)
+    if audit.get("status") not in {"GO", "READY_OFFLINE"}:
+        return {"status": "BLOCKED", "blockers": ["research_state_audit_failed"],
+                "dispatch_allowed": False}
+
+    objective = contract["interpretation"]["objective"]
+    budget = contract["interpretation"]["budget"]["max_external_requests"]
+    scope = _host_mandate_scope(contract, source_registry=source_registry, root=root, binding=binding)
+    prompt_sha, consent_ref, mandate_id = _prompt_consent_identity(workspace_id,
+                                                                   contract["original_mandate"])
+    if contract["authorization_ref"] != "sha256:" + prompt_sha:
+        return {"status": "BLOCKED", "blockers": ["host_mandate_authorization_reference_mismatch"],
+                "dispatch_allowed": False}
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT payload_json,workspace_id FROM rcp_mandates WHERE mandate_id=?",
+                         (mandate_id,)).fetchone()
+    if row:
+        try:
+            persisted = json.loads(row[0])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {"status": "BLOCKED", "blockers": ["persisted_host_mandate_invalid"],
+                    "dispatch_allowed": False}
+        if (row[1] != workspace_id or persisted.get("host_contract") != contract
+                or persisted.get("scope") != scope or persisted.get("budget_limit") != budget
+                or persisted.get("consent_ref") != consent_ref):
+            return {"status": "BLOCKED", "blockers": ["host_mandate_identity_conflict"],
+                    "mandate_id": mandate_id, "dispatch_allowed": False}
+    continuation = contract["interpretation"]["continuation"]
+    if continuation["mode"] == "from_campaign":
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            parent = db.execute(
+                "SELECT c.campaign_id FROM rcp_campaigns c JOIN rcp_mandates m "
+                "ON m.mandate_id=c.mandate_id WHERE c.campaign_id=? AND m.workspace_id=?",
+                (continuation["parent_campaign_id"], workspace_id),
+            ).fetchone()
+        if not parent:
+            return {"status": "BLOCKED", "blockers": ["continuation_parent_unavailable"],
+                    "dispatch_allowed": False}
+    registered = research_state.create_mandate(
+        database, mandate_id=mandate_id, workspace_id=workspace_id,
+        objective_ref=objective, consent_ref=consent_ref, scope=scope,
+        budget_limit=budget, actor="research-run-host-llm", host_contract=contract,
+    )
+    if registered.get("status") not in {"created", "already_registered"}:
+        return {"status": "BLOCKED", "blockers": ["host_mandate_registration_failed"],
+                "dispatch_allowed": False}
+    resumed = _start_campaign_from_persisted_mandate(
+        root, database, objective=objective, budget=budget, mandate_id=mandate_id,
+        consent_ref=consent_ref, scope=scope,
+        parent_campaign_id=(continuation["parent_campaign_id"]
+                            if continuation["mode"] == "from_campaign" else None),
+        initialize_tracks=False,
+    )
+    return resumed
+
+
+def _campaign_has_host_contract(database: Path, campaign_id: str) -> bool:
+    """Detect host-bound campaigns before legacy preview or resume can inspect them."""
+    if not Path(database).is_file():
+        return False
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute(
+            "SELECT m.payload_json FROM rcp_campaigns c JOIN rcp_mandates m "
+            "ON m.mandate_id=c.mandate_id WHERE c.campaign_id=?", (campaign_id,),
+        ).fetchone()
+    try:
+        return isinstance(json.loads(row[0]).get("host_contract"), dict) if row else False
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return True
+
+
+def _continuation_context(database: Path, campaign_id: str, child_context_sha256: str) -> tuple[dict | None, str]:
+    """Bind a child evaluation to a read-only snapshot of its predecessor's context."""
+    with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT parent_campaign_id FROM rcp_campaigns WHERE campaign_id=?",
+                         (campaign_id,)).fetchone()
+    parent_id = row[0] if row else None
+    if not parent_id:
+        return None, child_context_sha256
+    parent_page = _complete_context(Path(database), parent_id)
+    if parent_page is None:
+        return {"campaign_id": parent_id, "status": "BLOCKED"}, ""
+    snapshot = {"campaign_id": parent_id, "context_sha256": parent_page["context_sha256"],
+                "tracks": [item for item in parent_page["items"] if item.get("kind") == "track"],
+                "actions": [item for item in parent_page["items"] if item.get("kind") == "action"],
+                "previous_increment": parent_page.get("previous_increment")}
+    material = json.dumps({"child": child_context_sha256, "parent": snapshot},
+                          ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    combined = hashlib.sha256(material.encode("utf-8")).hexdigest()
+    return snapshot, combined
+
+
 def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dict:
     context = build_context_page(database, campaign_id, offset=0, limit=100)
     if context.get("status") != "READY":
@@ -412,7 +743,15 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
     with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         mandate_payload = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?",
                                      (context["mandate_id"],)).fetchone()
-    scope = json.loads(mandate_payload[0]).get("scope", {}) if mandate_payload else {}
+    persisted_mandate = json.loads(mandate_payload[0]) if mandate_payload else {}
+    scope = persisted_mandate.get("scope", {})
+    host_contract = persisted_mandate.get("host_contract")
+    continuation_context, evaluation_context_sha256 = _continuation_context(
+        database, campaign_id, context["context_sha256"],
+    )
+    if continuation_context and continuation_context.get("status") == "BLOCKED":
+        return {"status": "BLOCKED", "blockers": ["continuation_context_unavailable"],
+                "dispatch_allowed": False}
     prior_knowledge = None
     workspace_root = resolve_data_root().path.resolve()
     binding = _resolved_workspace_binding(workspace_root)
@@ -436,13 +775,21 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
                        "authorized_runners": scope.get("allowed_runners", []),
                        "authorized_document_sources": scope.get("document_acquisition_sources", []),
                        "authorized_queries": scope.get("manual_queries", {}),
+                       "query_authorization": scope.get("host_query_authorization"),
+                       "host_mandate": host_contract,
+                       "continuation_context": continuation_context,
                        "prior_knowledge": prior_knowledge}
     return {"status": "EVALUATION_REQUIRED", "campaign_id": campaign_id,
-            "mandate_id": context["mandate_id"], "context_sha256": context["context_sha256"],
-            "evaluation_request": {"task": "select_next_scientific_increment",
-                                   "context_sha256": context["context_sha256"],
+            "mandate_id": context["mandate_id"], "context_sha256": evaluation_context_sha256,
+            "evaluation_request": {"schema_version": 1,
+                                   "task": "select_next_scientific_increment",
+                                   "context_sha256": evaluation_context_sha256,
                                    "context": minimal_context,
-                                   "response_schema": {"decision": "continue|suspend|stop", "rationale": "string",
+                                   "response_schema": {"schema_version": 1,
+                                                       "base_context_sha256": "exact context_sha256",
+                                                       "decision": "continue|suspend|stop", "rationale": "string",
+                                                       "suspension_reason_code":
+                                                       "human_review_pending|external_blocker|host_uncertainty (required for suspend)",
                                                        "track_proposals": [{"question": "string",
                                                                             "gaps": ["string"],
                                                                             "priority": "integer 0..1000",
@@ -541,6 +888,37 @@ def _complete_context(database: Path, campaign_id: str) -> dict | None:
     return {**first, "items": items, "next_offset": None}
 
 
+def _persisted_track_outcomes(context: dict, track_id: str) -> list[dict]:
+    previous = context.get("previous_increment")
+    outcomes = previous.get("outcomes") if isinstance(previous, dict) else None
+    return [item for item in outcomes if isinstance(item, dict) and item.get("track_id") == track_id]
+
+
+def _outcome_reference_tokens(value: object) -> set[str]:
+    tokens: set[str] = set()
+    prefixes = {
+        "action_id": "action", "source_document_id": "source-document", "document_id": "source-document",
+        "candidate_id": "candidate", "record_id": "record", "identifier": "record",
+        "resource_id": "resource", "url": "url",
+    }
+
+    def visit(item: object) -> None:
+        if isinstance(item, dict):
+            for key, child in item.items():
+                prefix = prefixes.get(key)
+                if prefix and isinstance(child, str) and child.strip():
+                    tokens.add(prefix + ":" + child.strip())
+                if key in {"resource_ref", "evidence_ref"} and isinstance(child, str) and child.strip():
+                    tokens.add(child.strip())
+                visit(child)
+        elif isinstance(item, list):
+            for child in item:
+                visit(child)
+
+    visit(value)
+    return tokens
+
+
 def _validated_track_assessments(context: dict, value: object) -> list[dict] | None:
     if not isinstance(value, list):
         return None
@@ -570,6 +948,32 @@ def _validated_track_assessments(context: dict, value: object) -> list[dict] | N
                                                          or len(ref) > 512 for ref in evidence)
                 or disposition in {"resolved", "exhausted"} and not resources):
             return None
+        outcomes = _persisted_track_outcomes(context, track_id)
+        statuses = {str(outcome.get("status", "")).upper() for outcome in outcomes}
+        persisted_refs = set()
+        action_ids = {action.get("action_id") for action in context.get("items", [])
+                      if action.get("kind") == "action" and action.get("track_id") == track_id
+                      and isinstance(action.get("action_id"), str)}
+        for outcome in outcomes:
+            action_id = outcome.get("action_id")
+            if isinstance(action_id, str) and action_id in action_ids:
+                persisted_refs.add("action:" + action_id)
+            persisted_refs.update(_outcome_reference_tokens(outcome))
+        if (not resources or any(ref not in persisted_refs for ref in resources)
+                or any(ref not in persisted_refs for ref in evidence)):
+            return None
+        successful = bool(statuses & {"SUCCEEDED", "ALREADY_ACQUIRED", "ALREADY_TERMINAL"})
+        no_result = "NO_RESULT" in statuses
+        blocked = bool(statuses & {"BLOCKED", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED",
+                                   "BUDGET_EXHAUSTED"})
+        if (disposition == "resolved" and (not successful or not any(
+                ref.startswith(("candidate:", "record:", "resource:", "source-document:"))
+                for ref in resources))
+                or disposition == "exhausted" and (not no_result or not any(
+                    ref.startswith("action:") for ref in resources))
+                or disposition == "blocked" and (not blocked or not any(
+                    ref.startswith("action:") for ref in resources))):
+            return None
         assessments[track_id] = {"track_id": track_id, "disposition": disposition,
                                  "rationale": rationale.strip(), "resource_refs": resources,
                                  "evidence_refs": evidence}
@@ -577,10 +981,44 @@ def _validated_track_assessments(context: dict, value: object) -> list[dict] | N
 
 
 def _run_prompt(args) -> dict:
-    objective, requested_budget = _prompt_scope(args.prompt)
+    host_contract = None
+    host_contract_mode = getattr(args, "host_mandate_json", None) is not None
+    if host_contract_mode:
+        try:
+            host_contract = _host_mandate_contract(_read_json(args.host_mandate_json))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            reason = str(exc) if str(exc).startswith("host_mandate_") else "host_mandate_input_invalid"
+            return {"status": "BLOCKED", "blockers": [reason], "dispatch_allowed": False}
+        objective = host_contract["interpretation"]["objective"]
+        requested_budget = host_contract["interpretation"]["budget"]["max_external_requests"]
+        if args.proposals_json:
+            return {"status": "BLOCKED", "blockers": ["host_contract_requires_evaluation_response"],
+                    "dispatch_allowed": False}
+    else:
+        objective, requested_budget = _prompt_scope(args.prompt)
     root = resolve_data_root().path.resolve()
     database = _resolved_database(args)
     campaign_id = args.campaign_id
+    if (not host_contract_mode and campaign_id
+            and _campaign_has_host_contract(Path(database), campaign_id)):
+        return {"status": "BLOCKED", "blockers": ["host_campaign_requires_versioned_contract"],
+                "dispatch_allowed": False}
+    if host_contract_mode and campaign_id:
+        workspace_id = research_state.stable_workspace_id("local", str(root))
+        _, _, mandate_id = _prompt_consent_identity(workspace_id, host_contract["original_mandate"])
+        expected_campaign = "campaign:mandate:" + hashlib.sha256(mandate_id.encode("utf-8")).hexdigest()[:24]
+        if campaign_id != expected_campaign:
+            return {"status": "BLOCKED", "blockers": ["campaign_not_bound_to_host_mandate"],
+                    "dispatch_allowed": False}
+    if host_contract_mode and args.preview:
+        return {"status": "PREVIEW", "preview": True, "writes": False,
+                "evaluation_request": {"schema_version": 1,
+                                       "task": "select_initial_scientific_tracks",
+                                       "context": {"host_mandate": host_contract,
+                                                   "budget_requested": requested_budget,
+                                                   "authorized_sources": host_contract["interpretation"]["sources"]},
+                                       "dispatch_allowed": False},
+                "dispatch_allowed": False}
     if args.preview:
         if campaign_id and Path(database).is_file():
             state = research_state.resume_campaign(database, campaign_id)
@@ -600,9 +1038,17 @@ def _run_prompt(args) -> dict:
         if adopted:
             return {"status": "BLOCKED", "blockers": ["legacy_adopted_campaign_not_resumable"],
                     "dispatch_allowed": False}
-    resumed = (research_state.resume_campaign(database, campaign_id) if campaign_id else
-               _ensure_prompt_campaign(root, database, objective=objective,
-                                       budget=requested_budget, prompt=args.prompt))
+    if host_contract_mode:
+        resumed = _ensure_host_mandate_campaign(
+            root, database, contract=host_contract, source_registry=args.source_registry,
+        )
+        if campaign_id and resumed.get("campaign_id") != campaign_id:
+            return {"status": "BLOCKED", "blockers": ["campaign_not_bound_to_host_mandate"],
+                    "dispatch_allowed": False}
+    else:
+        resumed = (research_state.resume_campaign(database, campaign_id) if campaign_id else
+                   _ensure_prompt_campaign(root, database, objective=objective,
+                                           budget=requested_budget, prompt=args.prompt))
     if resumed.get("status") == "BLOCKED" or resumed.get("blockers"):
         return {"status": "BLOCKED", "blockers": resumed.get("blockers", ["campaign_unavailable"]),
                 "dispatch_allowed": False}
@@ -624,9 +1070,14 @@ def _run_prompt(args) -> dict:
     with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         mandate_row = db.execute("SELECT payload_json FROM rcp_mandates WHERE mandate_id=?",
                                  (resumed["mandate_id"],)).fetchone()
-    saved_objective = json.loads(mandate_row[0]).get("objective_ref", "") if mandate_row else ""
-    if not mandate or mandate.get("budget_limit") != requested_budget or \
-            objective.casefold() not in str(saved_objective).casefold():
+    saved_payload = json.loads(mandate_row[0]) if mandate_row else {}
+    saved_objective = saved_payload.get("objective_ref", "")
+    host_mandate_mismatch = (host_contract_mode and
+                             saved_payload.get("host_contract") != host_contract)
+    legacy_mandate_mismatch = (not host_contract_mode and
+                               objective.casefold() not in str(saved_objective).casefold())
+    if not mandate or mandate.get("budget_limit") != requested_budget or host_mandate_mismatch \
+            or legacy_mandate_mismatch:
         return {"status": "BLOCKED", "blockers": ["prompt_mandate_mismatch"],
                 "persisted_budget": mandate.get("budget_limit") if mandate else None,
                 "requested_budget": requested_budget, "dispatch_allowed": False}
@@ -638,6 +1089,16 @@ def _run_prompt(args) -> dict:
 
     response = _read_json(args.evaluation_response_json or args.proposals_json)
     legacy_proposal_file = bool(args.proposals_json and not args.evaluation_response_json)
+    if host_contract_mode and (legacy_proposal_file or response.get("schema_version") != 1):
+        return {"status": "BLOCKED", "blockers": ["host_evaluation_response_version_invalid"],
+                "dispatch_allowed": False}
+    if host_contract_mode and (
+            not {"schema_version", "base_context_sha256", "decision", "rationale", "actions"}.issubset(response)
+            or not set(response).issubset({"schema_version", "base_context_sha256", "decision", "rationale",
+                                           "actions", "track_proposals", "track_assessments",
+                                           "suspension_reason_code"})):
+        return {"status": "BLOCKED", "blockers": ["host_evaluation_response_schema_invalid"],
+                "dispatch_allowed": False}
     actions = response.get("actions")
     raw_track_proposals = response.get("track_proposals", [])
     raw_track_assessments = response.get("track_assessments", [])
@@ -651,6 +1112,14 @@ def _run_prompt(args) -> dict:
             actions or raw_track_proposals or not isinstance(rationale, str) or not rationale.strip()):
         return {"status": "BLOCKED", "blockers": ["motivated_stop_condition_required"],
                 "dispatch_allowed": False}
+    suspension_reason_code = response.get("suspension_reason_code")
+    if host_contract_mode and ((decision == "suspend" and suspension_reason_code not in {
+            "human_review_pending", "external_blocker", "host_uncertainty"})
+            or (decision != "suspend" and suspension_reason_code is not None)):
+        return {"status": "BLOCKED", "blockers": ["suspension_reason_code_invalid"],
+                "dispatch_allowed": False, "state_changed": False}
+    if decision == "suspend" and suspension_reason_code is None:
+        suspension_reason_code = "host_uncertainty"
     if decision != "stop" and raw_track_assessments:
         return {"status": "BLOCKED", "blockers": ["track_assessments_only_allowed_for_stop"],
                 "dispatch_allowed": False}
@@ -658,13 +1127,42 @@ def _run_prompt(args) -> dict:
         return {"status": "BLOCKED", "blockers": ["continuation_requires_actions"],
                 "dispatch_allowed": False}
     context = build_context_page(database, campaign_id, offset=0, limit=100)
+    if context.get("status") != "READY":
+        return {"status": "BLOCKED", "blockers": context.get("blockers", ["context_unavailable"]),
+                "dispatch_allowed": False, "state_changed": False}
+    if decision == "suspend":
+        tracks = [item for item in context.get("items", []) if item.get("kind") == "track"]
+        has_review = (any(item.get("status") == "awaiting_review" for item in tracks)
+                      or bool(context.get("pending_reconciliation")))
+        action_states = {str(item.get("status", "")).upper() for item in context.get("items", [])
+                         if item.get("kind") == "action"}
+        has_external_blocker = bool(action_states & {"BLOCKED", "FAILED", "DENIED", "INDETERMINATE",
+                                                     "BUDGET_EXHAUSTED"}) or mandate["budget_remaining"] == 0
+        unsupported = ((suspension_reason_code == "human_review_pending" and not has_review)
+                       or (suspension_reason_code == "external_blocker" and not has_external_blocker))
+        if unsupported:
+            blocker = ("human_review_not_persisted" if suspension_reason_code == "human_review_pending"
+                       else "external_blocker_not_persisted")
+            return {"status": "BLOCKED", "blockers": [blocker], "dispatch_allowed": False,
+                    "state_changed": False, "persisted": False,
+                    "campaign_id": campaign_id, "mandate_id": resumed["mandate_id"],
+                    "context_sha256": context["context_sha256"],
+                    "budget_used": mandate["budget_used"], "budget_remaining": mandate["budget_remaining"],
+                    "tracks": [{"track_id": item.get("track_id"), "status": item.get("status")}
+                               for item in tracks]}
     legacy_empty_noop = (legacy_proposal_file and decision == "continue" and not actions
                          and not raw_track_proposals)
     requires_digest = not legacy_empty_noop
+    continuation_context, expected_context_sha256 = _continuation_context(
+        database, campaign_id, context.get("context_sha256"),
+    )
+    if continuation_context and continuation_context.get("status") == "BLOCKED":
+        return {"status": "BLOCKED", "blockers": ["continuation_context_unavailable"],
+                "dispatch_allowed": False}
     if ((requires_digest and (not isinstance(base_context_sha256, str)
-                              or base_context_sha256 != context.get("context_sha256")))
+                              or base_context_sha256 != expected_context_sha256))
             or (base_context_sha256 is not None
-                and base_context_sha256 != context.get("context_sha256"))):
+                and base_context_sha256 != expected_context_sha256)):
         return {"status": "STALE", "blockers": ["context_digest_changed"], "dispatch_allowed": False}
     if decision == "continue" and raw_track_proposals:
         if actions:
@@ -703,8 +1201,14 @@ def _run_prompt(args) -> dict:
             tracks = [item for item in context.get("items", []) if item.get("kind") == "track"]
             blocker = ("human_review_pending_requires_suspend" if any(
                 item.get("status") == "awaiting_review" for item in tracks)
-                else "track_assessment_incomplete")
-            return {"status": "BLOCKED", "blockers": [blocker], "dispatch_allowed": False}
+                else "track_assessment_evidence_unresolved")
+            return {"status": "BLOCKED", "blockers": [blocker], "dispatch_allowed": False,
+                    "state_changed": False, "persisted": False,
+                    "campaign_id": campaign_id, "mandate_id": resumed["mandate_id"],
+                    "context_sha256": context["context_sha256"],
+                    "budget_used": mandate["budget_used"], "budget_remaining": mandate["budget_remaining"],
+                    "tracks": [{"track_id": item.get("track_id"), "status": item.get("status")}
+                               for item in tracks]}
     evidence_store = None
     if any(isinstance(item, dict) and item.get("runner") in {
             "local-evidence-document", "local-corpus-research", "rcp-public-document-acquire"}
@@ -716,7 +1220,7 @@ def _run_prompt(args) -> dict:
                     "dispatch_allowed": False}
     proposal_validation = validate_context_proposal(
         database, campaign_id,
-        {"base_context_sha256": base_context_sha256 or context["context_sha256"], "actions": actions},
+        {"base_context_sha256": context["context_sha256"], "actions": actions},
         evidence_store=evidence_store,
     )
     if proposal_validation.get("status") != "VALIDATED_FOR_REVIEW":
@@ -752,8 +1256,15 @@ def _run_prompt(args) -> dict:
     ) if has_document_acquisition else native_runner_executors(root))
     stop_condition = ({"kind": "scientific_assessment", "reason": rationale.strip(),
                        "track_assessments": track_assessments} if decision == "stop" else None)
-    suspension_condition = ({"kind": "recoverable_pause", "reason": rationale.strip()}
-                            if decision == "suspend" else None)
+    suspension_condition = (None if decision != "suspend" else {
+        "kind": "recoverable_pause",
+        "reason_code": suspension_reason_code,
+        "reason": ("Human review remains pending." if suspension_reason_code == "human_review_pending"
+                   else "A persisted external blocker remains." if suspension_reason_code == "external_blocker"
+                   else "Host requested a pause; the host rationale is unverified."),
+        "host_rationale": rationale.strip(),
+        "reason_verified": suspension_reason_code != "host_uncertainty",
+    })
     result = run_campaign_cycle(
         database, campaign_id, actions, source_registry=args.source_registry,
         runtime_verified=runtime_verified, apply=not args.preview, evidence_store=evidence_store,

@@ -1,0 +1,9 @@
+# Nessun parser di risultati: la fonte non autorizza discovery automatizzata.
+result_logic:
+  source_id: cidra
+  engine: manual_only
+  signals:
+    manual_input_only: true
+  rules: []
+  review_notes:
+  - La registrazione di un documento non attesta claim; la review richiesta resta umana.

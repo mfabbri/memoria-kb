@@ -20,6 +20,346 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ResearchCycleEndToEndTests(unittest.TestCase):
+    def test_host_mandate_uses_adaptive_public_queries_and_isolates_failed_track(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
+            evidence = root / "database" / "evidence.sqlite"
+            evidence.parent.mkdir(parents=True)
+            store = SQLiteEvidenceStore(evidence)
+            store.init_schema()
+            store.insert_source_document("isolated-fixture", SourceDocument(
+                document_id="fixture:source-document", source_id="fixture-local",
+                title="Purocielo local reference", access_date="2026-12-27",
+                content_hash="fixture-content-sha256", metadata={"review_status": "unreviewed"},
+            ))
+
+            original = ("Continue the historical inquiry about Purocielo events in October 1944. "
+                        "You may consult relevant publicly accessible sources up to two requests.")
+            original_sha = __import__("hashlib").sha256(original.encode("utf-8")).hexdigest()
+            contract = {
+                "schema_version": 1,
+                "original_mandate": original,
+                "authorization_ref": "sha256:" + original_sha,
+                "interpretation": {
+                    "objective": "Purocielo",
+                    "entities": {"people": [], "events": ["Purocielo events"],
+                                 "places": ["Purocielo", "Ca' di Malanca"],
+                                 "periods": ["October 1944"]},
+                    "continuation": {"mode": "new", "parent_campaign_id": None},
+                    "budget": {"status": "explicit", "max_external_requests": 2},
+                    "sources": {"access": "public", "registry_source_ids": ["open_library", "internet_archive"]},
+                    "source_permissions": {"open_library": ["search"], "internet_archive": ["search"]},
+                    "restrictions": ["No authenticated access", "No claim promotion"],
+                    "expected_results": ["Identify source records and unresolved gaps"],
+                    "stop_conditions": ["Stop only after every eligible track has an assessed outcome"],
+                },
+            }
+            contract_path = root / "host-mandate.json"
+            response_path = root / "host-evaluation.json"
+            contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
+            parser = build_parser()
+            registry = REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"
+
+            def invoke(response=None):
+                argv = ["research", "run", "--host-mandate-json", str(contract_path),
+                        "--database", str(ledger), "--source-registry", str(registry)]
+                if response is not None:
+                    response_path.write_text(json.dumps(response, ensure_ascii=False), encoding="utf-8")
+                    argv.extend(["--evaluation-response-json", str(response_path)])
+                args = parser.parse_args(argv)
+                output = io.StringIO()
+                with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                        redirect_stdout(output):
+                    code = args.handler(args)
+                return code, json.loads(output.getvalue())
+
+            first_code, first = invoke()
+            self.assertEqual(first_code, 0, first)
+            self.assertEqual(first["status"], "EVALUATION_REQUIRED")
+            self.assertEqual(first["evaluation_request"]["context"]["prior_knowledge"]["source_document_id"],
+                             "fixture:source-document")
+            self.assertEqual(first["evaluation_request"]["context"]["authorized_sources"],
+                             ["open_library", "internet_archive"])
+
+            tracks = [
+                {"question": "Search an independent bibliographic catalogue for the local event",
+                 "gaps": ["independent title and edition"], "priority": 90,
+                 "rationale": "The local record has not identified an edition.",
+                 "evidence_refs": ["source-document:fixture:source-document"]},
+                {"question": "Check a second public catalogue for a contemporaneous title",
+                 "gaps": ["independent catalogue coverage"], "priority": 80,
+                 "rationale": "A second catalogue can test the first query.",
+                 "evidence_refs": ["source-document:fixture:source-document"]},
+                {"question": "Try an alternate title after the independent lookup",
+                 "gaps": ["alternate title coverage"], "priority": 70,
+                 "rationale": "A distinct query can cover a different catalogue title form.",
+                 "evidence_refs": ["source-document:fixture:source-document"]},
+            ]
+            track_result_code, track_result = invoke({
+                "schema_version": 1, "base_context_sha256": first["context_sha256"],
+                "decision": "continue", "rationale": "Create two independent catalog tracks.",
+                "actions": [], "track_proposals": tracks,
+            })
+            self.assertEqual(track_result_code, 0, track_result)
+            track_ids = [item["track_id"] for item in track_result["last_increment"]["tracks"]]
+            self.assertEqual(len(track_ids), 3)
+
+            failed_calls, successful_calls = [], []
+
+            def failed_open_library(_url):
+                failed_calls.append("called")
+                raise OSError("fixture transport failure")
+
+            def successful_archive(_url):
+                successful_calls.append("called")
+                return {"response": {"numFound": 1,
+                                      "docs": [{"identifier": "fixture-item", "title": "Purocielo"}]}}
+
+            proposals = [
+                {"track_id": track_ids[0], "capability": "search", "runner": "campaign-run",
+                 "payload": {"authorized": True, "source_id": "open_library",
+                             "queries": ["Ca di Malanca 36th Brigade October 1944"],
+                             "max_requests": 1, "max_pages": 1},
+                 "reason": "Adapt the catalogue query to the place and unit.", "priority": 90},
+                {"track_id": track_ids[1], "capability": "search", "runner": "archive-title-search",
+                 "payload": {"authorized": True, "source_id": "internet_archive",
+                             "titles": ["Purocielo 9-13 October 1944"],
+                             "max_requests": 1, "max_metadata_requests": 0},
+                 "reason": "Check an independent title index.", "priority": 80},
+                {"track_id": track_ids[2], "capability": "search", "runner": "archive-title-search",
+                 "payload": {"authorized": True, "source_id": "internet_archive",
+                             "titles": ["Ca di Malanca partisan history 1944"],
+                             "max_requests": 1, "max_metadata_requests": 0},
+                 "reason": "Use a distinct query only while the remaining budget permits.", "priority": 70},
+            ]
+
+            def native_factory(data_root, **kwargs):
+                return native_runner_executors(
+                    data_root, fetch_by_runner={"campaign-run": failed_open_library,
+                                                "internet_archive": successful_archive}, **kwargs,
+                )
+
+            second_response_path = root / "host-actions.json"
+            second_response_path.write_text(json.dumps({
+                "schema_version": 1, "base_context_sha256": track_result["context_sha256"],
+                "decision": "continue", "rationale": "Run both authorized catalogue tracks.",
+                "actions": proposals,
+            }), encoding="utf-8")
+            action_args = parser.parse_args([
+                "research", "run", "--host-mandate-json", str(contract_path),
+                "--database", str(ledger), "--evaluation-response-json", str(second_response_path),
+                "--source-registry", str(registry),
+            ])
+            action_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    patch.object(research_cli, "native_runner_executors", side_effect=native_factory), \
+                    redirect_stdout(action_output):
+                action_code = action_args.handler(action_args)
+            self.assertEqual(action_code, 0, action_output.getvalue())
+            action_result = json.loads(action_output.getvalue())
+            outcomes = {item["track_id"]: item for item in action_result["last_increment"]["outcomes"]}
+            self.assertEqual(len(failed_calls), 1)
+            self.assertEqual(len(successful_calls), 1)
+            self.assertEqual(outcomes[track_ids[0]]["status"], "FAILED")
+            self.assertEqual(outcomes[track_ids[1]]["status"], "SUCCEEDED")
+            self.assertEqual(outcomes[track_ids[2]]["status"], "BUDGET_EXHAUSTED")
+            self.assertEqual(action_result["last_increment"]["budget_used"], 2)
+            self.assertEqual(action_result["last_increment"]["budget_remaining"], 0)
+            self.assertEqual(action_result["evaluation_request"]["context"]["previous_increment"]
+                             ["outcomes"], action_result["last_increment"]["outcomes"])
+
+            resumed_code, resumed = invoke()
+            self.assertEqual(resumed_code, 0, resumed)
+            self.assertEqual(resumed["evaluation_request"]["context"]["budget_remaining"], 0)
+            self.assertEqual(research_state.audit(ledger, action_result["mandate_id"])
+                             ["mandates"][0]["budget_used"], 2)
+            self.assertEqual(len(failed_calls), 1)
+            self.assertEqual(len(successful_calls), 1)
+
+            invalid = invoke({
+                "schema_version": 1, "base_context_sha256": resumed["context_sha256"],
+                "decision": "continue", "rationale": "Try an unpermitted source.",
+                "actions": [{"track_id": track_ids[0], "capability": "search", "runner": "google-books-search",
+                             "payload": {"authorized": True, "source_id": "google_books",
+                                         "queries": ["unapproved source"], "max_requests": 1},
+                             "reason": "Must be rejected by the persisted source scope."}],
+            })[1]
+            self.assertIn(invalid["status"], {"EVALUATION_REQUIRED", "BLOCKED"})
+            self.assertEqual(invalid["last_increment"]["outcomes"][0]["status"], "BLOCKED")
+            self.assertEqual(invalid["last_increment"]["budget_used"], 2)
+            self.assertEqual(len(failed_calls), 1)
+            self.assertEqual(len(successful_calls), 1)
+
+    def test_host_continuation_creates_child_mandate_without_budget_transfer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "workspace"
+            root.mkdir()
+            ledger = root / "risultati" / "research-state.sqlite"
+            ledger.parent.mkdir(parents=True)
+            research_state.initialize(ledger, create=True)
+            workspace = research_state.register_workspace(
+                ledger, provider="local", workspace_ref=str(root),
+                binding={"research_state_database": str(ledger)},
+            )
+            research_state.create_mandate(
+                ledger, mandate_id="parent-mandate", workspace_id=workspace["workspace_id"],
+                objective_ref="Prior historical inquiry", consent_ref="prior-user-consent",
+                scope={"allowed_runners": ["local-deduplicate"], "allowed_sources": []},
+                budget_limit=40, actor="fixture-parent",
+            )
+            research_state.create_campaign(
+                ledger, campaign_id="parent-campaign", mandate_id="parent-mandate",
+                parent_campaign_id=None, config={"max_requests": 40}, max_attempts=40,
+            )
+            research_state.create_track(
+                ledger, track_id="parent-open-track", campaign_id="parent-campaign",
+                question="Locate the original event record", scope={"evidence_refs": ["fixture:source-document"]},
+                gaps=["original page not checked"], priority=70,
+            )
+            original = "Esamina la comunità di Monte Battaglia nel 1945; il tetto è di sette richieste."
+            digest = __import__("hashlib").sha256(original.encode("utf-8")).hexdigest()
+            contract = {
+                "schema_version": 1, "original_mandate": original, "authorization_ref": "sha256:" + digest,
+                "interpretation": {
+                    "objective": "Monte Battaglia community in 1945",
+                    "entities": {"people": [], "events": ["community history"],
+                                 "places": ["Monte Battaglia"], "periods": ["1945"]},
+                    "continuation": {"mode": "from_campaign", "parent_campaign_id": "parent-campaign"},
+                    "budget": {"status": "explicit", "max_external_requests": 7},
+                    "sources": {"access": "public", "registry_source_ids": ["open_library"]},
+                    "source_permissions": {"open_library": ["search"]},
+                    "restrictions": [], "expected_results": ["Identify sources"],
+                    "stop_conditions": ["Stop after eligible tracks are assessed"],
+                },
+            }
+            mandate_file = root / "host-mandate.json"
+            missing_parent_contract = json.loads(json.dumps(contract))
+            missing_parent_contract["interpretation"]["continuation"]["parent_campaign_id"] = "missing-parent"
+            mandate_file.write_text(json.dumps(missing_parent_contract, ensure_ascii=False), encoding="utf-8")
+            blocked_args = build_parser().parse_args([
+                "research", "run", "--host-mandate-json", str(mandate_file),
+                "--database", str(ledger),
+                "--source-registry", str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"),
+            ])
+            blocked_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(blocked_output):
+                self.assertEqual(blocked_args.handler(blocked_args), 2)
+            self.assertEqual(json.loads(blocked_output.getvalue())["blockers"],
+                             ["continuation_parent_unavailable"])
+            self.assertNotIn("mandate:workspace-prompt-sha256:",
+                             [item["mandate_id"] for item in research_state.audit(ledger)["mandates"]])
+            mandate_file.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
+            args = build_parser().parse_args([
+                "research", "run", "--host-mandate-json", str(mandate_file),
+                "--database", str(ledger),
+                "--source-registry", str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"),
+            ])
+            output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), redirect_stdout(output):
+                self.assertEqual(args.handler(args), 0)
+            result = json.loads(output.getvalue())
+            parent_context = result["evaluation_request"]["context"]["continuation_context"]
+            self.assertEqual(parent_context["campaign_id"], "parent-campaign")
+            self.assertEqual(parent_context["tracks"][0]["track_id"], "parent-open-track")
+            self.assertIn("fixture:source-document", json.dumps(parent_context["tracks"][0]))
+            self.assertEqual(result["evaluation_request"]["context"]["budget_remaining"], 7)
+            proposal_file = root / "child-track-proposal.json"
+            proposal_file.write_text(json.dumps({
+                "schema_version": 1, "base_context_sha256": result["context_sha256"],
+                "decision": "continue", "rationale": "Open a child inquiry under new consent.",
+                "actions": [], "track_proposals": [{
+                    "question": "Search the public catalog for the 1945 community record",
+                    "gaps": ["public catalog reference"], "priority": 60,
+                    "rationale": "The parent checkpoint identifies this unresolved source gap.",
+                    "evidence_refs": ["fixture:source-document"],
+                }],
+            }), encoding="utf-8")
+            proposal_args = build_parser().parse_args([
+                "research", "run", "--host-mandate-json", str(mandate_file),
+                "--evaluation-response-json", str(proposal_file), "--database", str(ledger),
+                "--source-registry", str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"),
+            ])
+            proposal_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(proposal_output):
+                self.assertEqual(proposal_args.handler(proposal_args), 0)
+            proposed = json.loads(proposal_output.getvalue())
+            child_track_id = proposed["last_increment"]["tracks"][0]["track_id"]
+            research_state.create_track(
+                ledger, track_id="parent-updated-track", campaign_id="parent-campaign",
+                question="Check an additional original page", scope={},
+                gaps=["page reference"], priority=50,
+            )
+            action_file = root / "child-action.json"
+            action_file.write_text(json.dumps({
+                "schema_version": 1, "base_context_sha256": proposed["context_sha256"],
+                "decision": "continue", "rationale": "Run one authorized child search.",
+                "actions": [{"track_id": child_track_id, "capability": "search",
+                             "runner": "campaign-run", "payload": {"authorized": True,
+                                                                         "source_id": "open_library",
+                                                                         "queries": ["Monte Battaglia 1945"],
+                                                                         "max_requests": 1, "max_pages": 1},
+                             "reason": "Resolve the carried-forward source gap.",
+                             "priority": 60, "expected_gain": 0.6}],
+            }), encoding="utf-8")
+            stale_args = build_parser().parse_args([
+                "research", "run", "--host-mandate-json", str(mandate_file),
+                "--evaluation-response-json", str(action_file), "--database", str(ledger),
+                "--source-registry", str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"),
+            ])
+            stale_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(stale_output):
+                self.assertEqual(stale_args.handler(stale_args), 2)
+            self.assertEqual(json.loads(stale_output.getvalue())["status"], "STALE")
+            refresh_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    redirect_stdout(refresh_output):
+                self.assertEqual(args.handler(args), 0)
+            refreshed = json.loads(refresh_output.getvalue())
+            self.assertIn("parent-updated-track",
+                          json.dumps(refreshed["evaluation_request"]["context"]["continuation_context"]))
+            response = json.loads(action_file.read_text(encoding="utf-8"))
+            response["base_context_sha256"] = refreshed["context_sha256"]
+            action_file.write_text(json.dumps(response), encoding="utf-8")
+            action_args = build_parser().parse_args([
+                "research", "run", "--host-mandate-json", str(mandate_file),
+                "--evaluation-response-json", str(action_file), "--database", str(ledger),
+                "--source-registry", str(REPOSITORY_ROOT / "memoria-sources/registry/camalanca_fonti.yaml"),
+            ])
+
+            def open_library(_url):
+                return {"response": {"numFound": 1,
+                                      "docs": [{"identifier": "child-fixture",
+                                                "title": "Monte Battaglia record"}]}}
+
+            action_output = io.StringIO()
+            with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
+                    patch.object(research_cli, "native_runner_executors",
+                                 side_effect=lambda data_root: native_runner_executors(
+                                     data_root, fetch_by_runner={"campaign-run": open_library})), \
+                    redirect_stdout(action_output):
+                self.assertEqual(action_args.handler(action_args), 0)
+            action_result = json.loads(action_output.getvalue())
+            self.assertNotEqual(action_result["last_increment"]["outcomes"][0]["status"], "BLOCKED", action_result)
+            self.assertEqual(action_result["last_increment"]["budget_used"], 1)
+            child_id = result["campaign_id"]
+            self.assertNotEqual(child_id, "parent-campaign")
+            with closing(sqlite3.connect(ledger)) as db:
+                parent = db.execute("SELECT parent_campaign_id FROM rcp_campaigns WHERE campaign_id=?",
+                                    (child_id,)).fetchone()[0]
+            self.assertEqual(parent, "parent-campaign")
+            parent_audit = research_state.audit(ledger, "parent-mandate")["mandates"][0]
+            child_audit = research_state.audit(ledger, result["mandate_id"])["mandates"][0]
+            self.assertEqual(parent_audit["budget_limit"], 40)
+            self.assertEqual(child_audit["budget_limit"], 7)
+            self.assertEqual(child_audit["budget_used"], 1)
+            self.assertEqual(research_state.resume_campaign(ledger, "parent-campaign")["status"], "CREATED")
+
     def test_research_run_validates_local_corpus_against_the_bound_store_before_execution(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "workspace"
@@ -484,15 +824,13 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             resumed = research_state.resume_latest_campaign(ledger)
             self.assertGreaterEqual(resumed["checkpoint"]["version"], response_number)
             self.assertEqual(resumed["checkpoint"]["payload"]["budget_remaining"], 38)
-            self.assertEqual(outputs[-1][1]["status"], "STOPPED")
-            self.assertTrue(outputs[-1][1]["stop_reason"])
-            self.assertEqual(resumed["checkpoint"]["payload"]["stop_condition"]["kind"],
-                             "scientific_assessment")
+            self.assertEqual(outputs[-1][1]["status"], "BLOCKED", outputs[-1][1])
+            self.assertEqual(outputs[-1][1]["blockers"], ["human_review_pending_requires_suspend"])
             stopped_output = io.StringIO()
             with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
                     redirect_stdout(stopped_output):
                 self.assertEqual(args.handler(args), 0)
-            self.assertEqual(json.loads(stopped_output.getvalue())["status"], "STOPPED")
+            self.assertEqual(json.loads(stopped_output.getvalue())["status"], "EVALUATION_REQUIRED")
             self.assertEqual(research_state.resume_campaign(ledger, resumed["campaign_id"])
                              ["checkpoint"]["version"], resumed["checkpoint"]["version"])
             with closing(sqlite3.connect(ledger)) as db:

@@ -62,6 +62,7 @@ class SessionTests(unittest.TestCase):
         additions = (
             "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
             "memoria-bootstrap/docs/playbooks/codex-document-analysis-core.md",
+            "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
         )
         for doc in additions:
             with self.subTest(document=doc):
@@ -89,10 +90,14 @@ class SessionTests(unittest.TestCase):
             "memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md",
             "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
             "memoria-bootstrap/docs/playbooks/codex-document-analysis-core.md",
+            "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
         }
         self.assertEqual(set(sessions.DOCUMENTS), allowed)
         with self.assertRaisesRegex(ValueError, "Invalid document authorization"):
             sessions.start(self.root, self.state, ["memoria-bootstrap/docs/roadmap/00-roadmap-master.md"])
+        with self.assertRaisesRegex(ValueError, "Invalid document authorization"):
+            sessions.start(self.root, self.state,
+                           ["memoria-bootstrap/docs/playbooks/online-source-research-review-copy.md"])
         self.assertFalse((self.state / "sessions").exists())
 
     def test_index_drift_preserved(self):

@@ -1,0 +1,10 @@
+# Derivato dalla riga istituto_parri in registry/camalanca_fonti.yaml.
+# La fonte e' manual_only e non autorizza ricerca automatizzata.
+search_profile:
+  source_id: istituto_parri
+  engine: manual_only
+  discovery:
+    method: exact_registry_url
+  fields: []
+  strategy_notes:
+  - Usare soltanto URL esatti del registry in un mandato esplicito; nessun profilo di ricerca automatizzata.
