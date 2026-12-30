@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import test_ocr_review_orchestrator as fixtures
+from tests import test_ocr_review_orchestrator as fixtures
 from caduti_fonti_report.document_analysis.ocr_review_batch import REVIEW_ROLES, run_ocr_review_batch
 from caduti_fonti_report.memoria_cli import main
 

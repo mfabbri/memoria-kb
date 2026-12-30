@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import test_ocr_tesseract_evidence_adapter as adapter_fixture
+from tests import test_ocr_tesseract_evidence_adapter as adapter_fixture
 from caduti_fonti_report.document_analysis.ocr_tesseract_batch import run_tesseract_evidence_batch
 from caduti_fonti_report.memoria_cli import main
 

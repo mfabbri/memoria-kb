@@ -11,15 +11,15 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import test_claim_document_comparison as comparison_tests
+from tests import test_claim_document_comparison as comparison_tests
 from caduti_fonti_report.document_analysis.candidate_evidence_claim_review import (
     run_candidate_evidence_claim_review_wizard,
 )
 from caduti_fonti_report.document_analysis.claim_review_feedback import build_claim_review_feedback_actions
 from caduti_fonti_report.document_analysis.feedback_search_plan import build_feedback_search_plan
 from caduti_fonti_report.document_analysis.research_feedback_triage import build_research_feedback_actions_review_table
-from test_candidate_evidence_claim_review import claim, prepare_preview
-from test_feedback_search_plan import write_actions_json, write_profile_index
+from tests.test_candidate_evidence_claim_review import claim, prepare_preview
+from tests.test_feedback_search_plan import write_actions_json, write_profile_index
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -567,7 +567,7 @@ class MemoriaCliTests(unittest.TestCase):
         self.assertIn("Processate: 1", output.getvalue())
         self.assertIn("Errori: 1", output.getvalue())
         self.assertIn("OCR Tesseract vuoto.", output.getvalue())
-        run_batch.assert_called_once_with(root_dir=root, output_dir=output_dir, language="deu", tesseract_path="tesseract", page_segmentation_mode="", engine_mode="", dpi="", preprocess_before_ocr=False, enable_region_ocr=False, review_status="unreviewed", overwrite=False, max_workers=4, progress_callback=print, progress_every=25)
+        run_batch.assert_called_once_with(root_dir=root, output_dir=output_dir, language="deu", tesseract_path="tesseract", page_segmentation_mode="", engine_mode="", dpi="", preprocess_before_ocr=False, enable_region_ocr=False, review_status="unreviewed", retry_policy="legacy_quality", overwrite=False, max_workers=4, progress_callback=print, progress_every=25)
 
     def test_documents_process_rejects_missing_root(self) -> None:
         with workspace_temp_dir() as workspace:

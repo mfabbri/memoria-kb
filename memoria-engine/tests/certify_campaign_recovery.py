@@ -8,13 +8,13 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from test_campaign_recovery import fixture
+from tests.test_campaign_recovery import fixture
 
 
 WORKER = r"""
 import json, os, sys
 from pathlib import Path
-from test_campaign_recovery import report
+from tests.test_campaign_recovery import report
 from caduti_fonti_report.document_analysis.bibliographic_discovery import reserve_campaign_cost, finish_cli_dispatch
 from argparse import Namespace
 root, ledger, phase = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]

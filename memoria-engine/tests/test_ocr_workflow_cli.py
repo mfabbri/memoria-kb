@@ -24,7 +24,7 @@ class OcrWorkflowCliTests(unittest.TestCase):
         self.assertIn("<=5%", output.getvalue())
 
     def test_v10_jpeg_dispatcher_produces_transcript_and_structure_offline(self) -> None:
-        from test_ocr_workflow import OcrWorkflowJpegTests
+        from tests.test_ocr_workflow import OcrWorkflowJpegTests
         from caduti_fonti_report.document_analysis import ocr_workflow as workflow
         from caduti_fonti_report.document_analysis import local_corpus
         jpeg_fixture = OcrWorkflowJpegTests()
@@ -62,12 +62,12 @@ class OcrWorkflowCliTests(unittest.TestCase):
         update.assert_called_once_with(Path("corpus"), Path("derived/ocr-search.sqlite"))
 
     def test_v11_dispatcher_runs_and_resumes_both_engines_offline(self) -> None:
-        from test_ocr_workflow import OcrWorkflowV11Tests
+        from tests.test_ocr_workflow import OcrWorkflowV11Tests
         fixture = OcrWorkflowV11Tests()
         self.assert_dispatcher_runs_and_resumes(fixture, "completed_unreviewed")
 
     def test_v12_dispatcher_prepares_unreviewed_package_and_resumes_offline(self) -> None:
-        from test_ocr_workflow import OcrWorkflowV12Tests
+        from tests.test_ocr_workflow import OcrWorkflowV12Tests
         fixture = OcrWorkflowV12Tests()
         self.assert_dispatcher_runs_and_resumes(fixture, "awaiting_review")
         package = json.loads((fixture.output / "review/package-manifest.json").read_text())
@@ -75,7 +75,7 @@ class OcrWorkflowCliTests(unittest.TestCase):
         self.assertEqual(package["review_status"], "unreviewed")
 
     def test_v13_dispatcher_prepares_native_jpeg_review_and_resumes_offline(self) -> None:
-        from test_ocr_workflow import OcrWorkflowV13Tests
+        from tests.test_ocr_workflow import OcrWorkflowV13Tests
         fixture = OcrWorkflowV13Tests()
         self.assert_dispatcher_runs_and_resumes(fixture, "awaiting_review")
         package = json.loads((fixture.output / "review/package-manifest.json").read_text())
@@ -126,7 +126,7 @@ class OcrWorkflowCliTests(unittest.TestCase):
             factory.assert_not_called()
 
     def test_v12_bad_lexicon_digest_rejects_before_runtime_and_write(self) -> None:
-        from test_ocr_workflow import OcrWorkflowV12Tests
+        from tests.test_ocr_workflow import OcrWorkflowV12Tests
         fixture = OcrWorkflowV12Tests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
