@@ -327,12 +327,63 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G20 | RCP: le pagine consultate non hanno un percorso verso documento, claim e review; restano nel checkpoint e nella cattura |
 | G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`, 1 fallimento su 5 riesecuzioni); causa non indagata, riguarda l'unicità della richiesta |
 | G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
+| G23 | Consolidamento: l'esito di una campagna RCP non diventa claim candidati `unreviewed`; per il corpus non c'è un'azione del ciclo che li produca (web: G20) |
+| G24 | Ricerca successiva: l'host non riceve le prove già raccolte. `prior_knowledge` cerca solo un documento con titolo corrispondente all'obiettivo (vuoto nella prova cieca); la continuazione passa piste, azioni e ultimo incremento (G16) |
+| G25 | Fonti con login: il ciclo rifiuta ricerca e acquisizione su fonti con `auth` (`partigiani_italia`, `bundesarchiv_invenio`, `tna_wo417`, `tna_hs9`); non trovato un comando `memoria` per aprire la sessione manuale |
+| G26 | Host intercambiabile: solo host Claude provati il 30 dicembre; l'uso del ciclo si apprende dal playbook e non dalla sola richiesta; adattatore Ollama sul branch `feat/rcp-local-host-adapter` (`42be25d`), non integrato |
+| G27 | Conclusioni dell'host: nulla richiede la frase che sostiene una conclusione né quelle contrarie; nella prova cieca il luogo è risultato sbagliato con il passo corretto consegnato |
+| G28 | Prova cieca: `local-corpus-research` `BLOCKED` (`local_corpus_checkpoint_invalid`, `OperationalError`) rimasta `READY` fra le azioni; un primo invio senza output; causa non indagata |
+| G29 | Prova cieca: `stop` rifiutato tre volte (`track_assessment_evidence_unresolved`), chiusura con `suspend`; ipotesi non verificata: G16 |
+| G30 | Riferito dall'host della prova cieca: fuori dalla radice del repository la CLI dà `Data root non configurato` |
+| G31 | Riferito dall'host della prova cieca: una vista di 12.593 caratteri oltre il limite di 12.000 (`request_budget_too_small`) |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
 sospensione per review hanno tenuto; la conduzione autonoma non è verificata.
 G15 e G16 sono stati riprodotti su fixture durante la correzione di G10; G17 è
 emerso dalla lettura del codice durante la correzione di G15.
+
+### Prova alla cieca e considerazioni del 30 dicembre
+
+Scopo confermato da Marco: coordinare la ricerca con un modello più piccolo ed
+eseguibile in modi diversi (Codex, Gemini, modello locale). La CLI non deve
+ragionare da sola; host e CLI insieme devono reggere la sostituzione dell'host.
+
+Prova: host Sonnet senza contesto, mandato con i soli tre nomi (Andreoli,
+Bergonzoni, Balboni), solo `research run`, budget 0, nessun claim o review.
+Scambi in `risultati/runs/rcp-cieca-20261230/`. 16 risposte, circa 15 minuti.
+
+- Data corretta (11 ottobre 1944); luogo errato: Piano di Sopra invece di Ca'
+  di Marcone, benché la p.349 fosse stata consegnata per intero.
+- Cecità parziale: l'host vedeva indice di memoria e titoli dei commit (p.350,
+  «Bergonzoni divergence», «Galassi case»). La prossima prova va isolata.
+- Nessun testo letto dall'host collega «Saetta» a Bergonzoni: lo ha dedotto
+  dall'ordine dei nomi.
+- Ha riportato per Andreoli la scheda «12-10-44 a Cà di Malanca». Non è nuova:
+  gli incrementi del 19 dicembre qui sotto la registrano, con una terza versione
+  (Storia e Memoria, 13-10 a Brisighella). Il ciclo non le ha passato quel
+  lavoro (G24).
+
+Considerazioni da non perdere, ordine di lavoro ancora da decidere con Marco,
+che ha altre preoccupazioni da discutere prima di sostituire Claude come host:
+
+1. Consolidare (G23, G24, G20, G17): claim candidati `unreviewed` con
+   documento, pagina e frase verificata dalla CLI; restituirli all'host per
+   persona con divergenze e stato di review, senza attendere la review; la
+   review umana aggiorna stato e pista. La verifica della frase non scopre un
+   errore di interpretazione come quello della prova: serve la review.
+2. Fonti autenticate (G25), proposta iniziale `partigiani_italia`: login fatto
+   dall'operatore in un terminale separato; il ciclo usa solo la sessione
+   aperta e l'host non vede credenziali o cookie; autorizzazione per fonte nel
+   mandato e richieste nel budget; sessione scaduta = blocco senza retry;
+   verificare prima le condizioni d'uso; le schede trovate vanno conservate
+   come documenti identificabili. Accesso odierno non provato.
+3. Host intercambiabile (G26, G27): la prova cieca come riferimento per ogni
+   host (turni, risposte respinte, pagine trovate, errori di interpretazione),
+   istruzioni uguali per tutti, poi adattatore Ollama e prova con un 14B.
+
+Primo incremento proposto, non autorizzato: punto 1 sul caso della prova; riesce
+se una seconda campagna riceve le versioni su Andreoli senza cercarle di nuovo.
 
 ## Gate e metriche
 
