@@ -46,6 +46,20 @@ Il testo è tagliato a 16.000 caratteri; la cattura completa resta in
 `risultati/runs/rcp-consult/`. Leggere non equivale a verificare: le
 trascrizioni non riviste restano tali.
 
+Per un host con contesto piccolo aggiungere `--max-request-chars N` (N = 12000
+proposto, da verificare sul modello): l'output diventa JSON compatto entro N
+caratteri. È una vista derivata: checkpoint, digest e regole non cambiano, e
+senza l'opzione l'output resta completo. Restano `document_id`, `page_id`,
+metodo, confidence, qualità OCR e `review_status`, con il riferimento
+archivistico una volta per documento in `sources` e il nome del file della
+pagina in `page_file`; spariscono coordinate di layout, percorsi
+e hash. Il testo arriva a finestre: `next_char_offset` si continua con
+`local-corpus-read` o, per il web, ripetendo la consultazione con `char_offset`
+(`link_offset` per i link), senza nuova richiesta. Ciò che non entra è
+dichiarato (`omitted_hits`, `omitted_actions`, `omitted`). Sotto il minimo
+l'output è `BLOCKED` con `request_budget_too_small`: l'incremento già eseguito
+resta salvato, ripetere il comando senza risposta con un N maggiore.
+
 Il primo output fornisce l'`evaluation_request`; la risposta dell'host conserva
 il suo `context_sha256` come `base_context_sha256`. Dopo il secondo comando,
 usare soltanto la nuova richiesta e il nuovo digest restituiti dal RCP. Un

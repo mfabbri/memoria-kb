@@ -316,11 +316,11 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G9 | `documents text-extract` salta i PDF immagine (`skipped_unsupported_media_type`) lasciando `claim_eligible: true` con testo vuoto: verificare il flag prima di usare questi output |
 | G10 | Corretto il 30 dicembre: le azioni riuscite lasciano la pista `open`; la chiude solo una valutazione `stop` persistita |
 | G11 | Corretto il 30 dicembre per il testo: `local-corpus-read` e `rcp-public-consult` lo restituiscono all'host; `local-evidence-document` ed `evidence-context` continuano a dare solo ID e hash |
-| G12 | RCP: richiesta di valutazione fino a circa 293.000 caratteri, incompatibile con un host locale piccolo |
+| G12 | RCP: ridotto il 30 dicembre con `research run --max-request-chars` (vista compatta); non provato con un modello locale. Il peso senza l'opzione resta |
 | G13 | RCP: `action_payloads` descrive ricerca, lettura e consultazione; gli altri runner restano senza schema del `payload` |
 | G14 | Workspace isolato: un indice clonato con altra radice è rifiutato, serve reindicizzare; output CLI non UTF-8 su Windows |
 | G15 | Corretto il 30 dicembre: l'esito di un ciclo non toglie l'attesa di review e non riapre piste chiuse |
-| G16 | RCP: `stop` accetta riferimenti solo dagli esiti dell'ultimo checkpoint; le piste lavorate in incrementi precedenti non sono valutabili |
+| G16 | RCP: richiesta e `stop` vedono solo gli esiti dell'ultimo checkpoint, e una proposta di pista non ne porta: l'host perde ciò che ha letto e le piste lavorate prima non sono valutabili |
 | G17 | RCP: nessun comando chiude l'attesa di review di una pista; dopo la review umana resta `awaiting_review` e blocca lo `stop`. Priorità 1 |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350

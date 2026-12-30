@@ -229,7 +229,9 @@ class CapabilityResolver:
         if runner == _CONSULT_RUNNER:
             terms = payload.get("pdf_terms", [])
             if (capability != runner or not {"source_id", "url"}.issubset(payload)
-                    or not set(payload).issubset({"source_id", "url", "pdf_terms"})
+                    or not set(payload).issubset({"source_id", "url", "pdf_terms", "char_offset", "link_offset"})
+                    or any(type(payload.get(key, 0)) is not int or payload.get(key, 0) < 0
+                           for key in ("char_offset", "link_offset"))
                     or not isinstance(payload["source_id"], str) or not isinstance(payload["url"], str)
                     or not isinstance(terms, list)):
                 return {"status": "BLOCKED", "blockers": ["invalid_consultation_payload"]}
@@ -483,6 +485,13 @@ def native_runner_executors(data_root: Path, *, fetch_by_runner: dict[str, Any] 
                                authorization_ref=authorization_ref, **options)
         executors[_CONSULT_RUNNER] = consult
     return executors
+
+
+def _at_offsets(result: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Carry the window the host asked for; the recorded text and links stay whole."""
+    offsets = {key: payload[key] for key in ("char_offset", "link_offset") if key in payload}
+    return {**{key: value for key, value in result.items() if key not in {"char_offset", "link_offset"}},
+            **offsets}
 
 
 def feedback_plan_candidates(plan: dict[str, Any], *, track_by_action: dict[str, str]) -> list[dict[str, Any]]:
@@ -1256,7 +1265,8 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
             if previous is not None:
                 outcomes.append({"track_id": track_id, "runner": proposal["runner"], "proposal_digest": action_key,
                                  "action_id": previous["action_id"], "status": "ALREADY_CONSULTED",
-                                 "result": previous["result"], "network": False, "max_cost": 0,
+                                 "result": _at_offsets(previous["result"], payload),
+                                 "network": False, "max_cost": 0,
                                  "budget_charged": 0})
                 continue
             if any(item["source_id"] == payload["source_id"]
