@@ -1,5 +1,7 @@
 """Synthetic SRU metadata fixtures, no network or historical data."""
 
+import os
+import sys
 import json
 import subprocess
 import tempfile
@@ -15,7 +17,7 @@ from caduti_fonti_report.document_analysis.bibliographic_bnf import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / ".venv/Scripts/memoria.exe"
+LAUNCHER = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
 
 
 def config():

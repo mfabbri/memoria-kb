@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import json
 import socket
 import subprocess
@@ -17,7 +18,7 @@ from caduti_fonti_report.document_analysis.bibliographic_z3950_inspect import in
 from tests.test_bibliographic_institutional_evidence import InstitutionalEvidenceTests
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / ".venv" / "Scripts" / "memoria.exe"
+LAUNCHER = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
 
 
 def config() -> dict:

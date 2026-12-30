@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 import json
 import sqlite3
 import subprocess
@@ -15,7 +17,7 @@ from caduti_fonti_report.document_analysis.bibliographic_edition_campaign import
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / ".venv" / "Scripts" / "memoria.exe"
+LAUNCHER = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
 
 
 class EditionCampaignTests(unittest.TestCase):

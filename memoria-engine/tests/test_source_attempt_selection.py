@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import json
 import shutil
 import subprocess
@@ -120,7 +121,7 @@ class AttemptSelectionTests(unittest.TestCase):
             UniformSourceConnector.selected_attempts(source, definition, self.query, ["cognome-nome-contains"])
 
     def test_launcher_refuses_the_profiles_runner_without_a_request_limit(self):
-        launcher = ENGINE / ".venv" / "Scripts" / "memoria.exe"
+        launcher = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
         self.assertTrue(launcher.is_file(), "installed memoria launcher is required")
         with workspace_temp_dir() as root:
             args = [str(launcher), "sources", "online", "run", "--profiles-index", str(root / "missing"),

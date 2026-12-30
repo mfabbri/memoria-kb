@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 import hashlib
 import io
 import json
@@ -19,7 +21,7 @@ from caduti_fonti_report.document_analysis.source_document_catalog import resolv
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / ".venv" / "Scripts" / "memoria.exe"
+LAUNCHER = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
 
 
 class BibliographicAcquisitionTests(unittest.TestCase):
