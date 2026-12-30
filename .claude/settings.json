@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "model": "sonnet",
+  "effortLevel": "medium",
+  "permissions": {
+    "allow": [
+      "PowerShell(./memoria.ps1 ops status)",
+      "PowerShell(./memoria.ps1 ops --json status)",
+      "PowerShell(./memoria.ps1 ops doctor)",
+      "PowerShell(./memoria.ps1 ops roadmap status)",
+      "PowerShell(./memoria.ps1 ops roadmap next)"
+    ],
+    "ask": [
+      "Edit(//p/Comune/Me.Mo.Ri.a/**)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git reset *)",
+      "Bash(git clean *)",
+      "Bash(git stash *)",
+      "PowerShell(git commit *)",
+      "PowerShell(git push *)",
+      "PowerShell(git merge *)",
+      "PowerShell(git rebase *)",
+      "PowerShell(git reset *)",
+      "PowerShell(git clean *)",
+      "PowerShell(git stash *)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(/memoria-engine/secure/**)",
+      "Read(/memoria-bootstrap/planning/current-work.json)",
+      "Read(/memoria-bootstrap/planning/.runtime/**)",
+      "Read(/memoria-bootstrap/planning/.tmp-*/**)",
+      "Read(/memoria-engine/.tmp-tests/**)",
+      "PowerShell(Get-Content *current-work.json*)",
+      "PowerShell(Get-Content *.env*)"
+    ]
+  }
+}
