@@ -10,7 +10,12 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from caduti_fonti_report.document_analysis.database_safety import integrity_check, verified_backup
+from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis.database_safety import (
+    integrity_check,
+    verified_backup,
+    workspace_snapshot,
+)
 
 
 class DatabaseSafetyTests(unittest.TestCase):
@@ -89,6 +94,56 @@ class DatabaseSafetyTests(unittest.TestCase):
         self.assertEqual(report["status"], "VERIFIED")
         self.assertTrue(destination.is_file())
         self.assertEqual(report["sha256"], hashlib.sha256(destination.read_bytes()).hexdigest())
+
+
+class WorkspaceSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name).resolve()
+        self.root, self.destination, self.repository = base / "data", base / "backup", base / "repo"
+        for folder in (self.root / "database", self.root / "ricerche" / "person_profiles", self.repository):
+            folder.mkdir(parents=True)
+        self.evidence = self.root / "database" / "evidence.sqlite"
+        self.ledger = self.root / "ledger.sqlite"
+        for database in (self.evidence, self.ledger):
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("CREATE TABLE item(id TEXT)")
+                db.execute("INSERT INTO item VALUES ('one')")
+        self.profile = self.root / "ricerche" / "person_profiles" / "a.jsonld"
+        self.profile.write_text('{"@id": "a"}', encoding="utf-8")
+        binding = {"research_state_database": str(self.ledger), "evidence_store_database": str(self.evidence)}
+        research_state.initialize(self.ledger, create=True)
+        research_state.register_workspace(self.ledger, provider="local", workspace_ref=str(self.root),
+                                          binding=binding)
+        encoded = json.dumps(binding, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        payload = {"provider": "local", "workspace_ref": str(self.root), "binding": binding,
+                   "workspace_id": research_state.stable_workspace_id("local", str(self.root)),
+                   "binding_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest()}
+        self.binding = self.root / ".memoria-workspace-binding.json"
+        self.binding.write_text(json.dumps(payload), encoding="utf-8")
+
+    def snapshot(self, destination=None):
+        return workspace_snapshot(self.root, destination or self.destination, repository_root=self.repository)
+
+    def test_snapshot_copies_and_hashes_what_cannot_be_rebuilt(self):
+        report = self.snapshot()
+        folder = Path(report["snapshot"])
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["sha256"]), {"evidence.sqlite", "research-ledger.sqlite",
+                                                    ".memoria-workspace-binding.json", "person_profiles/a.jsonld"})
+        for name, digest in manifest["sha256"].items():
+            self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), digest)
+
+    def test_snapshot_fails_closed_and_leaves_no_folder(self):
+        with self.assertRaisesRegex(ValueError, "outside the data root"):
+            self.snapshot(self.root / "backup")
+        with self.assertRaisesRegex(ValueError, "outside the repository"):
+            self.snapshot(self.repository / "backup")
+        self.profile.write_bytes(b'{"@id": "a"}\x00\x13garbage')
+        with self.assertRaises(ValueError):
+            self.snapshot()
+        self.assertEqual(list(self.destination.glob("*")), [])
 
 
 if __name__ == "__main__":

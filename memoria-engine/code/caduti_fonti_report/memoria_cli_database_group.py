@@ -32,6 +32,20 @@ def _backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _snapshot_workspace(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.database_safety import workspace_snapshot
+    from caduti_fonti_report.workspace_resolver import resolve_data_root
+
+    repository_root = Path(__file__).resolve().parents[3]
+    try:
+        report = workspace_snapshot(resolve_data_root().path, args.destination, repository_root=repository_root)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        print(json.dumps({"status": "NO-GO", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
 def register_database_group(subparsers: argparse._SubParsersAction) -> None:
     database = subparsers.add_parser("database", help="Verifiche conservative dello store SQLite.")
     commands = database.add_subparsers(dest="database_command", required=True)
@@ -42,3 +56,8 @@ def register_database_group(subparsers: argparse._SubParsersAction) -> None:
     backup.add_argument("--database", required=True, type=Path)
     backup.add_argument("--destination", required=True, type=Path)
     backup.set_defaults(handler=_backup)
+    snapshot = commands.add_parser(
+        "snapshot", help="Copia verificata di evidenze, registro di ricerca e profili del workspace.")
+    snapshot.add_argument("--destination", required=True, type=Path,
+                          help="Cartella fuori dal data root e dal repository.")
+    snapshot.set_defaults(handler=_snapshot_workspace)
