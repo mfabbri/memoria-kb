@@ -4,9 +4,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
+
+from .research_state import read_workspace_binding
 
 
 def _read_only(path: Path) -> sqlite3.Connection:
@@ -75,3 +79,66 @@ def verified_backup(database: Path, destination: Path, *, repository_root: Path)
     except Exception:
         target.unlink(missing_ok=True)
         raise
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def workspace_snapshot(data_root: Path, destination: Path, *, repository_root: Path,
+                       now: datetime | None = None) -> dict:
+    """Copy what cannot be rebuilt (evidence, research ledger, profiles) and verify every copy.
+
+    The copy lands in a new timestamped folder and takes its final name only after all checks.
+    """
+    root = Path(data_root).resolve(strict=True)
+    target_parent = Path(destination).resolve(strict=False)
+    if target_parent == root or root in target_parent.parents:
+        raise ValueError("Snapshot destination must be outside the data root")
+    repository = repository_root.resolve()
+    if target_parent == repository or repository in target_parent.parents:
+        raise ValueError("Snapshot destination must be outside the repository")
+    binding_file = root / ".memoria-workspace-binding.json"
+    binding = read_workspace_binding(binding_file, provider="local", workspace_ref=str(root))
+    if not binding:
+        raise ValueError("Workspace database binding is missing")
+    databases = {}
+    for name, key in (("evidence.sqlite", "evidence_store_database"),
+                      ("research-ledger.sqlite", "research_state_database")):
+        if not isinstance(binding.get(key), str):
+            raise ValueError(f"Workspace binding has no {key}")
+        databases[name] = Path(binding[key])
+    profiles = root / "ricerche" / "person_profiles"
+    profile_files = sorted(item for item in profiles.rglob("*") if item.is_file())
+    if not profile_files:
+        raise ValueError("Person profiles are missing")
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%d-%H%M%S")
+    final = target_parent / f"memoria-{stamp}"
+    partial = target_parent / f"memoria-{stamp}.partial"
+    if os.path.lexists(final) or os.path.lexists(partial):
+        raise ValueError("Snapshot folder already exists")
+    target_parent.mkdir(parents=True, exist_ok=True)
+    partial.mkdir()
+    try:
+        files = {}
+        for name, source in databases.items():
+            files[name] = verified_backup(source, partial / name, repository_root=repository)["sha256"]
+        for source in [binding_file, *profile_files]:
+            relative = (source.relative_to(profiles.parent) if source != binding_file else Path(source.name))
+            copy = partial / relative
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, copy)
+            digest = _file_sha256(copy)
+            if digest != _file_sha256(source):
+                raise ValueError(f"Copy differs from source: {relative.as_posix()}")
+            if copy.suffix in {".json", ".jsonld"}:
+                json.loads(copy.read_text(encoding="utf-8-sig"))
+            files[relative.as_posix()] = digest
+        manifest = {"schema_version": 1, "created_at": stamp, "data_root": str(root), "sha256": files}
+        (partial / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        partial.rename(final)
+    except Exception:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    return {"status": "VERIFIED", "snapshot": str(final), "files": len(files),
+            "profiles": len(profile_files), "manifest": str(final / "manifest.json")}
