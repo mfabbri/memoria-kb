@@ -314,6 +314,15 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G7 | Staging selettivo; preservare log/segreti/corpus esterni |
 | G8 | Budget trasversale, accesso/diritti e query territoriali; estendere solo quando necessario per una fonte concreta |
 | G9 | `documents text-extract` salta i PDF immagine (`skipped_unsupported_media_type`) lasciando `claim_eligible: true` con testo vuoto: verificare il flag prima di usare questi output |
+| G10 | RCP: azioni riuscite chiudono la pista come `resolved` senza valutazione dell'host; le azioni successive risultano `invalid_action_payload` (causa: pista non aperta). Priorità 1 |
+| G11 | RCP: `local-evidence-document` ed `evidence-context` restituiscono ID e hash, non i valori: l'host non può valutare il contenuto |
+| G12 | RCP: richiesta di valutazione fino a circa 293.000 caratteri, incompatibile con un host locale piccolo |
+| G13 | RCP: lo schema di risposta non descrive `payload` né limiti (varianti ≤4, limit ≤20); dal ciclo non si scoprono i `source_document_id` |
+| G14 | Workspace isolato: un indice clonato con altra radice è rifiutato, serve reindicizzare; output CLI non UTF-8 su Windows |
+
+G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
+(budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
+sospensione per review hanno tenuto; la conduzione autonoma non è verificata.
 
 ## Gate e metriche
 

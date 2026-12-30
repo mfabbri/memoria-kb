@@ -31,8 +31,28 @@ sequenza; non tutte le pagine sono state controllate.
 - p.336: «Panot» nell'OCR, «Panov» nel DOCX. Da verificare sull'immagine;
   nessun alias è risolto per somiglianza.
 - p.350: la pagina colloca la morte di Andreoli, Bergonzoni e Balboni a Ca' di
-  Marcone, sotto il fuoco. Le schede indicano Ca' di Malanca (12 ottobre) e
-  Brisighella (13 ottobre). La pagina non riporta la data: divergenza aperta.
+  Marcone, sotto il fuoco, e non riporta la data. Le altre attestazioni
+  discordano; vedi la tabella seguente. Divergenza aperta.
+
+## Morte di Andreoli, Bergonzoni e Balboni
+
+Correzione del 30 dicembre: una prima stesura attribuiva alle «schede» anche
+il 13 ottobre a Brisighella. Quella data viene da una riga di Storia e Memoria
+e riguarda solo Andreoli; la scheda Balboni riporta «Disperso».
+
+| Persona | Attestazione | Origine | review_status |
+|---|---|---|---|
+| Andreoli | 12 ottobre, Ca' di Malanca, in combattimento | scheda `partigiani_italia:b6b3c9e526723a27:image:1` | trascrizione manuale revisionata; nessun claim |
+| Andreoli | 13 ottobre, Brisighella | riga Storia e Memoria Bologna 336, [rapporto del 16 dicembre](r2-r3-purocielo-increment-2026-12-16.md) | unreviewed |
+| Andreoli, Balboni | 11 ottobre, Ca' Marcone | profili rielaborati che rimandano a Storia e Memoria e, per Andreoli, a Galassi: non indipendenti; [confronto del 20 dicembre](r2-r3-purocielo-confronto-attribuzioni-2026-12-20.md) | unreviewed |
+| Balboni | «Disperso» | scheda Balboni, rapporto del 16 dicembre | unreviewed |
+| Balboni | disperso dopo un combattimento a Puro Cielo, presso Brisighella, senza data | riga Ferrara 149, rapporto del 16 dicembre | unreviewed |
+| Andreoli, Bergonzoni, Balboni | abbattuti a Ca' di Marcone, senza data | Galassi p.350, `memorie-locali:573f84a0ea1658be` | unreviewed |
+
+Per Bergonzoni la ricerca testuale locale del 30 dicembre ha trovato solo
+Galassi p.350; il risultato vale per la sola copertura dell'indice. Un Dino
+Andreoli di scheda lombarda (`partigiani_italia:b45553cd6b1673d8:image:1`) è un
+candidato omonimo: non va unito per il solo nome.
 - p.364: la nota rinvia a G. Cenni, pp.75–76. Il passaggio non è quindi una
   conferma indipendente da Cenni.
 
@@ -40,6 +60,6 @@ sequenza; non tutte le pagine sono state controllate.
 
 1. Identificare l'edizione e verificare sull'immagine i passaggi controllati
    solo sul testo OCR.
-2. Confrontare p.350 con le schede e cercare la fonte della località e della
-   data.
+2. Review storica delle attestazioni in tabella e ricerca della fonte di
+   località e data.
 3. Controllare Cenni, pp.75–76, e la provenienza del DOCX.
