@@ -16,7 +16,7 @@ diverso si usa solo tramite un agente, che ha un contesto proprio.
 | Lavoro | Dove | Modello |
 |---|---|---|
 | Dialogo, implementazione, documenti, ricerca, comandi CLI | sessione | sonnet, medium |
-| Ricognizione su molti file, suite di test lunghe, log voluminosi | `mmr-scanner` | haiku, low |
+| Ricognizione su molti file, log voluminosi, molti test falliti | `mmr-scanner` | haiku, low |
 | Trade-off ambigui fra repository, contratti o migrazioni | `mmr-architect` | opus, medium |
 | Controprova indipendente di una modifica a rischio | `mmr-test-reviewer` | sonnet, medium |
 
@@ -44,6 +44,8 @@ diverso si usa solo tramite un agente, che ha un contesto proprio.
 - `current-next-increment.md`: leggere solo la prima sezione, «Obiettivo
   corrente». Le successive sono storico.
 - Test mirati, con output breve: `-q --tb=short` e solo le ultime righe.
+- La suite completa si lancia in una shell di background, non con un agente:
+  l'attesa non consuma token.
 - Non rileggere file già letti e non riportare output integrali.
 - Per un compito nuovo e non collegato suggerire `/clear`; prima, se c'è lavoro
   aperto, salvare un checkpoint con la skill `memoria-session`.
