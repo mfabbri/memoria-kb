@@ -1,4 +1,17 @@
-# Obiettivo corrente — chiusura delle piste RCP (G10)
+# Obiettivo corrente — attesa di review delle piste RCP (G15)
+
+Mandato tecnico esplicito del 30 dicembre: l'esito di un ciclo non deve togliere
+l'attesa di review. Corretto: un'azione rifiutata o un budget esaurito non
+cambiano una pista `awaiting_review`, `resolved`, `exhausted` o `blocked`.
+Verifiche offline su fixture: due test nuovi, falliti prima della correzione e
+passati dopo; Ruff passa.
+
+Limite emerso (G17): il RCP non ha un comando che chiuda l'attesa dopo la review
+umana; finora la pista tornava `open` solo per questo difetto. Restano aperti
+anche G16 e le piste già riaperte in ledger esistenti, non modificate. Nessuna
+rete, nessun dato reale o canonico toccato. Prossimo passo proposto: G17.
+
+# Obiettivo precedente — chiusura delle piste RCP (G10)
 
 Mandato tecnico esplicito del 30 dicembre: un'azione riuscita non deve chiudere
 la pista. Corretto: la pista resta `open` e accetta azioni successive; lo stato

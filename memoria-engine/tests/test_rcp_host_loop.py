@@ -241,6 +241,42 @@ class RcpHostLoopTests(unittest.TestCase):
         self.assertEqual(stopped["status"], "STOPPED")
         self.assertEqual(self._track_status(), "exhausted")
 
+    def test_rejected_action_keeps_review_wait_and_closed_tracks(self):
+        for status in ("awaiting_review", "resolved", "exhausted", "blocked"):
+            with self.subTest(status=status):
+                research_state.set_track_status(self.ledger, "t1", status=status)
+                result = self._run_local_action([status])
+                self.assertEqual(result["outcomes"][0]["blockers"], ["invalid_action_payload"])
+                self.assertEqual(self._track_status(), status)
+
+    def test_exhausted_budget_keeps_review_wait(self):
+        workspace_id = research_state.register_workspace(
+            self.ledger, provider="local", workspace_ref="host-loop-fixture",
+            binding={"kind": "fixture", "ref": "ledger"},
+        )["workspace_id"]
+        research_state.create_mandate(
+            self.ledger, mandate_id="m2", workspace_id=workspace_id,
+            objective_ref="fixture history", consent_ref="fixture-consent-2",
+            scope={"allowed_runners": ["internet_archive"], "allowed_sources": ["internet_archive"]},
+            budget_limit=0, actor="test",
+        )
+        research_state.create_campaign(
+            self.ledger, campaign_id="c2", mandate_id="m2", parent_campaign_id=None,
+            config={"max_requests": 0}, max_attempts=1,
+        )
+        research_state.create_track(self.ledger, track_id="t2", campaign_id="c2", question="Gap",
+                                    scope={}, gaps=["gap"], priority=1)
+        research_state.set_track_status(self.ledger, "t2", status="awaiting_review")
+        proposal = {"track_id": "t2", "capability": "internet_archive", "runner": "internet_archive",
+                    "payload": {"titles": ["fixture"], "max_requests": 1}, "reason": "Network lookup"}
+        with patch("caduti_fonti_report.document_analysis.research_orchestrator.CapabilityResolver.resolve",
+                   return_value={"status": "READY", "network": True, "max_cost": 1, "blockers": []}):
+            result = run_campaign_cycle(self.ledger, "c2", [proposal], source_registry=self.registry,
+                                        apply=True, runtime_verified=True)
+        self.assertEqual(result["outcomes"][0]["status"], "BUDGET_EXHAUSTED")
+        context = build_context_page(self.ledger, "c2", limit=100)
+        self.assertEqual(context["items"][0]["status"], "awaiting_review")
+
     def test_stale_stop_cannot_overwrite_concurrent_new_track(self):
         append_checkpoint = research_state.append_checkpoint
 
