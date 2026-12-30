@@ -1,4 +1,22 @@
-# Obiettivo corrente — consolidamento documenti Galassi
+# Obiettivo corrente — contratto host RCP
+
+Mandato tecnico esplicito: completare il contratto provider-neutral tra host
+LLM e Research Control Plane e verificarne il ciclo offline, senza rete,
+modifiche ai dati storici o scritture canoniche. Implementato `research run
+--host-mandate-json`: conserva testo originale e interpretazione versionata,
+lega consenso e resume all'identità esatta, applica scope e budget persistenti
+e richiede risposte di valutazione legate al digest del contesto. Query
+adattive restano entro le fonti autorizzate; i mandati di continuazione hanno
+budget proprio e lineage separata. Il ramo `--prompt` resta compatibilità
+legacy. Verifiche mirate: 82 test e 10 sottotest passano; Ruff passa.
+
+Stato: pass offline; prontezza live NON CERTIFICATA. Il contratto usa il ciclo
+RCP esistente, ma il playbook online non è stato aggiornato perché escluso
+dall'allowlist documentale della sessione AgentOps. Prima di dichiarare la
+prontezza live occorre riallineare quel playbook e completare una review finale
+del cambiamento. Nessuna richiesta esterna o accesso a ledger operativi.
+
+# Obiettivo precedente — consolidamento documenti Galassi
 
 L'obiettivo attivo è consolidare offline i documenti locali attribuiti a
 Galassi, mantenendo OCR, divergenze e attribuzioni come materiale non

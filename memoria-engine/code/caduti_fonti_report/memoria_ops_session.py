@@ -16,6 +16,7 @@ DOCUMENTS = (
     "memoria-bootstrap/docs/roadmap/03-research-delivery-roadmap.md",
     "memoria-bootstrap/docs/roadmap/02-technical-roadmap.md",
     "memoria-bootstrap/docs/playbooks/codex-document-analysis-core.md",
+    "memoria-bootstrap/docs/playbooks/online-source-research-review.md",
 )
 START = "<!-- memoria-ops:status:start -->"
 END = "<!-- memoria-ops:status:end -->"

@@ -1,5 +1,23 @@
 # Research delivery roadmap — consolidamento 2026-12-13
 
+## Obiettivo attivo — contratto host RCP (mandato tecnico esplicito)
+
+Implementazione offline del contratto provider-neutral host/RCP completata
+nel worktree `feat/rcp-host-contract-operational-readiness`: input JSON
+versionato con mandato originale, autorizzazione, interpretazione strutturata,
+scope fonti, restrizioni e budget; risposte LLM vincolate al digest del
+contesto; resume esatto e lineage di continuazione senza trasferimento budget.
+Verifiche mirate: 82 test e 10 sottotest passano; Ruff passa. Non sono state
+effettuate richieste live né scritture canoniche.
+
+La certificazione live resta sospesa: il playbook
+`playbooks/online-source-research-review.md` descrive ancora il ledger host
+esterno e non è incluso nell'allowlist documentale AgentOps di questo
+incremento. Allinearlo e completare la review finale prima di dichiarare
+operativa la procedura live. La proposta RCP sottostante è quindi superata
+per il perimetro del contratto host, ma non costituisce certificazione del
+percorso di ricerca online.
+
 ## Proposta di abilitazione R2/R3 — Research Control Plane
 
 RCP-0–RCP-4 (T174–T177 proposti) mira alla ripresa autonoma della

@@ -1,8 +1,8 @@
 import json
 import tempfile
 import unittest
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
@@ -11,13 +11,16 @@ from caduti_fonti_report.document_analysis.research_integration import (
     validate_context_proposal,
 )
 from caduti_fonti_report.document_analysis.research_orchestrator import (
+    _manual_query_authorized,
     _safe_storage_error,
     run_campaign_cycle,
 )
 from caduti_fonti_report.memoria_cli_research_group import (
     _complete_context,
-    _run_prompt,
+    _host_mandate_contract,
+    _host_mandate_scope,
     _persist_track_proposals,
+    _run_prompt,
     _validated_track_assessments,
     _validated_track_proposals,
 )
@@ -51,6 +54,79 @@ class RcpHostLoopTests(unittest.TestCase):
             scope={}, gaps=["initial"], priority=50,
         )
 
+    @staticmethod
+    def host_contract(*, original="Continua l'indagine sugli eventi di Purocielo, con fino a 40 consultazioni pubbliche.",
+                      source_ids=None):
+        source_ids = ["open_library"] if source_ids is None else source_ids
+        digest = __import__("hashlib").sha256(original.encode("utf-8")).hexdigest()
+        return {"schema_version": 1, "original_mandate": original, "authorization_ref": "sha256:" + digest,
+                "interpretation": {
+                    "objective": "Purocielo events in October 1944",
+                    "entities": {"people": [], "events": ["Purocielo events"],
+                                 "places": ["Purocielo"], "periods": ["October 1944"]},
+                    "continuation": {"mode": "new", "parent_campaign_id": None},
+                    "budget": {"status": "explicit", "max_external_requests": 40},
+                    "sources": {"access": "public", "registry_source_ids": source_ids},
+                    "source_permissions": {source_id: ["search"] for source_id in source_ids},
+                    "restrictions": ["No authenticated access"],
+                    "expected_results": ["Identify relevant documents and gaps"],
+                    "stop_conditions": ["Stop when authorized tracks are resolved or blocked"],
+                }}
+
+    def test_host_contract_accepts_free_text_without_parsing_prompt_grammar(self):
+        value = self.host_contract(original="Continue our inquiry into events near Purocielo in October 1944. "
+                                            "I authorize up to forty public requests.")
+        normalized = _host_mandate_contract(value)
+        self.assertEqual(normalized["interpretation"]["budget"]["max_external_requests"], 40)
+        self.assertEqual(normalized["original_mandate"], value["original_mandate"])
+        value = self.host_contract(original="Esamina la comunità di Monte Battaglia nel 1945; il tetto è di sette richieste.",
+                                   source_ids=["internet_archive"])
+        value["interpretation"]["objective"] = "Monte Battaglia community in 1945"
+        value["interpretation"]["budget"]["max_external_requests"] = 7
+        normalized = _host_mandate_contract(value)
+        self.assertEqual(normalized["interpretation"]["budget"]["max_external_requests"], 7)
+        self.assertEqual(normalized["interpretation"]["objective"], "Monte Battaglia community in 1945")
+
+    def test_host_contract_fails_closed_on_ambiguous_budget_or_wrong_authorization_digest(self):
+        value = self.host_contract()
+        value["interpretation"]["budget"]["status"] = "ambiguous"
+        with self.assertRaisesRegex(ValueError, "host_mandate_budget_ambiguous"):
+            _host_mandate_contract(value)
+        value = self.host_contract()
+        value["authorization_ref"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "host_mandate_authorization_reference_mismatch"):
+            _host_mandate_contract(value)
+
+    def test_host_scope_uses_registry_capabilities_and_allows_adaptive_scoped_queries(self):
+        contract = _host_mandate_contract(self.host_contract())
+        registry = Path(__file__).resolve().parents[2] / "memoria-sources" / "registry" / "camalanca_fonti.yaml"
+        scope = _host_mandate_scope(contract, source_registry=registry, root=self.root, binding=None)
+        self.assertIn("campaign-run", scope["allowed_runners"])
+        self.assertEqual(scope["allowed_sources"], ["open_library"])
+        self.assertNotIn("open_library", scope.get("manual_queries", {}))
+        self.assertTrue(_manual_query_authorized(
+            "open_library", {"queries": ["Purocielo October 1944 village"], "max_requests": 1}, scope,
+        ))
+        self.assertFalse(_manual_query_authorized(
+            "internet_archive", {"titles": ["Purocielo October 1944"], "max_requests": 1}, scope,
+        ))
+
+    def test_host_scope_rejects_capability_that_requires_separate_authorization(self):
+        contract = _host_mandate_contract(self.host_contract(source_ids=["bnf_catalogue"]))
+        registry = Path(__file__).resolve().parents[2] / "memoria-sources" / "registry" / "camalanca_fonti.yaml"
+        with self.assertRaisesRegex(ValueError, "host_mandate_bnf_requires_dedicated_authorization"):
+            _host_mandate_scope(contract, source_registry=registry, root=self.root, binding=None)
+
+    def test_consultation_permission_does_not_authorize_document_acquisition(self):
+        contract = self.host_contract(source_ids=["cidra"])
+        contract["interpretation"]["source_permissions"] = {"cidra": ["consult"]}
+        normalized = _host_mandate_contract(contract)
+        registry = Path(__file__).resolve().parents[2] / "memoria-sources" / "registry" / "camalanca_fonti.yaml"
+        scope = _host_mandate_scope(normalized, source_registry=registry, root=self.root, binding=None)
+        self.assertEqual(scope["allowed_sources"], ["cidra"])
+        self.assertNotIn("rcp-public-document-acquire", scope["allowed_runners"])
+        self.assertEqual(scope["document_acquisition_sources"], [])
+
     def test_host_track_proposal_is_persisted_and_idempotent(self):
         proposal = {"question": "Check an independent event record", "gaps": ["date source"],
                     "priority": 75, "rationale": "The first record does not resolve the date.",
@@ -83,15 +159,23 @@ class RcpHostLoopTests(unittest.TestCase):
         context = {"items": [
             {"kind": "track", "track_id": "t1", "status": "open"},
             {"kind": "track", "track_id": "t2", "status": "exhausted"},
-        ], "pending_reconciliation": []}
+            {"kind": "action", "action_id": "a1", "track_id": "t1", "status": "NO_RESULT"},
+            {"kind": "action", "action_id": "a2", "track_id": "t2", "status": "FAILED"},
+        ], "pending_reconciliation": [], "previous_increment": {"outcomes": [
+            {"track_id": "t1", "action_id": "a1", "status": "NO_RESULT", "result": {"url": "https://example.org/item"}},
+            {"track_id": "t2", "action_id": "a2", "status": "FAILED", "result": {"error_code": "runner_failed"}},
+        ]}}
         assessment = [
             {"track_id": "t1", "disposition": "exhausted", "rationale": "Both permitted records were checked.",
-             "resource_refs": ["query:catalogue-A", "url:https://example.org/item"], "evidence_refs": []},
+             "resource_refs": ["action:a1", "url:https://example.org/item"], "evidence_refs": []},
             {"track_id": "t2", "disposition": "blocked", "rationale": "The only runner is unavailable.",
-             "resource_refs": ["runner:fixture"], "evidence_refs": []},
+             "resource_refs": ["action:a2"], "evidence_refs": []},
         ]
         self.assertEqual(len(_validated_track_assessments(context, assessment)), 2)
         self.assertIsNone(_validated_track_assessments(context, assessment[:1]))
+        fabricated = [dict(assessment[0], disposition="resolved", resource_refs=["candidate:does-not-exist"]),
+                      assessment[1]]
+        self.assertIsNone(_validated_track_assessments(context, fabricated))
         context["items"][0]["status"] = "awaiting_review"
         self.assertIsNone(_validated_track_assessments(context, assessment))
 
@@ -191,6 +275,35 @@ class RcpHostLoopTests(unittest.TestCase):
         self.assertEqual(created["last_increment"]["status"], "TRACKS_PERSISTED")
         self.assertFalse(created["dispatch_allowed"])
 
+        current = build_context_page(self.ledger, "c1", limit=100)
+        before = research_state.resume_campaign(self.ledger, "c1")["checkpoint"]
+        false_candidate = {"decision": "stop", "rationale": "A candidate is awaiting review.", "actions": [],
+                           "base_context_sha256": current["context_sha256"],
+                           "track_assessments": [
+                               {"track_id": item["track_id"], "disposition": "resolved",
+                                "rationale": "The candidate record was found.",
+                                "resource_refs": ["candidate:missing-record"],
+                                "evidence_refs": ["source-document:missing-document"]}
+                               for item in current["items"] if item.get("kind") == "track"]}
+        proposal_path.write_text(json.dumps(false_candidate), encoding="utf-8")
+        with patches[0], patches[1], patches[2], patches[3]:
+            rejected_candidate = _run_prompt(args)
+        self.assertEqual(rejected_candidate["blockers"], ["track_assessment_evidence_unresolved"])
+        self.assertFalse(rejected_candidate["state_changed"])
+        self.assertFalse(rejected_candidate["persisted"])
+        self.assertNotIn("candidate:missing-record", json.dumps(rejected_candidate))
+        self.assertEqual(research_state.resume_campaign(self.ledger, "c1")["checkpoint"], before)
+
+        false_review = {"decision": "suspend", "suspension_reason_code": "human_review_pending",
+                        "rationale": "A candidate is awaiting human review.", "actions": [],
+                        "base_context_sha256": build_context_page(self.ledger, "c1", limit=100)["context_sha256"]}
+        proposal_path.write_text(json.dumps(false_review), encoding="utf-8")
+        with patches[0], patches[1], patches[2], patches[3]:
+            rejected_review = _run_prompt(args)
+        self.assertEqual(rejected_review["blockers"], ["human_review_not_persisted"])
+        self.assertFalse(rejected_review["state_changed"])
+        self.assertEqual(research_state.resume_campaign(self.ledger, "c1")["checkpoint"], before)
+
         research_state.set_track_status(self.ledger, "t1", status="awaiting_review")
         current = build_context_page(self.ledger, "c1", limit=100)
         stop = {"decision": "stop", "rationale": "All fixture resources were assessed.", "actions": [],
@@ -206,20 +319,23 @@ class RcpHostLoopTests(unittest.TestCase):
         self.assertEqual(rejected["blockers"], ["human_review_pending_requires_suspend"])
         self.assertNotEqual(research_state.resume_campaign(self.ledger, "c1")["checkpoint"], None)
 
-        suspend = {"decision": "suspend", "rationale": "Waiting for the review gate.", "actions": [],
+        suspend = {"decision": "suspend", "suspension_reason_code": "human_review_pending",
+                   "rationale": "Waiting for the review gate.", "actions": [],
                    "base_context_sha256": build_context_page(self.ledger, "c1", limit=100)["context_sha256"]}
         proposal_path.write_text(json.dumps(suspend), encoding="utf-8")
         with patches[0], patches[1], patches[2], patches[3]:
             suspended = _run_prompt(args)
         self.assertEqual(suspended["status"], "SUSPENDED")
-        self.assertEqual(suspended["suspension_condition"]["reason"], "Waiting for the review gate.")
+        self.assertEqual(suspended["suspension_condition"]["reason"], "Human review remains pending.")
+        self.assertTrue(suspended["suspension_condition"]["reason_verified"])
+        self.assertEqual(suspended["suspension_condition"]["host_rationale"], "Waiting for the review gate.")
         with patches[0], patches[1], patches[2], patches[3]:
             resumed = _run_prompt(args.__class__(prompt=prompt, database=None, campaign_id=None, preview=False,
                                                   proposals_json=None, evaluation_response_json=None,
                                                   source_registry=self.registry))
         self.assertEqual(resumed["status"], "EVALUATION_REQUIRED")
         self.assertEqual(resumed["evaluation_request"]["context"]["previous_increment"][
-            "suspension_condition"]["reason"], "Waiting for the review gate.")
+            "suspension_condition"]["reason"], "Human review remains pending.")
         self.assertEqual(research_state.audit(self.ledger, "m1")["mandates"][0]["budget_used"], 0)
 
     def test_stop_assessment_accepts_complete_paginated_context(self):
@@ -227,16 +343,18 @@ class RcpHostLoopTests(unittest.TestCase):
                   for index in range(101)]
         pages = [
             {"status": "READY", "context_sha256": "stable", "items": tracks[:100],
-             "next_offset": 100, "offset": 0},
+             "next_offset": 100, "offset": 0, "previous_increment": {"outcomes": [
+                 {"track_id": item["track_id"], "action_id": "a" + item["track_id"], "status": "NO_RESULT"}
+                 for item in tracks]}},
             {"status": "READY", "context_sha256": "stable", "items": tracks[100:],
-             "next_offset": None, "offset": 100},
+             "next_offset": None, "offset": 100, "previous_increment": {"outcomes": []}},
         ]
         with patch("caduti_fonti_report.memoria_cli_research_group.build_context_page",
                    side_effect=pages):
             complete = _complete_context(self.ledger, "c1")
         self.assertEqual(len(complete["items"]), 101)
         assessments = [{"track_id": item["track_id"], "disposition": "exhausted",
-                        "rationale": "Resources checked.", "resource_refs": ["query:checked"],
+                        "rationale": "Resources checked.", "resource_refs": ["action:a" + item["track_id"]],
                         "evidence_refs": []} for item in complete["items"]]
         self.assertEqual(len(_validated_track_assessments(complete, assessments)), 101)
 

@@ -1,5 +1,64 @@
 # Ricerca online e review candidate da CLI
 
+## Percorso ordinario con RCP e host LLM
+
+Per le campagne RCP, Codex interpreta il mandato dell'operatore e conserva il
+testo originale esatto nel file di contratto esterno al repository. La
+struttura v1 include `authorization_ref` come SHA-256 del testo, obiettivo,
+entità, modalità e predecessore di continuazione, budget esplicito, source ID
+del registry, permessi per fonte, restrizioni, risultati attesi e condizioni
+di stop. Un'interpretazione incerta del budget o delle operazioni non abilita
+la rete.
+
+Avviare il ciclo con `memoria research run --host-mandate-json <contratto>`.
+Il motore restituisce `EVALUATION_REQUIRED` con digest del contesto, stato
+persistito, budget, piste, azioni, capability autorizzate e schema della
+risposta. Codex legge ogni richiesta e invia una sola risposta aggiornata con
+`--evaluation-response-json`; dopo ogni incremento usa il contesto restituito
+dal motore, senza riutilizzare digest o ipotesi precedenti. Il runner RCP
+valida la proposta e gestisce dispatcher, prenotazione, ledger, persistenza,
+checkpoint e resume. Non affiancare un ledger di budget dell'host e non
+invocare runner di ricerca direttamente per una campagna RCP.
+
+Forma dei passaggi, con file e identificativi del workspace autorizzato:
+
+```powershell
+memoria research run --host-mandate-json $mandate --database $state --source-registry $registry
+memoria research run --host-mandate-json $mandate --database $state --source-registry $registry `
+  --campaign-id $campaign --evaluation-response-json $response
+```
+
+Il primo output fornisce l'`evaluation_request`; la risposta dell'host conserva
+il suo `context_sha256` come `base_context_sha256`. Dopo il secondo comando,
+usare soltanto la nuova richiesta e il nuovo digest restituiti dal RCP. Un
+risultato `BLOCKED` o `STALE` non autorizza il retry del vecchio payload: il
+motore non ha eseguito la transizione e l'host deve leggere lo stato corrente.
+
+Le `resource_refs` e `evidence_refs` di una valutazione finale devono essere
+riferimenti tipizzati e risolvibili negli esiti persistiti della stessa pista
+e del contesto corrente: per esempio `action:<id>`, `url:<URL esatto>`,
+`record:<id>`, `candidate:<id>` o `source-document:<id>`. Una motivazione
+dell'host non è prova. `resolved` richiede un esito persistito riuscito con un
+record, candidato, risorsa o documento; `exhausted` richiede un'azione
+persistita `NO_RESULT`; `blocked` richiede un'azione persistita con stato di
+blocco o errore. Una proposta non verificabile è respinta senza cambiare lo
+stato scientifico e il ciclo restituisce il contesto autorevole corrente.
+
+Una risposta `suspend` include `suspension_reason_code`:
+`human_review_pending`, `external_blocker` oppure `host_uncertainty`. I primi
+due codici sono accettati soltanto quando il contesto RCP mostra lo stato
+corrispondente. Con `host_uncertainty` la motivazione resta una nota non
+verificata; il report operativo espone stati, ID, risultati e contatori
+persistiti dal RCP e non presenta quella nota come fatto. Non dichiarare una
+review pendente, un candidato o un'acquisizione sulla sola parola dell'host.
+
+Per il percorso RCP il ledger del mandato e i checkpoint della CLI sono la
+contabilità autorevole; i ledger nativi dei runner restano separati e legati
+alle rispettive receipt. Le procedure con rendiconto esterno e dispatch
+manuale descritte più avanti valgono per campagne legacy/non-RCP. Il budget
+scientifico reale resta quello esplicitamente autorizzato nel nuovo mandato;
+questa procedura non autorizza una campagna né nuove richieste.
+
 ## Mandato di ricerca e budget (contratto operativo vigente)
 
 Il ciclo di ricerca definito in AGENTS.md usa questo contratto come unica
@@ -59,8 +118,8 @@ aggiuntivi per operazioni già comprese in un mandato valido.
   compatibili. Se non è possibile rispettare questi vincoli, cambiare pista.
   Ricerca web nativa non è il motore ordinario; nessun fallback opaco
   con numero di richieste non delimitabile.
-- Il budget è globale per campagna, non per comando né per fonte. L'host
-  conserva un rendiconto esterno unico con ID, mandato, limite totale,
+- Per campagne legacy/non-RCP il budget è globale per campagna, non per comando
+  né per fonte. L'host conserva un rendiconto esterno unico con ID, mandato, limite totale,
   sub-run/piani e ledger, tentativi riservati/consumati, residuo, stop
   per fonte e prossimo passo. I ledger nativi restano immutabili e
   separati per piano: un nuovo piano ha un ledger distinto, collegato
@@ -78,7 +137,16 @@ aggiuntivi per operazioni già comprese in un mandato valido.
 
 ### Retrieval e ledger cumulativo CLI
 
+I passaggi di ledger cumulativo legacy sotto questa intestazione non si
+applicano alle campagne avviate con `--host-mandate-json`: per quelle campagne
+il mandato RCP è il ledger autorevole e il contesto successivo espone gli esiti
+persistiti.
+
 ### Discovery locale obbligatoria
+
+Nel percorso RCP l'host propone il retrieval locale autorizzato quando il
+workspace fornisce un indice legato al mandato. I comandi manuali seguenti
+restano il percorso legacy e non sostituiscono il dispatch del RCP.
 
 Prima di pianificare nuove piste bibliografiche o richieste online, aggiornare
 l'indice derivato con `corpus index --root <data-root> --index <indice>`.
@@ -177,7 +245,7 @@ costituisce una verifica storica.
   Concludere con evidenze e limiti, piste esaurite/aperte, budget e
   prossimo passo; riferirsi al checkpoint Agent Operations per la ripresa.
 
-## Consultazione pubblica circoscritta
+## Consultazione pubblica circoscritta per flussi legacy/non-RCP
 
 La consultazione di URL pubblici esplicitamente autorizzati restituisce testo
 e diagnostica. Acquisizione, registrazione di SourceDocument e promozione di

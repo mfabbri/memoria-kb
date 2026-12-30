@@ -1,5 +1,27 @@
 # Document Analysis Core
 
+## Contratto host LLM per RCP (v1)
+
+Per il percorso host usare `memoria research run --host-mandate-json <file>`.
+Il JSON v1 conserva il mandato originale esatto, `authorization_ref` SHA-256,
+interpretazione, obiettivo, entità, continuazione, budget esplicito, fonti del
+registry, `source_permissions` per fonte (`search`, `consult` o
+`document_acquisition`), restrizioni, risultati attesi e condizioni di stop.
+Permessi descrittivi non concedono operazioni: l’acquisizione richiede il
+permesso strutturato `document_acquisition`. Il motore controlla la capability
+del registry e rifiuta il percorso legacy `--prompt` su campagne host.
+
+L’host risponde soltanto a `EVALUATION_REQUIRED`, usando schema v1 e il valore
+`base_context_sha256` restituito dal motore. Le risposte propongono piste o
+azioni dentro scope e budget persistiti; resume con contratto diverso o
+contesto stale si arresta. Un mandato di continuazione crea un budget nuovo e
+richiede un predecessore esistente nello stesso workspace. Review umana,
+riconciliazione e promozione restano passaggi distinti.
+
+Questo contratto ha superato test offline con trasporti fixture. Il playbook
+online corrente non è ancora riallineato e la UAT black-box dell’host non è
+stata completata: non dichiarare la procedura live certificata.
+
 <!-- memoria-ops:status:start -->
 ## T167/T168 — acquisizione esistente e OCR legacy diagnostico
 

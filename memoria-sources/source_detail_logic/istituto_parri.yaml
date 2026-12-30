@@ -1,0 +1,10 @@
+# Nessuna estrazione automatica di campi o claim per questa fonte.
+detail_logic:
+  source_id: istituto_parri
+  engine: manual_only
+  detail_level: reference_only
+  field_patterns: []
+  claim_mappings: []
+  rules: []
+  review_notes:
+  - La fonte supporta la registrazione di documenti; claim e attribuzioni richiedono review separata.

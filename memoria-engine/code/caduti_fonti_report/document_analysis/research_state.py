@@ -298,7 +298,8 @@ def import_legacy_mandate_offline(path: Path, *, mandate_id: str, workspace_id: 
 
 
 def create_mandate(path: Path, *, mandate_id: str, workspace_id: str, objective_ref: str,
-                   consent_ref: str, scope: dict[str, Any], budget_limit: int, actor: str) -> dict[str, Any]:
+                   consent_ref: str, scope: dict[str, Any], budget_limit: int, actor: str,
+                   host_contract: dict[str, Any] | None = None) -> dict[str, Any]:
     mandate_id = _required_id(mandate_id, "mandate_id")
     workspace_id = _required_id(workspace_id, "workspace_id")
     objective_ref = _required_id(objective_ref, "objective_ref")
@@ -308,6 +309,17 @@ def create_mandate(path: Path, *, mandate_id: str, workspace_id: str, objective_
         raise ValueError("Invalid mandate budget or scope")
     payload = {"objective_ref": objective_ref, "consent_ref": consent_ref,
                "scope": scope, "budget_limit": budget_limit}
+    if host_contract is not None:
+        if (not isinstance(host_contract, dict) or type(host_contract.get("schema_version")) is not int
+                or host_contract.get("schema_version") != 1
+                or not isinstance(host_contract.get("original_mandate"), str)
+                or not isinstance(host_contract.get("authorization_ref"), str)
+                or not isinstance(host_contract.get("interpretation"), dict)):
+            raise ValueError("Invalid provider-neutral host mandate contract")
+        original_digest = hashlib.sha256(host_contract["original_mandate"].encode("utf-8")).hexdigest()
+        if host_contract["authorization_ref"] != "sha256:" + original_digest:
+            raise ValueError("Host mandate does not match its original authorization reference")
+        payload["host_contract"] = host_contract
     payload_json, digest = _json(payload), _digest(payload)
     timestamp = _timestamp()
     with closing(_database(path)) as db:
@@ -414,15 +426,19 @@ def create_campaign(path: Path, *, campaign_id: str, mandate_id: str, parent_cam
     with closing(_database(path)) as db:
         db.execute("BEGIN IMMEDIATE")
         _initialized(db)
-        mandate = db.execute("SELECT budget_limit,status FROM rcp_mandates WHERE mandate_id=?", (mandate_id,)).fetchone()
+        mandate = db.execute("SELECT budget_limit,status,workspace_id FROM rcp_mandates WHERE mandate_id=?",
+                             (mandate_id,)).fetchone()
         if not mandate or mandate[1] != "active":
             raise ValueError("Active mandate required")
         if type(config.get("max_requests")) is not int or config["max_requests"] != mandate[0]:
             raise ValueError("Campaign limit must equal the cumulative mandate limit")
         if parent_campaign_id:
-            parent = db.execute("SELECT mandate_id FROM rcp_campaigns WHERE campaign_id=?", (parent_campaign_id,)).fetchone()
-            if not parent or parent[0] != mandate_id:
-                raise ValueError("Parent campaign must belong to the same mandate")
+            parent = db.execute(
+                "SELECT m.workspace_id FROM rcp_campaigns c JOIN rcp_mandates m "
+                "ON m.mandate_id=c.mandate_id WHERE c.campaign_id=?", (parent_campaign_id,),
+            ).fetchone()
+            if not parent or parent[0] != mandate[2]:
+                raise ValueError("Parent campaign must belong to the same workspace")
         _ensure_legacy_schema(db)
         if db.execute("SELECT 1 FROM campaigns WHERE id=?", (campaign_id,)).fetchone():
             raise ValueError("Existing legacy campaign requires explicit adoption")

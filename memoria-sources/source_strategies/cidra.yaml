@@ -1,0 +1,9 @@
+# Nessun tentativo di ricerca: la riga registry consente solo consultazione manuale.
+search_strategy:
+  source_id: cidra
+  engine: manual_only
+  profile_path: source_profiles/cidra.yaml
+  max_attempts: 0
+  attempts: []
+  strategy_notes:
+  - L'acquisizione RCP resta limitata agli exact_urls autorizzati nella riga registry.

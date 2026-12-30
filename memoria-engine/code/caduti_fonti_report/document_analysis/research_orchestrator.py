@@ -340,12 +340,27 @@ def _validate_native_payload(runner: str, payload: dict[str, Any]) -> None:
 
 
 def _manual_query_authorized(source_id: str, payload: dict[str, Any], scope: dict[str, Any]) -> bool:
-    """Require exact query text to be present in persisted, source-specific consent."""
+    """Check legacy exact-query consent or a persisted host mandate's source scope."""
     if source_id == "bnf_catalogue":
         return (scope.get("authorization_id") is not None
                 and scope.get("authorization_manifest_sha256") is not None
                 and payload.get("query") == scope.get("authorized_query")
                 and scope.get("max_requests") == 1)
+    host_authorization = scope.get("host_query_authorization")
+    if isinstance(host_authorization, dict):
+        source_ids = host_authorization.get("source_ids")
+        authorization_ref = host_authorization.get("authorization_ref")
+        queries = payload.get("queries")
+        if queries is None:
+            titles = payload.get("titles")
+            queries = titles if isinstance(titles, list) else [payload.get("query")]
+        return (host_authorization.get("kind") == "structured_host_mandate"
+                and isinstance(authorization_ref, str) and authorization_ref.startswith("sha256:")
+                and len(authorization_ref) == 71
+                and isinstance(source_ids, list) and source_id in source_ids
+                and isinstance(queries, list) and bool(queries)
+                and all(isinstance(item, str) and item and item == item.strip()
+                        and len(item) <= 500 for item in queries))
     bindings = scope.get("manual_queries")
     if not isinstance(bindings, dict) or not isinstance(bindings.get(source_id), list):
         return False
