@@ -2566,6 +2566,19 @@ def _command_documents_text_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_documents_pdf_pages(args: argparse.Namespace) -> int:
+    from caduti_fonti_report.document_analysis.pdf_pages import export_pdf_pages
+
+    try:
+        report = export_pdf_pages(pdf_path=Path(args.pdf), output_dir=Path(args.output_dir),
+                                  dpi=args.dpi, apply=args.apply)
+    except (OSError, ValueError) as exc:
+        print(f"Errore documents pdf-pages: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _command_documents_mention_preview(args: argparse.Namespace) -> int:
     from caduti_fonti_report.document_analysis.document_chunking import chunk_document_texts
     from caduti_fonti_report.document_analysis.mention_extraction import extract_document_mentions
@@ -4902,6 +4915,15 @@ def build_parser() -> argparse.ArgumentParser:
     documents_text_extract.add_argument("--raw-root", required=True, help="Radice esplicita per risolvere raw_file relativi; i sidecar online possono indicare file assoluti.")
     documents_text_extract.add_argument("--output-dir", required=True, help="Nuova directory per ProcessedDocumentText.")
     documents_text_extract.set_defaults(handler=_command_documents_text_extract)
+    documents_pdf_pages = documents_subparsers.add_parser(
+        "pdf-pages",
+        help="Converte le pagine di un PDF in immagini con hash; non esegue OCR, scrive solo con --apply.",
+    )
+    documents_pdf_pages.add_argument("--pdf", required=True, help="PDF locale esplicito, letto senza modifiche.")
+    documents_pdf_pages.add_argument("--output-dir", required=True, help="Nuova directory per le immagini e il manifest.")
+    documents_pdf_pages.add_argument("--dpi", type=int, default=300, help="Risoluzione richiesta, 72-600.")
+    documents_pdf_pages.add_argument("--apply", action="store_true", help="Scrive immagini e manifest.")
+    documents_pdf_pages.set_defaults(handler=_command_documents_pdf_pages)
     documents_mention_preview = documents_subparsers.add_parser(
         "mention-preview",
         help="Compone chunk, segmenti deboli e DocumentMentionCandidate da testi espliciti; solo preview.",

@@ -17,11 +17,13 @@ dependencies = [
 dev = [
     "Pillow",
     "pytest",
+    "pypdfium2>=4,<6",
     "ruff",
     "jsonschema>=4.20",
 ]
 ocr = [
     "Pillow",
+    "pypdfium2>=4,<6",
 ]
 hunspell = [
     "spylls>=0.1.7,<0.2",
