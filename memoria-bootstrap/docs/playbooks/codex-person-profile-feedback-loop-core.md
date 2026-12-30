@@ -264,6 +264,15 @@ OCR né scansioni ricorsive; mantiene `source_document_id`, URL e
 `review_status`, e calcola il digest del testo estratto. I dati reali e gli
 output di run restano fuori da Git.
 
+Per un PDF di sole immagini, `pdf-pages` converte le pagine in TIFF con un
+manifest degli hash (`unreviewed`, `claim_eligible: false`). Senza `--apply` non
+scrive; la directory deve essere nuova o vuota e priva di manifest significa
+export interrotto. Richiede l'extra `ocr` e non esegue OCR:
+
+```text
+memoria documents pdf-pages --pdf <file.pdf> --output-dir <pages-dir> [--dpi 300] [--apply]
+```
+
 Per comporre i candidati dalle sole estrazioni selezionate, passa uno o più
 `ProcessedDocumentText` al launcher. Il comando produce chunk, segmenti deboli,
 menzioni e un manifest con digest degli input/output; le menzioni restano
