@@ -322,6 +322,11 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G15 | Corretto il 30 dicembre: l'esito di un ciclo non toglie l'attesa di review e non riapre piste chiuse |
 | G16 | RCP: richiesta e `stop` vedono solo gli esiti dell'ultimo checkpoint, e una proposta di pista non ne porta: l'host perde ciò che ha letto e le piste lavorate prima non sono valutabili |
 | G17 | RCP: nessun comando chiude l'attesa di review di una pista; dopo la review umana resta `awaiting_review` e blocca lo `stop`. Priorità 1 |
+| G18 | RCP: `local-corpus-read` non offre la pagina precedente o successiva; il 30 dicembre la p.349 di Galassi è stata letta solo perché la ricerca l'aveva restituita |
+| G19 | Corpus: l'OCR può perdere parole senza indicare dove (p.350: «Ca' di Marcone», letto sull'immagine e assente dal testo); una ricerca per quel nome non trova la pagina |
+| G20 | RCP: le pagine consultate non hanno un percorso verso documento, claim e review; restano nel checkpoint e nella cattura |
+| G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`, 1 fallimento su 5 riesecuzioni); causa non indagata, riguarda l'unicità della richiesta |
+| G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
