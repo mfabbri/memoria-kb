@@ -9,7 +9,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-import test_document_transcription_review as transcription_tests
+from tests import test_document_transcription_review as transcription_tests
 from caduti_fonti_report.candidate_profile_updates import _validated_claim_review_receipt
 from caduti_fonti_report.document_analysis.candidate_evidence_claim_review import (
     build_candidate_evidence_claim_review,
@@ -17,7 +17,7 @@ from caduti_fonti_report.document_analysis.candidate_evidence_claim_review impor
 )
 from caduti_fonti_report.document_analysis.document_transcription_review import run_document_transcription_wizard
 from caduti_fonti_report.memoria_cli import main
-from test_candidate_evidence_claim_review import claim, create_catalog, write_claims, write_quote_verification
+from tests.test_candidate_evidence_claim_review import claim, create_catalog, write_claims, write_quote_verification
 
 
 class ClaimDocumentComparisonTests(unittest.TestCase):

@@ -16,7 +16,7 @@ SPEC.loader.exec_module(TOOL)
 
 
 class RegisterT31DemoFeedbackLoopToolTests(unittest.TestCase):
-    def test_main_records_both_executed_strategies_explicitly(self) -> None:
+    def test_main_cannot_close_the_loop_with_its_own_synthetic_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data_root = Path(tmp)
             database_dir = data_root / "database"
@@ -41,10 +41,14 @@ class RegisterT31DemoFeedbackLoopToolTests(unittest.TestCase):
             descriptor = run_dir / "candidate.json"
             descriptor.write_text(json.dumps({"run_id": "candidate-pipeline", "artifacts": {}, "notes": []}), encoding="utf-8")
             arguments = ["register_t31_demo_feedback_loop.py", "--data-root", str(data_root), "--run-id", "candidate-pipeline", "--descriptor-path", str(descriptor), "--backup-path", str(run_dir / "before.json")]
+            descriptor_before = descriptor.read_bytes()
             with patch("sys.argv", arguments), patch("builtins.print"):
-                self.assertEqual(TOOL.main(), 0)
+                with self.assertRaisesRegex(SystemExit, "pending_historian_approval"):
+                    TOOL.main()
+            self.assertEqual(descriptor.read_bytes(), descriptor_before)
+            self.assertFalse((run_dir / "before.json").exists())
             outcome = json.loads((historian_dir / "feedback_loop_outcome.t31-demo.json").read_text(encoding="utf-8"))
-            self.assertEqual(outcome["loop_status"], "closed_with_auditable_outcome")
+            self.assertEqual(outcome["loop_status"], "pending_historian_approval")
             self.assertEqual(outcome["strategy_ids"], ["nome-cognome", "testo-libero-nome-completo"])
             self.assertEqual(outcome["strategy_attribution_status"], "explicit")
             self.assertEqual(outcome["search_memory_update_preview"]["strategy_ids"], outcome["strategy_ids"])

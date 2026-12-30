@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 import hashlib
 import json
 import subprocess
@@ -10,7 +12,7 @@ from pathlib import Path
 from caduti_fonti_report.document_analysis.bibliographic_preview import build_bibliographic_preview
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / ".venv" / "Scripts" / "memoria.exe"
+LAUNCHER = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
 
 
 class BibliographicPreviewTests(unittest.TestCase):

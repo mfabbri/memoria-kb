@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 import hashlib
 import json
 import subprocess
@@ -18,7 +20,7 @@ from caduti_fonti_report.document_analysis.bibliographic_publication_audit impor
 from tests.test_bibliographic_publication_audit import pdf_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER = ROOT / ".venv" / "Scripts" / "memoria.exe"
+LAUNCHER = Path(sys.executable).with_name("memoria.exe" if os.name == "nt" else "memoria")
 PAGE_URL = "https://istoreco.re.it/ecco-il-dizionario-della-resistenza-nellemilia-occidentale/"
 
 

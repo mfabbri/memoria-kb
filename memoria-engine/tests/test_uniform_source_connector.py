@@ -10,6 +10,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
 
+from caduti_fonti_report.archival_html_cache import ArchivalHtmlCache
 from caduti_fonti_report.connectors.http_get_form_executor import HttpGetFormSearchExecutor
 from caduti_fonti_report.connectors.playwright_form_executor import PlaywrightFormSearchExecutor
 from caduti_fonti_report.connectors.search_executor import SearchExecutionResult
@@ -553,8 +554,16 @@ class UniformSourceConnectorTests(unittest.TestCase):
         self.assertTrue(all(value is False for value in session_holder["session"].allow_cache_values))
 
     def test_partigiani_italia_uses_cache_before_ensuring_authenticated_for_detail(self) -> None:
-        repo_root = Path(__file__).resolve().parents[1]
-        definition = load_source_definition(make_authenticated_partigiani_source(), repo_root=repo_root)
+        definition = load_source_definition(
+            make_authenticated_partigiani_source(), repo_root=Path(__file__).resolve().parents[1])
+        repo_root = self.workspace_temp_dir()
+        source = make_authenticated_partigiani_source()
+        cache = ArchivalHtmlCache(repo_root / source.auth["archival_cache_root"])
+        for person_id in ("123", "456"):
+            cache.write(
+                url=f"https://partigianiditalia.cultura.gov.it/persona/?id={person_id}",
+                html_text="<html><head><title>Andreoli Dino</title></head><body><h1>Andreoli Dino</h1></body></html>",
+            )
         session_factory_calls: list[str] = []
 
         connector = UniformSourceConnector(

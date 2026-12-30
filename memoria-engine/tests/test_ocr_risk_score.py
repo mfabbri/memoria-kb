@@ -150,7 +150,7 @@ class OcrRiskScoreTest(unittest.TestCase):
 
     def test_actual_feature_producer_bundle_is_compatible(self):
         # Reuse the existing offline fixture builder, without reading any real run.
-        from test_ocr_risk_features import OcrRiskFeaturesTest
+        from tests.test_ocr_risk_features import OcrRiskFeaturesTest
 
         fixture = OcrRiskFeaturesTest()
         fixture.setUp()
