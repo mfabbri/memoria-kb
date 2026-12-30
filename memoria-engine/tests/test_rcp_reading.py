@@ -13,7 +13,12 @@ from unittest.mock import patch
 
 from caduti_fonti_report import memoria_cli_research_group as research_cli
 from caduti_fonti_report.document_analysis import local_corpus, rcp_view, research_state
-from caduti_fonti_report.document_analysis.rcp_reading import _allowed_links, _pdf_excerpt, read_corpus_pages
+from caduti_fonti_report.document_analysis.rcp_reading import (
+    _allowed_links,
+    _page_text,
+    _pdf_excerpt,
+    read_corpus_pages,
+)
 from caduti_fonti_report.document_analysis.research_orchestrator import native_runner_executors
 from caduti_fonti_report.memoria_cli import build_parser
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
@@ -225,6 +230,43 @@ class RcpReadingTests(unittest.TestCase):
         self.assertIn("consultation_url_outside_source_policy", json.dumps(self.host.request))
         self.assertEqual(self.host.fetched, [])
         self.assertEqual(self.host.context()["budget_remaining"], 3)
+
+
+class RcpContentCleaningTests(unittest.TestCase):
+    """A source rule drops the site's furniture, and says so."""
+
+    PAGE = ('<div id="menu"><a href="../al-poligono-di-tiro/menu">Menu</a></div>'
+            '<div id="content"><h1>Scheda</h1><div><p>Fucilato il 20 ottobre.</p></div>'
+            '<p>Nota: registro matricola.</p><a href="../al-poligono-di-tiro/fonte">fonte</a></div>'
+            '<div id="footer">Informativa cookie</div>')
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.host = ScriptedHost(Path(temporary.name) / "workspace")
+        self.host.open_track()
+
+    def consult(self, page):
+        self.host.page = page
+        self.host.act("rcp-public-consult", {"source_id": "ci_portano_via", "url": PERSON})
+        return self.host.context()["previous_increment"]["outcomes"][0]["result"]
+
+    def test_content_element_is_kept_and_its_links_come_first(self):
+        result = self.consult(self.PAGE)
+        self.assertEqual(result["text"], "Scheda\nFucilato il 20 ottobre.\nNota: registro matricola.fonte")
+        self.assertTrue(result["content_cleaning"]["applied"])
+        self.assertGreater(result["content_cleaning"]["removed_chars"], 0)
+        self.assertEqual(result["links"], [BASE + "al-poligono-di-tiro/fonte", BASE + "al-poligono-di-tiro/menu"])
+
+    def test_changed_layout_keeps_the_whole_page_and_says_so(self):
+        for page in ('<p>Senza blocco.</p><p>Informativa cookie</p>',
+                     '<div id="content"><p>Senza blocco.</p><p>Informativa cookie</p>'):
+            with self.subTest(page=page):
+                text, _, report = _page_text(page, "content")
+                self.assertEqual(text, "Senza blocco.\nInformativa cookie")
+                self.assertEqual((report["applied"], report["removed_chars"]), (False, 0))
+        result = self.consult('<p>Senza blocco.</p>')
+        self.assertFalse(result["content_cleaning"]["applied"])
 
 
 class RcpCompactViewTests(unittest.TestCase):

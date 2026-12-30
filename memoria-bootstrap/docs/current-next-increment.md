@@ -1,4 +1,13 @@
-# Obiettivo corrente — vista compatta della richiesta RCP (G12)
+# Obiettivo corrente — pulizia per fonte nella consultazione RCP
+
+Mandato tecnico del 30 dicembre: togliere menu e informative dal testo
+consultato, partendo da Ci Portano Via. Regola nel registry, descritta nel
+[playbook](playbooks/online-source-research-review.md). Sulle due pagine
+catturate il testo passa da 17.949 a 2.623 e da 20.650 a 4.381 caratteri;
+nessuna richiesta di rete. Gli esiti già registrati restano non puliti. Prossimo
+passo proposto: G16. Altre fonti solo quando usate in una ricerca.
+
+# Obiettivo precedente — vista compatta della richiesta RCP (G12)
 
 Mandato tecnico esplicito del 30 dicembre: passare le informazioni a un host con
 contesto piccolo. Aggiunta `research run --max-request-chars`, descritta nel
