@@ -45,7 +45,9 @@ la parte relativa al data root.
 - Suite completa: `python -m pytest tests -q --tb=short` in `memoria-engine` con
   il `.venv` del progetto, e
   `python -m unittest discover -s memoria-bootstrap/planning -p 'test_agentops*.py'`.
-  Se è lunga, delegala a `mmr-scanner`.
+  Lanciala in una shell di background con l'output su file e leggi solo le
+  ultime righe; non fare polling. Delega a `mmr-scanner` solo l'analisi di molti
+  fallimenti o di log voluminosi.
 - Un fallimento si confronta con la stessa suite su `origin/main`. Se è nuovo,
   blocca. Se esiste già sulla base, riportalo e prosegui solo con il sì di Marco.
 - Persistenza, ledger, budget, provenance, identità o review: controprova con
@@ -72,7 +74,8 @@ esplicita non pubblicare.
    non superato. La CI copre solo i test AgentOps: la suite completa è quella
    locale.
 4. `gh pr merge <n> --squash --match-head-commit <SHA testato>`. Mai `--admin`
-   né `--auto`: `main` non è protetto, il gate è questa procedura.
+   né `--auto`: la protezione di `main` richiede solo il check `agentops`, la
+   suite completa resta a carico di questa procedura.
 
 ## 7. Dopo il merge
 - `git pull --ff-only` su `main`, ripeti la suite sullo SHA integrato e

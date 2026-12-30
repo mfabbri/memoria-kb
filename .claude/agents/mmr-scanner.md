@@ -1,6 +1,6 @@
 ---
 name: mmr-scanner
-description: Ricognizione su molti file, esecuzione di suite di test lunghe o lettura di log voluminosi in Me.Mo.Ri.A, con risposta compatta. Non usarlo per uno o due file, per decidere o per modificare.
+description: Ricognizione su molti file, lettura di log voluminosi o analisi di molti test falliti in Me.Mo.Ri.A, con risposta compatta. Non usarlo per uno o due file, per decidere o per modificare.
 tools: Read, Grep, Glob, Bash, PowerShell
 model: haiku
 effort: low
