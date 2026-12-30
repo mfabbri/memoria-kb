@@ -29,7 +29,7 @@ sono i primi 16 caratteri dello SHA-256 dell'immagine.
 | 335 | `cd2cb78f7597d8c1` | Confermato: Deliano Poli ferito al ventre |
 | 336 | `a9f5dc0b3a5e79f3` | Si legge «Sergio Panof», non «Panot»; con Carlo Sadavich fu trovato morto giorni dopo sul sentiero di Poggio Corneto |
 | 345 | `1e09f75e268af3a8` | Si apre il capitolo «Il Piano di Sopra»: mattino dell'11 ottobre, narrato in prima persona |
-| 350 | `573f84a0ea1658be` | Dino, Saetta e William abbattuti a Ca' di Marcone; nota 41: Dino Andreoli, Guido Bergonzoni, William Balboni |
+| 350 | `573f84a0ea1658be` | Dino, Saetta e William abbattuti a Ca' di Marcone; nota 41: Dino Andreoli, Guido Bergonzoni, William Balboni (il luogo manca nell'OCR: vedi il riscontro nel corpus) |
 | 353 | `d0be8d0f85d4fc47` | Confermata la dispersione dalla cima di Monte Colombo |
 | 354 | `a246150118d81596` | «Ancora quell'11 ottobre»: la data chiude l'episodio |
 | 361 | `b35605408f3e44a7` | Deliano muore durante il trasporto; la nota 59 riporta «Paolo Poli di Monterenzio» |
@@ -113,6 +113,40 @@ Punti di attrito del ciclo, osservati:
   dell'elenco sono fuori policy;
 - la versione di Ci Portano Via non ha un percorso verso documento, claim e
   review: resta nel checkpoint e nella cattura.
+
+## Riscontro di luogo e data nel corpus
+
+Campagna `campaign:mandate:8100cde17eb1d434df78b6fa`, offline, budget 0,
+nessuna richiesta esterna, chiusa con `suspend` (`host_uncertainty`). Solo
+`research run` con vista compatta. Scambi in
+`risultati/runs/rcp-luogo-data-20261230/`. Nessun claim, review o scrittura
+canonica.
+
+Trascrizioni `tesseract` non riviste, qualità `low_confidence`; per queste
+pagine non sono state ricontrollate le immagini durante la campagna.
+
+| Pagina | `document_id` e file | Testo letto | Che cosa sostiene |
+|---|---|---|---|
+| p.345 | `memorie-locali:1e09f75e268af3a8`, `d74f68a297e2-p0023.tif` | «6. Il Piano di Sopra», «quel mattino dell'11 ottobre» | data dell'episodio |
+| p.349 | `memorie-locali:f24b7d6a7b20c5ea`, `f06e2d4276e2-p0002.tif` | Tito, raggiunto «a Ca di Marcone», manda a ordinare la ritirata dal Piano di Sopra | il gruppo si trova a Ca' di Marcone |
+| p.350 | `memorie-locali:573f84a0ea1658be`, `f06e2d4276e2-p0003.tif` | inizio pagina illeggibile; «Intrappolati nella vigna sopra la casa»; «Dino, Saetta e William»; nota con i tre nomi | chi cadde |
+
+**Precisazione sulla p.350.** Marco ha controllato l'immagine il 30 dicembre:
+nella quarta riga si legge «a Ca' di Marcone, fra il grandinare delle
+pallottole…». La p.350 attesta quindi il luogo, come nella lettura sopra. La
+trascrizione OCR non contiene «Marcone»: in quel punto restituisce frammenti
+illeggibili. Chi lavora sul solo corpus ricava il luogo soltanto dalla
+continuità con la p.349. Il controllo riguarda la lettura del testo, non è una
+review del fatto né di un claim.
+
+Il numero 349 è stampato nella pagina; che la successiva sia la 350 segue
+dall'ordine dei file.
+
+Limiti: ricerca non cieca (termini e pagine scelti conoscendo già questo
+rapporto), quindi non dimostra che un host senza quel contesto ci arrivi. Il
+ciclo non offre «pagina precedente/successiva»: la p.349 è stata letta perché
+la ricerca l'aveva restituita. Fra i risultati esclusi per spazio una pagina
+compariva due volte.
 
 ## Prossimi passi
 
