@@ -1,4 +1,14 @@
-# Obiettivo corrente — pulizia per fonte nella consultazione RCP
+# Obiettivo corrente — prove già raccolte nella richiesta RCP (G24)
+
+Mandato del 31 dicembre: proseguire la roadmap dal blocco «consolidare e
+riusare». La richiesta di `research run` porta i claim candidati già registrati,
+come descritto nel [playbook](playbooks/online-source-research-review.md).
+Verifiche offline su fixture; nessuna rete, nessuna scrittura sui dati reali, non
+ancora provato su una campagna del caso reale. Restano fuori le trascrizioni e i
+documenti senza claim. Prossimo passo proposto: G20/G23, dall'esito di una
+campagna ai claim `unreviewed`.
+
+# Obiettivo precedente — pulizia per fonte nella consultazione RCP
 
 Mandato tecnico del 30 dicembre: togliere menu e informative dal testo
 consultato, partendo da Ci Portano Via. Regola nel registry, descritta nel

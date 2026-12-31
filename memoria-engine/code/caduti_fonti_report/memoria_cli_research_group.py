@@ -788,13 +788,15 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
     if continuation_context and continuation_context.get("status") == "BLOCKED":
         return {"status": "BLOCKED", "blockers": ["continuation_context_unavailable"],
                 "dispatch_allowed": False}
-    prior_knowledge = None
+    prior_knowledge = recorded_evidence = None
     workspace_root = resolve_data_root().path.resolve()
     binding = _resolved_workspace_binding(workspace_root)
     evidence_ref = binding.get("evidence_store_database") if binding else None
     evidence_path = Path(evidence_ref).expanduser().resolve() if isinstance(evidence_ref, str) else None
     if evidence_path and evidence_path.is_relative_to(workspace_root) and evidence_path.is_file():
+        from .document_analysis.research_import import retrieve_recorded_claims
         from .document_analysis.research_integration import retrieve_document_context
+        recorded_evidence = retrieve_recorded_claims(database=evidence_path)
         retrieved = retrieve_document_context(evidence_path, title_query=objective)
         if retrieved.get("status") == "READY":
             source_document = retrieved["source_document"]
@@ -815,7 +817,8 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
                        "query_authorization": scope.get("host_query_authorization"),
                        "host_mandate": host_contract,
                        "continuation_context": continuation_context,
-                       "prior_knowledge": prior_knowledge}
+                       "prior_knowledge": prior_knowledge,
+                       "recorded_evidence": recorded_evidence}
     return {"status": "EVALUATION_REQUIRED", "campaign_id": campaign_id,
             "mandate_id": context["mandate_id"], "context_sha256": evaluation_context_sha256,
             "evaluation_request": {"schema_version": 1,
