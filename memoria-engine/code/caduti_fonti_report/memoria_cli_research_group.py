@@ -84,6 +84,8 @@ def register_research_group(subparsers) -> None:
     run.add_argument("--preview", action="store_true", help="Restituisci contesto e costi senza scrivere o dispatchare.")
     run.add_argument("--max-request-chars", type=int,
                      help="Host con contesto piccolo: vista compatta entro questo numero di caratteri.")
+    run.add_argument("--recorded-profile", action="append", default=[], metavar="ID",
+                     help="Con --max-request-chars: include i claim registrati di questo profilo (uno per chiamata).")
     run.add_argument("--source-registry", type=Path,
                      default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
     run.set_defaults(handler=_run)
@@ -768,6 +770,30 @@ def _action_payloads(scope: dict) -> dict:
     return result
 
 
+def _workspace_evidence_store() -> Path | None:
+    workspace_root = resolve_data_root().path.resolve()
+    binding = _resolved_workspace_binding(workspace_root)
+    reference = binding.get("evidence_store_database") if binding else None
+    path = Path(reference).expanduser().resolve() if isinstance(reference, str) else None
+    return path if path and path.is_relative_to(workspace_root) and path.is_file() else None
+
+
+def _recorded_profile_blocker(args) -> str | None:
+    """Exact IDs only: an unknown one is refused without suggesting similar ones."""
+    if not args.recorded_profile:
+        return None
+    if args.max_request_chars is None:
+        return "recorded_profile_requires_max_request_chars"
+    # Several profiles share too little room and would lose whole fields: one at a time.
+    if len(set(args.recorded_profile)) > 1:
+        return "recorded_profile_single_only"
+    from .document_analysis.research_import import retrieve_recorded_claims
+    path = _workspace_evidence_store()
+    recorded = retrieve_recorded_claims(database=path) if path else None
+    known = {profile["profile_id"] for profile in (recorded or {}).get("profiles", [])}
+    return None if set(args.recorded_profile) <= known else "recorded_profile_unknown"
+
+
 def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dict:
     context = build_context_page(database, campaign_id, offset=0, limit=100)
     if context.get("status") != "READY":
@@ -789,11 +815,8 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
         return {"status": "BLOCKED", "blockers": ["continuation_context_unavailable"],
                 "dispatch_allowed": False}
     prior_knowledge = recorded_evidence = None
-    workspace_root = resolve_data_root().path.resolve()
-    binding = _resolved_workspace_binding(workspace_root)
-    evidence_ref = binding.get("evidence_store_database") if binding else None
-    evidence_path = Path(evidence_ref).expanduser().resolve() if isinstance(evidence_ref, str) else None
-    if evidence_path and evidence_path.is_relative_to(workspace_root) and evidence_path.is_file():
+    evidence_path = _workspace_evidence_store()
+    if evidence_path:
         from .document_analysis.research_import import retrieve_recorded_claims
         from .document_analysis.research_integration import retrieve_document_context
         recorded_evidence = retrieve_recorded_claims(database=evidence_path)
@@ -1769,11 +1792,14 @@ def _run(args) -> int:
                 )
         elif args.research_command in {"cycle", "run"}:
             if args.research_command == "run":
-                result = _run_prompt(args)
+                # Checked before the cycle: a mistyped ID must not surface after work was dispatched.
+                blocker = _recorded_profile_blocker(args)
+                result = ({"status": "BLOCKED", "blockers": [blocker], "dispatch_allowed": False}
+                          if blocker else _run_prompt(args))
                 if args.max_request_chars is None:
                     print(json.dumps(result, ensure_ascii=False, indent=2))
                 else:
-                    result = rcp_view.compact_view(result, args.max_request_chars)
+                    result = rcp_view.compact_view(result, args.max_request_chars, tuple(args.recorded_profile))
                     print(rcp_view.encode(result))
                 return 2 if result.get("status") in {"BLOCKED", "NO-GO", "STALE"} else 0
             apply_cycle = args.research_command == "run" or args.apply

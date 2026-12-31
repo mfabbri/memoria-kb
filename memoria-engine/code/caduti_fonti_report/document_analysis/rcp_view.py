@@ -217,29 +217,96 @@ def _actions(actions: list, maximum: int | None) -> tuple[list, int]:
              for item in kept], len(actions) - len(kept))
 
 
-def _without_quotes(recorded: dict) -> list[dict]:
-    return [{**profile, "fields": [
-        {**field, "claims": [{key: value for key, value in claim.items() if key != "quote"}
-                             for claim in field["claims"]]} for field in profile["fields"]]}
-        for profile in recorded["profiles"]]
+_DETAIL_HELP = ("repeat without a response adding --recorded-profile ID to read the claims of one profile per "
+                "call; attribution of a claim to a profile is not verified")
 
 
-def _recorded(recorded: dict, room: int) -> dict[str, Any]:
-    """Keep every version as long as possible: quotes go first, then whole profiles, both declared."""
-    if len(encode(recorded)) <= room:
-        return recorded
-    profiles = _without_quotes(recorded)
-    kept, omitted = [], []
+def _index(recorded: dict, room: int | None = None, keep: tuple = ()) -> dict[str, Any]:
+    """One line per profile, never the values. Too many profiles: shorter lines, then a declared cut."""
+    rows = []
+    for profile in recorded["profiles"]:
+        claims = [claim for field in profile["fields"] for claim in field["claims"]]
+        reviews: dict[str, int] = {}
+        for claim in claims:
+            for state in claim.get("review_decisions") or [claim.get("review_decision") or claim["review_status"]]:
+                reviews[state] = reviews.get(state, 0) + 1
+        rows.append({"profile_id": profile["profile_id"], "claim_count": len(claims),
+                     "fields": [field["field"] for field in profile["fields"]],
+                     "differing_fields": [f["field"] for f in profile["fields"] if f["differing_values"]],
+                     "reviews": reviews})
+    view = {**{key: value for key, value in recorded.items() if key != "profiles"},
+            "index": rows, "detail": _DETAIL_HELP}
+    if room is None or len(encode(view)) <= room:
+        return view
+    view["index"] = short = [{key: row[key] for key in ("profile_id", "claim_count")} for row in rows]
+    view["index_reduced"] = True
+    size, cut = len(encode(view)) + 40, set()
+    for position in reversed(range(len(short))):
+        if size <= room:
+            break
+        if short[position]["profile_id"] not in keep:
+            size -= len(encode(short[position])) + 1
+            cut.add(position)
+    if cut:
+        view["index"] = [row for position, row in enumerate(short) if position not in cut]
+        view["omitted_index_count"] = len(cut)
+    return view
+
+
+def _requested(recorded: dict, profile_ids: tuple, quotes: bool = True) -> list[dict]:
+    """A fresh copy of the requested profiles, safe to cut."""
+    return [{**profile, "fields": [{**field, "claims": [
+        {key: value for key, value in claim.items() if quotes or key != "quote"} for claim in field["claims"]]}
+        for field in profile["fields"]]}
+        for profile in recorded["profiles"] if profile["profile_id"] in profile_ids]
+
+
+def _wanted(recorded: dict, profile_ids: tuple) -> int:
+    """Size of the requested detail with every field and no quote, markers included."""
+    detail = _requested(recorded, profile_ids, quotes=False)
+    claims = sum(len(field["claims"]) for profile in detail for field in profile["fields"])
+    return len(',"profiles":') + len(encode(detail)) + claims * len(',"quote_omitted":true')
+
+
+def _recorded(recorded: dict, profile_ids: tuple, room: int) -> dict[str, Any]:
+    """Index first. Requested detail loses quotes one by one, then fields, all declared."""
+    if not profile_ids:
+        return _index(recorded, room)
+    profiles = _requested(recorded, profile_ids)
+    # The index stays whole only if every requested value fits beside it; otherwise it is shortened,
+    # so that a larger budget never gives the requested profile less room than a smaller one.
+    whole, wanted = len(encode(_index(recorded))), _wanted(recorded, profile_ids)
+    limit = room if whole + wanted <= room else min(whole - 1, max(room - wanted, room // 2))
+    view = {**_index(recorded, limit, profile_ids), "profiles": profiles}
+    size = len(encode(view))
+    claims = [claim for profile in profiles for field in profile["fields"] for claim in field["claims"]]
+    for claim in reversed(claims):
+        if size <= room:
+            return view
+        before = len(encode(claim))
+        if claim.pop("quote", None) is not None:
+            claim["quote_omitted"] = True
+            size += len(encode(claim)) - before
+    # Fields whose values agree go first: differing versions are what the host has to compare.
     for profile in profiles:
-        if len(encode({**recorded, "profiles": [*kept, profile], "omitted_quotes": True})) <= room:
-            kept.append(profile)
-        else:
-            omitted.append(profile["profile_id"])
-    view = {**recorded, "profiles": kept, "omitted_quotes": True}
-    if omitted:
-        view["omitted_profile_count"] = len(omitted)
-        if len(encode({**view, "omitted_profiles": omitted})) <= room:
-            view["omitted_profiles"] = omitted
+        fields = profile["fields"]
+        order = sorted(range(len(fields)), key=lambda n: (fields[n]["differing_values"], -n))
+        gone: set[int] = set()
+        for position in order:
+            if size <= room:
+                break
+            gone.add(position)
+            name = fields[position]["field"]
+            size -= len(encode(fields[position])) - len(encode(name)) - (20 if len(gone) == 1 else 0)
+            if size <= room or len(gone) == len(fields):
+                profile["fields"] = [item for n, item in enumerate(fields) if n not in gone]
+                profile["omitted_fields"] = [item["field"] for n, item in enumerate(fields) if n in gone]
+                size = len(encode(view))
+                profile["fields"] = fields
+                del profile["omitted_fields"]
+        if gone:
+            profile["fields"] = [item for n, item in enumerate(fields) if n not in gone]
+            profile["omitted_fields"] = [item["field"] for n, item in enumerate(fields) if n in gone]
     return view
 
 
@@ -294,15 +361,55 @@ def _view(result: dict, level: tuple) -> dict[str, Any]:
     return view
 
 
-def compact_view(result: dict, max_chars: int) -> dict[str, Any]:
+def _omitted_fields(view: dict) -> list[dict]:
+    """Requested profiles that lost whole fields."""
+    context = (view.get("evaluation_request") or {}).get("context") or {}
+    recorded = context.get("recorded_evidence") or {}
+    return [profile for profile in recorded.get("profiles", []) if profile.get("omitted_fields")]
+
+
+def compact_view(result: dict, max_chars: int, profile_ids: tuple = ()) -> dict[str, Any]:
+    """The view within `max_chars`; if fields are missing, also say which budget keeps them all."""
+    view = _compact(result, max_chars, profile_ids)
+    if not _omitted_fields(view):
+        return view
+    # Room for the number itself, then search a budget that is checked to omit nothing.
+    shorter = _compact(result, max_chars - 40, profile_ids)
+    # Near the minimum budget there is no room for the number: keep the valid view without it.
+    if shorter.get("status") == "BLOCKED" or not _omitted_fields(shorter):
+        return view
+    view = shorter
+    low, high = max_chars, max_chars * 2
+    while high < 10_000_000 and _omitted_fields(_compact(result, high, profile_ids)):
+        low, high = high, high * 2
+    while high - low > 100:
+        middle = (low + high) // 2
+        if _omitted_fields(_compact(result, middle, profile_ids)):
+            low = middle
+        else:
+            high = middle
+    for profile in _omitted_fields(view):
+        profile["required_chars"] = high
+    if "view_sha256" in view:
+        del view["view_sha256"]
+        view["view_sha256"] = hashlib.sha256(encode(view).encode("utf-8")).hexdigest()
+    return view
+
+
+def _compact(result: dict, max_chars: int, profile_ids: tuple) -> dict[str, Any]:
     """Return the largest view whose compact JSON fits in `max_chars`, or a BLOCKED notice."""
     request = result.get("evaluation_request")
     context = request.get("context") if isinstance(request, dict) else None
     recorded = context.get("recorded_evidence") if isinstance(context, dict) else None
-    # Recorded claims get all the room the rest leaves; a level must leave them at least half the budget.
+    # The index, and the values the host asked for, come before long page windows.
     reserve = 0
     if isinstance(recorded, dict):
-        reserve = min(len(encode({**recorded, "profiles": _without_quotes(recorded)})) + 40, max_chars // 2)
+        base = len(encode(_index(recorded)))
+        reserve = base + (_wanted(recorded, profile_ids) if profile_ids else 0)
+        # Claims never ask for more than is left while every past action is still listed.
+        floor = _view(result, [level for level in _LEVELS if level[3] is None][-1])
+        floor["evaluation_request"]["context"]["recorded_evidence"] = None
+        reserve = min(reserve, max(max_chars - len(encode(floor)) - 90, 0))
     for index, level in enumerate(_LEVELS):
         view = _view(result, level)
         if isinstance(recorded, dict):
@@ -313,7 +420,7 @@ def compact_view(result: dict, max_chars: int) -> dict[str, Any]:
             if room < reserve and index < len(_LEVELS) - 1:
                 size = max_chars + 1
                 continue
-            shown["recorded_evidence"] = _recorded(recorded, max(room, 0))
+            shown["recorded_evidence"] = _recorded(recorded, profile_ids, max(room, 0))
         view["view_sha256"] = hashlib.sha256(encode(view).encode("utf-8")).hexdigest()
         size = len(encode(view))
         if size <= max_chars:

@@ -59,10 +59,21 @@ frase. Non c'è abbinamento per nome: arrivano tutti i profili, l'host giudica l
 pertinenza e non fonde omonimi. `differing_values` segnala stringhe diverse, anche
 solo di formato; la divergenza si stabilisce leggendole. Una decisione di review
 accompagna solo la versione rivista; decisioni discordi compaiono tutte in
-`review_decisions`. `skipped_record_count` segnala record illeggibili. Nella
-vista compatta spariscono prima le frasi (`omitted_quotes`), poi interi profili
-(`omitted_profile_count` e, se entra, `omitted_profiles`): ripetere il comando
-con un N maggiore li recupera. Il blocco non entra nel `context_sha256`.
+`review_decisions`. Ogni claim porta `confidence` ed `extraction_method`.
+`skipped_record_count` conta i claim illeggibili;
+`unapplied_review_record_count` i record di review in formato precedente, che non
+vengono collegati né interpretati. Nella vista compatta (`--max-request-chars`)
+arriva un `index` di tutti i profili (ID, numero di claim, campi, divergenze,
+stati), senza valori; se i profili sono troppi l'indice si accorcia
+(`index_reduced`, `omitted_index_count`). Per leggerne uno ripetere il comando senza risposta
+aggiungendo `--recorded-profile ID`, un solo profilo per chiamata (due ID diversi
+bloccano il comando): se manca spazio spariscono le frasi una alla volta
+(`quote_omitted`), poi i campi senza divergenze e per ultimi quelli divergenti
+(`omitted_fields`); `required_chars` indica un limite con cui entrano tutti i campi. Va usato così
+com'è: con un limite più alto la vista può elencare più azioni passate e tagliare
+di nuovo dei campi, sempre dichiarandoli con un nuovo `required_chars`. Un ID
+sconosciuto blocca il comando prima del ciclo. L'attribuzione di un claim a un
+profilo non è verificata. Il blocco non entra nel `context_sha256`.
 
 Per un host con contesto piccolo aggiungere `--max-request-chars N` (N = 12000
 proposto, da verificare sul modello): l'output diventa JSON compatto entro N

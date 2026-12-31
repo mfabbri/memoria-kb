@@ -268,13 +268,16 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
     def version(claim_id: str, claim: dict) -> tuple:
         return (claim_id, *(str(claim.get(key)) for key in ("profile_id", "field", "value", "source_document_id")))
 
-    claims, decisions, skipped = {}, {}, 0
+    claims, decisions, skipped, unapplied = {}, {}, 0, 0
     for record in records:
         kind, payload = record["record_kind"], record["payload"]
         if kind == "candidate_evidence_claim":
             claim_id = payload.get("claim_id") or payload.get("@id")
             if isinstance(claim_id, str) and isinstance(payload.get("profile_id"), str) and payload["profile_id"]:
-                claims[version(claim_id, payload)] = payload
+                # Rows merge only when everything shown is equal: a different quote or method stays visible.
+                shown = tuple(str(payload.get(key)) for key in
+                              ("evidence_span", "confidence", "extraction_method", "review_status"))
+                claims[(*version(claim_id, payload), *shown)] = payload
             else:
                 skipped += 1
         elif kind == "historical_review_decision":
@@ -282,18 +285,23 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
             source = decision.get("source_claim") if isinstance(decision, dict) else None
             if (isinstance(source, dict) and isinstance(decision.get("claim_id"), str)
                     and isinstance(decision.get("decision"), str)):
-                decisions.setdefault(version(decision["claim_id"], source), set()).add(decision["decision"])
+                decisions.setdefault(version(decision["claim_id"], source), []).append((source, decision["decision"]))
             else:
-                skipped += 1
+                # Older formats name no claim version: counted, never attached or interpreted.
+                unapplied += 1
     if not claims and not skipped:
         return None
     grouped: dict[str, dict[str, list]] = {}
     for key, claim in sorted(claims.items()):
         item = {"claim_id": key[0], "value": claim.get("value"),
-                "review_status": claim.get("review_status") or "unreviewed",
+                "review_status": str(claim.get("review_status") or "unreviewed"),
                 "source_id": claim.get("source_id"), "source_document_id": claim.get("source_document_id"),
+                "confidence": claim.get("confidence"), "extraction_method": claim.get("extraction_method"),
                 "quote": claim.get("evidence_span")}
-        found = sorted(decisions.get(key, ()))
+        # A review that quotes a different passage or method was given on another row.
+        found = sorted({value for source, value in decisions.get(key[:5], ()) if all(
+            name not in source or str(source[name]) == str(claim.get(name))
+            for name in ("evidence_span", "confidence", "extraction_method"))})
         if len(found) == 1:
             item["review_decision"] = found[0]
         elif found:
@@ -307,6 +315,8 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
         for profile_id, fields in sorted(grouped.items())]}
     if skipped:
         result["skipped_record_count"] = skipped
+    if unapplied:
+        result["unapplied_review_record_count"] = unapplied
     return result
 
 
