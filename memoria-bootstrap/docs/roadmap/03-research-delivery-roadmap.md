@@ -328,7 +328,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`, 1 fallimento su 5 riesecuzioni); causa non indagata, riguarda l'unicità della richiesta |
 | G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
 | G23 | Consolidamento: l'esito di una campagna RCP non diventa claim candidati `unreviewed`; per il corpus non c'è un'azione del ciclo che li produca (web: G20) |
-| G24 | Ridotto il 31 dicembre: la richiesta porta i claim registrati (`recorded_evidence`); provato su fixture, non sul caso reale. Documenti e letture senza claim restano fuori (G16, G23) |
+| G24 | Chiuso il 31 dicembre per la consegna: un host isolato ha ricevuto i claim registrati prima di ogni ricerca (`recorded_evidence`, indice più `--recorded-profile`). Documenti e letture senza claim restano fuori (G16, G23) |
 | G25 | Fonti con login: il ciclo rifiuta ricerca e acquisizione su fonti con `auth` (`partigiani_italia`, `bundesarchiv_invenio`, `tna_wo417`, `tna_hs9`); non trovato un comando `memoria` per aprire la sessione manuale |
 | G26 | Host intercambiabile: solo host Claude provati il 30 dicembre; l'uso del ciclo si apprende dal playbook e non dalla sola richiesta; adattatore Ollama sul branch `feat/rcp-local-host-adapter` (`42be25d`), non integrato |
 | G27 | Conclusioni dell'host: nulla richiede la frase che sostiene una conclusione né quelle contrarie; nella prova cieca il luogo è risultato sbagliato con il passo corretto consegnato |
@@ -339,6 +339,10 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G32 | `consolidate research-import` accetta solo documenti da file locale registrato: un documento online (`register-online-source`) non può sostenere un claim importato; la scheda Andreoli è stata registrata di nuovo con un secondo ID |
 | G33 | `ci_portano_via` non è fra le `enabled_sources` del registry: la sua versione su Bergonzoni (fucilato il 20 ottobre) non è registrata come claim, solo annotata nel contesto |
 | G34 | `consolidate research-retrieve` su Windows fallisce in cp1252 (profili Andreoli e Balboni) senza `PYTHONUTF8=1` |
+| G35 | `recorded_evidence` non porta il `context` del claim: nella prova isolata l'host non ha ricevuto la nota che spiega il collegamento fra frase e luogo, né la lettura sull'immagine, e ha concluso diversamente per inferenza propria |
+| G36 | Vista a 12.000 caratteri insufficiente dopo le letture del corpus (`request_budget_too_small`, richiesti 13.613): l'host ha alzato da solo il limite a 20.000 |
+| G37 | 31 record di review in formato precedente sono solo contati (`unapplied_review_record_count`); da stabilire se sono decisioni umane |
+| G38 | `required_chars` vale per quel limite esatto: con uno più alto e azioni passate i campi possono tornare omessi, sempre dichiarandolo |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e

@@ -1,12 +1,27 @@
-# Obiettivo corrente — prove già raccolte nella richiesta RCP (G24)
+# Obiettivo corrente — G24 provato sul caso reale, rilievi aperti
+
+Prova del 31 dicembre, budget 0, host Claude Sonnet senza contesto del
+repository, con i tre nomi e il solo comando del ciclo. L'host ha ricevuto le
+versioni registrate prima di ogni ricerca, ha chiesto un profilo per volta e ha
+riportato per Andreoli entrambe le versioni su data e luogo; poi ha cercato nel
+corpus per verificarle. Trascrizione in
+`risultati/runs/rcp-g24-host-isolato-20261231`, fuori Git.
+
+Rilievi: la frase registrata per «Ca' di Marcone» (p.349) riguarda Tito e la
+retroguardia e da sola non prova il luogo della morte; il collegamento e la
+lettura di p.350 stanno nel `context` del claim, che l'host non riceve (G35).
+Serve la review umana del claim. A 12.000 caratteri il ciclo non è bastato
+(G36). Lo `stop` è stato rifiutato (G17, G29): campagna sospesa per incertezza
+dell'host. Un modello piccolo non è provato (G26). Prossimo passo da decidere;
+candidato: G35.
+
+# Obiettivo precedente — prove già raccolte nella richiesta RCP (G24)
 
 Mandato del 31 dicembre: proseguire la roadmap dal blocco «consolidare e
-riusare». La richiesta di `research run` porta i claim candidati già registrati,
-come descritto nel [playbook](playbooks/online-source-research-review.md).
-Verifiche offline su fixture; nessuna rete, nessuna scrittura sui dati reali, non
-ancora provato su una campagna del caso reale. Restano fuori le trascrizioni e i
-documenti senza claim. Prossimo passo proposto: G20/G23, dall'esito di una
-campagna ai claim `unreviewed`.
+riusare». La richiesta di `research run` porta i claim candidati già registrati:
+indice dei profili e, con `--recorded-profile`, il dettaglio di uno per
+chiamata, come descritto nel
+[playbook](playbooks/online-source-research-review.md).
 
 # Obiettivo precedente — pulizia per fonte nella consultazione RCP
 
