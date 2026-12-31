@@ -1954,7 +1954,10 @@ def _command_consolidate_research(args: argparse.Namespace) -> int:
         if output and (output.exists() or output == Path(args.database).resolve()):
             raise ValueError("Output must be a new file, distinct from the database")
         if args.consolidate_command == "research-retrieve":
-            if args.source_run_id:
+            if args.unapplied_reviews:
+                from .document_analysis.research_import import retrieve_unapplied_reviews
+                report = retrieve_unapplied_reviews(database=Path(args.database))
+            elif args.source_run_id:
                 from .document_analysis.research_import import retrieve_run_research
                 report = retrieve_run_research(database=Path(args.database), run_id=args.source_run_id)
             elif args.source_document_id:
@@ -4746,6 +4749,8 @@ def build_parser() -> argparse.ArgumentParser:
     retrieval_id.add_argument("--profile-id")
     retrieval_id.add_argument("--source-document-id")
     retrieval_id.add_argument("--source-run-id")
+    retrieval_id.add_argument("--unapplied-reviews", action="store_true",
+                              help="Elenca i record di review non collegabili a un claim.")
     research_retrieve.add_argument("--profiles-index", default="", help="Indice JSON-LD operativo dei profili.")
     research_retrieve.add_argument("--entity-jsonld", default="", help="Identità PlaceResearchIdentity o HistoricalEvent da raccordare per ID.")
     research_retrieve.add_argument("--output-json", default="")

@@ -371,6 +371,31 @@ def retrieve_source_research(*, database: Path, document_id: str) -> dict:
             "stored_records": records, "canonical_write_allowed": False, "claim_promotion_allowed": False}
 
 
+def _claim_version_review(payload: dict) -> tuple[dict, dict] | None:
+    """Decision and reviewed claim of a review record that names both; None for older formats."""
+    decision = payload.get("decision")
+    source = decision.get("source_claim") if isinstance(decision, dict) else None
+    if (isinstance(source, dict) and isinstance(decision.get("claim_id"), str)
+            and isinstance(decision.get("decision"), str)):
+        return decision, source
+    return None
+
+
+def retrieve_unapplied_reviews(*, database: Path) -> dict:
+    """The review records that recorded evidence counts but cannot attach to a claim. Read-only."""
+    from .evidence_store_profile_status import _fetch_records
+    if not database.is_file():
+        raise ValueError("Existing database required")
+    records = [{key: record[key] for key in (
+                    "record_id", "import_batch_id", "source_run_id", "subject_id", "source_document_id",
+                    "review_status", "payload")}
+               for record in _fetch_records(db_path=database, source_run_ids=[])
+               if record["record_kind"] == "historical_review_decision"
+               and _claim_version_review(record["payload"]) is None]
+    return {"@type": "UnappliedReviewRecords", "record_count": len(records), "records": records,
+            "canonical_write_allowed": False, "claim_promotion_allowed": False}
+
+
 def retrieve_recorded_claims(*, database: Path) -> dict | None:
     """Candidate claims on record, grouped by exact profile ID and field. Read-only.
 
@@ -400,10 +425,9 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
             else:
                 skipped += 1
         elif kind == "historical_review_decision":
-            decision = payload.get("decision")
-            source = decision.get("source_claim") if isinstance(decision, dict) else None
-            if (isinstance(source, dict) and isinstance(decision.get("claim_id"), str)
-                    and isinstance(decision.get("decision"), str)):
+            review = _claim_version_review(payload)
+            if review:
+                decision, source = review
                 decisions.setdefault(version(decision["claim_id"], source), []).append((source, decision["decision"]))
             else:
                 # Older formats name no claim version: counted, never attached or interpreted.

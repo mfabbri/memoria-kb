@@ -8,7 +8,11 @@ from pathlib import Path
 import test_research_import as fixtures
 from caduti_fonti_report.document_analysis.candidate_evidence_claim_review import _digest, _json_bytes
 from caduti_fonti_report.document_analysis.local_source_registration import register_local_source_document
-from caduti_fonti_report.document_analysis.research_import import prepare_receipt_import, retrieve_recorded_claims
+from caduti_fonti_report.document_analysis.research_import import (
+    prepare_receipt_import,
+    retrieve_recorded_claims,
+    retrieve_unapplied_reviews,
+)
 
 
 class ReceiptImportTests(unittest.TestCase):
@@ -71,6 +75,24 @@ class ReceiptImportTests(unittest.TestCase):
         claims = recorded["profiles"][0]["fields"][0]["claims"]
         self.assertEqual(sorted(c["review_decision"] for c in claims), ["accept_candidate", "needs_more_evidence"])
         self.assertNotIn("unapplied_review_record_count", recorded)
+
+    def test_review_without_a_claim_version_is_listed_without_writing(self):
+        self.register()
+        digest = self.run_import()["batch"]["payload_hash"]
+        self.run_import(apply=True, expected_payload_hash=digest)
+        self.assertEqual(retrieve_unapplied_reviews(database=self.db)["record_count"], 0)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            record_id, raw = db.execute("SELECT record_id,payload_json FROM evidence_records "
+                                        "WHERE record_kind='historical_review_decision' LIMIT 1").fetchone()
+            payload = json.loads(raw)
+            del payload.get("payload", payload)["decision"]["source_claim"]
+            db.execute("UPDATE evidence_records SET payload_json=? WHERE record_id=?",
+                       (json.dumps(payload), record_id))
+        before = self.db.read_bytes()
+        report = retrieve_unapplied_reviews(database=self.db)
+        self.assertEqual([r["record_id"] for r in report["records"]], [record_id])
+        self.assertEqual(retrieve_recorded_claims(database=self.db)["unapplied_review_record_count"], 1)
+        self.assertEqual(self.db.read_bytes(), before)
 
     def test_empty_note_from_an_older_wizard_is_kept_and_listed(self):
         self.register()
