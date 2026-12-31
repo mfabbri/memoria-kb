@@ -191,13 +191,17 @@ def _reconciliation(request_path: Path, database: Path) -> dict:
                          "catalog_membership_does_not_validate_claim_content"], **_review_only_flags()}
 
 
-def load_claim_reconciliation(path: Path, database: Path) -> tuple[dict, dict]:
+def load_claim_reconciliation(path: Path, database: Path, *, catalog_may_have_grown: bool = False) -> tuple[dict, dict]:
     raw = path.read_bytes()
     payload = json.loads(raw)
     if not isinstance(payload, dict) or payload.get("@type") != "CandidateClaimReconciliationPreview":
         raise ValueError("Expected CandidateClaimReconciliationPreview")
     request_path, _raw = _checked_reference(payload.get("request"), "reconciliation request")
     expected = _reconciliation(request_path, database)
+    recorded, current = payload.get("source_documents_catalog"), expected.get("source_documents_catalog")
+    if catalog_may_have_grown and isinstance(recorded, dict) and all(
+            recorded.get(k) == current.get(k) for k in ("path", "resolved_document_ids")):
+        expected["source_documents_catalog"] = recorded
     if payload != expected:
         raise ValueError("Reconciliation differs from its current candidate inputs")
     return payload, {"path": str(path.resolve()), "sha256": _digest(raw)}

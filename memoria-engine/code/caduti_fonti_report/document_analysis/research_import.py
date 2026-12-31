@@ -225,6 +225,125 @@ def prepare_research_import(*, reconciliation: Path, validation_catalog: Path, r
             "canonical_write_allowed": False, "profile_write_allowed": False, "claim_promotion_allowed": False}
 
 
+def _verified_receipt(path: Path) -> tuple[dict, dict, Path]:
+    """Check a completed claim receipt and everything its reviewer saw, allowing the catalog to have grown.
+
+    The wizard binds a receipt to the whole catalog database, which any later write changes. All other
+    checks of the review preview still apply.
+    """
+    from .candidate_evidence_claim_review import _checked_reference, _load_review_preview
+    receipt = _object(path)
+    if (receipt.get("@type") != "CandidateEvidenceClaimReviewReceipt"
+            or receipt.get("review_complete") is not True or receipt.get("review_status") != "complete"
+            or receipt.get("human_review_recorded") is not True
+            or receipt.get("canonical_write_allowed") is not False):
+        raise ValueError("Expected a complete review-only claim receipt")
+    manifest_path, _ = _checked_reference(receipt.get("preview_manifest"), "receipt manifest")
+    manifest, _, queue = _load_review_preview(manifest_path, catalog_may_have_grown=True)
+    if (receipt.get("claims_input") != manifest.get("claims_input")
+            or receipt.get("source_documents_catalog") != manifest.get("source_documents_catalog")
+            or receipt.get("preview_artifacts") != manifest.get("artifacts")):
+        raise ValueError("Receipt does not match its preview")
+    items = {item["claim_id"]: item for item in queue["items"]}
+    rows = receipt.get("decisions")
+    if not isinstance(rows, list) or not rows or receipt.get("decisions_source", {}).get("sha256") != _digest(
+            _json_bytes({"decisions": rows})):
+        raise ValueError("Invalid receipt decision digest")
+    if sorted(row.get("claim_id") for row in rows) != sorted(items):
+        raise ValueError("Receipt decisions must cover the review queue exactly")
+    for row in rows:
+        if (any(row.get(k) != v for k, v in items[row["claim_id"]].items())
+                or row.get("decision") not in DECISIONS):
+            raise ValueError("Receipt decision does not match the reviewed claim")
+    return receipt, items, Path(manifest["claims_input"]["path"])
+
+
+def _verified_document(db, item: dict) -> dict:
+    """The reviewed document must still be registered as the reviewer saw it."""
+    row = db.execute("SELECT payload_json FROM source_documents WHERE document_id=?",
+                     (item["source_document_id"],)).fetchone()
+    if not row:
+        raise ValueError(f"Reviewed SourceDocument is not in the store: {item['source_document_id']}")
+    document = json.loads(row[0])
+    seen = [("source_id", item["source_id"])]
+    seen += [(key, item[f"source_document_{key}"]) for key in ("title", "url") if item.get(f"source_document_{key}")]
+    changed = [key for key, value in seen if str(document.get(key) or "") != str(value or "")]
+    if changed:
+        raise ValueError(f"SourceDocument changed since the review ({', '.join(changed)}): "
+                         f"{item['source_document_id']}")
+    expected, local = document.get("content_hash"), document.get("local_path")
+    if not expected:
+        return {"document_content_verified": False, "basis": "registered_record_without_content_hash"}
+    if not local or not Path(local).is_file() or _digest(Path(local).read_bytes()) != expected:
+        raise ValueError(f"SourceDocument content is missing or changed: {item['source_document_id']}")
+    return {"document_content_verified": True, "basis": "current_record_content_hash"}
+
+
+def prepare_receipt_import(*, receipts: list[Path], database: Path, run_id: str, apply: bool = False,
+                           expected_payload_hash: str = "") -> dict:
+    """Append reviewed claims and their decisions for documents already in the store."""
+    import sqlite3
+    from collections import Counter
+    from contextlib import closing
+    if not run_id.strip() or run_id != run_id.strip() or not database.is_file() or not receipts:
+        raise ValueError("Existing store, stable run ID and receipts required")
+    records, unverified, unnoted, uncompared, decided, seen = {}, set(), set(), set(), {}, set()
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        for path in receipts:
+            receipt, items, claims_path = _verified_receipt(path)
+            reference = _reference(path)
+            if reference["sha256"] in seen:  # the same receipt copied elsewhere is one review
+                continue
+            seen.add(reference["sha256"])
+            for row in receipt["decisions"]:
+                cid, item = row["claim_id"], items[row["claim_id"]]
+                check = _verified_document(db, item)
+                decided.setdefault(cid, []).append(row["decision"])
+                if not (item.get("source_document_title") or item.get("source_document_url")):
+                    uncompared.add(item["source_document_id"])
+                if not check["document_content_verified"]:
+                    unverified.add(item["source_document_id"])
+                # Older wizards allowed this note to be empty: the decision is kept as given and listed.
+                if row["decision"] == "needs_more_evidence" and not str(row.get("note", "")).strip():
+                    unnoted.add(cid)
+                claim = item["source_claim"]
+                built = [_record(run_id, "candidate_evidence_claim", cid,
+                                 {**claim, "document_verification": check}, claims_path)]
+                key = "claim-review-decision:" + cid
+                built.append(_record(run_id, "historical_review_decision", key, {
+                    "@type": "EvidenceStoreRecordPayload", "@id": key, "profile_id": row["profile_id"],
+                    "source_document_id": row["source_document_id"], "claim_id": cid,
+                    "review_status": row["review_status"], "decision": row, "receipt_reference": reference}, path))
+                records.update({record["record_id"]: record for record in built})
+            key = "claim-review-receipt:" + reference["sha256"]
+            record = _record(run_id, "candidate_claim_review_receipt", key, {
+                "@type": receipt["@type"], "@id": key,
+                "profile_ids": sorted({d["profile_id"] for d in receipt["decisions"]}), "receipt": receipt,
+                "receipt_reference": reference, "review_status": receipt["review_status"]}, path)
+            records[record["record_id"]] = record
+    ordered = [records[key] for key in sorted(records)]
+    payload_hash = _digest(_json_bytes({"records": ordered}))
+    if apply and expected_payload_hash != payload_hash:
+        raise ValueError("Apply requires the exact payload hash from the preview")
+    batch = {"@type": "EvidenceImportBatch", "import_batch_id": f"evidence-import:{run_id}:{payload_hash[:16]}",
+             "source_run_id": run_id, "source_run_dir": str(receipts[0].resolve().parent),
+             "record_count": len(ordered), "payload_hash": payload_hash, "review_status": "unreviewed",
+             "publication_status": "not_publishable_without_human_review"}
+    for record in ordered:
+        record["import_batch_id"] = batch["import_batch_id"]
+    outcome = SQLiteEvidenceStore(database).import_research_bundle(
+        batch=batch, records=ordered, documents={}, apply=apply)
+    return {"@type": "ResearchImportResult" if apply else "ResearchImportPreview", "apply": apply,
+            "batch": batch, "records": ordered, "receipt_count": len(seen),
+            "record_kind_counts": dict(sorted(Counter(r["record_kind"] for r in ordered).items())),
+            "documents_without_content_verification": sorted(unverified),
+            "needs_more_evidence_without_note": sorted(unnoted),
+            "documents_without_identity_comparison": sorted(uncompared),
+            "claims_with_multiple_decisions": {c: d for c, d in sorted(decided.items()) if len(d) > 1},
+            **outcome,
+            "canonical_write_allowed": False, "profile_write_allowed": False, "claim_promotion_allowed": False}
+
+
 def retrieve_run_research(*, database: Path, run_id: str) -> dict:
     from .evidence_store_profile_status import _fetch_records
     if not database.is_file() or not run_id.strip():

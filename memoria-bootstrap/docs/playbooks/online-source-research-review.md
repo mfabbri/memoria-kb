@@ -308,6 +308,37 @@ costituisce una verifica storica.
   Concludere con evidenze e limiti, piste esaurite/aperte, budget e
   prossimo passo; riferirsi al checkpoint Agent Operations per la ripresa.
 
+### Recupero delle review già firmate
+
+Le decisioni umane stanno nelle ricevute del wizard; lo store delle prove le
+conosce solo dopo l'import. Per documenti già nello store:
+
+`consolidate research-import --database STORE --receipt RICEVUTA [--receipt ...]
+--run-id ID --output-json PREVIEW`
+
+senza `--reconciliation` né `--document-preview`. L'apply ripete il comando con
+`--apply --expected-payload-hash` preso dalla preview autorizzata.
+
+Il comando ripete i controlli della preview di review (claim, coda rigenerata,
+file collegati) sullo stesso catalogo, poi confronta ogni documento con lo store.
+Ammette solo che il catalogo sia cresciuto: l'hash dell'intero database scritto
+nella ricevuta cambia a ogni scrittura. La preview elenca:
+
+- `documents_without_content_verification`: pagine online senza cattura;
+- `documents_without_identity_comparison`: code senza titolo e URL, dove si
+  confronta solo la fonte;
+- `needs_more_evidence_without_note`: note vuote di wizard precedenti;
+- `claims_with_multiple_decisions`: più review dello stesso claim nell'invio,
+  conservate tutte.
+
+`document_content_verified` dice che il file concorda con il record attuale dello
+store: la ricevuta non ha l'hash del documento visto allora. Non prova che la
+pagina di origine sia invariata.
+
+Con ricevuta, claim, catalogo o documento mancante o diverso il comando rifiuta
+l'intero invio: importare prima di rimuovere i file di origine. Non ricostruire i file mancanti e non modificare le ricevute. L'import
+non promuove e non cancella nulla: file e ledger di origine restano.
+
 ## Consultazione pubblica circoscritta per flussi legacy/non-RCP
 
 La consultazione di URL pubblici esplicitamente autorizzati restituisce testo

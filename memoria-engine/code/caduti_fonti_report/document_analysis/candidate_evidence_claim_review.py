@@ -23,7 +23,8 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
                         transcription_document_id: str | None = None,
                         citation_claim_id: str | None = None,
                         citation_selection: Path | None = None,
-                        reconciliation_json: Path | None = None) -> dict[str, Any]:
+                        reconciliation_json: Path | None = None,
+                        catalog_may_have_grown: bool = False) -> dict[str, Any]:
     raw = claims_json.read_bytes()
     payload = json.loads(raw)
     if not isinstance(payload, dict) or payload.get("@type") != "CandidateEvidenceClaimSet":
@@ -142,7 +143,8 @@ def _build_review_queue(*, claims_json: Path, source_documents_db: Path,
     if reconciliation_json is not None:
         from .candidate_claim_reconciliation import load_claim_reconciliation
 
-        reconciliation, reference = load_claim_reconciliation(reconciliation_json, source_documents_db)
+        reconciliation, reference = load_claim_reconciliation(
+            reconciliation_json, source_documents_db, catalog_may_have_grown=catalog_may_have_grown)
         for item in items:
             matches = [group for group in reconciliation["groups"]
                        if any(row["item"]["claim_id"] == item["claim_id"]
@@ -338,7 +340,8 @@ def run_candidate_evidence_claim_review_wizard(
     }
 
 
-def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict[str, Any]]:
+def _load_review_preview(manifest_json: Path, *, catalog_may_have_grown: bool = False
+                         ) -> tuple[dict[str, Any], str, dict[str, Any]]:
     raw = manifest_json.read_bytes()
     manifest = json.loads(raw)
     if (not isinstance(manifest, dict)
@@ -392,6 +395,7 @@ def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict
         citation_claim_id=citation.get("claim_id") if citation is not None else None,
         citation_selection=citation_path,
         reconciliation_json=reconciliation_path,
+        catalog_may_have_grown=catalog_may_have_grown,
     )
     for key in ("selected_claim_ids", "document_comparison", "bibliographic_citation", "candidate_reconciliation"):
         if manifest.get(key) != expected_queue.get(key):
@@ -400,6 +404,15 @@ def _load_review_preview(manifest_json: Path) -> tuple[dict[str, Any], str, dict
         for item in expected_queue["items"]:
             item.pop("source_document_title", None)
             item.pop("source_document_url", None)
+        if catalog_may_have_grown:  # some older wizards wrote these two fields empty
+            recorded = json.loads(Path(manifest["artifacts"]["review_queue"]["path"]).read_bytes())["items"]
+            for item, old in zip(expected_queue["items"], recorded):
+                item.update({k: "" for k in ("source_document_title", "source_document_url") if old.get(k) == ""})
+    # Recording a finished receipt: a live store has new hashes after any write. The same catalog
+    # must still hold the same documents, and the queue rebuilt from it must be unchanged.
+    current = expected_queue["source_documents_catalog"]
+    if catalog_may_have_grown and all(catalog.get(k) == current.get(k) for k in ("path", "resolved_document_ids")):
+        expected_queue["source_documents_catalog"] = catalog
     if catalog != expected_queue["source_documents_catalog"]:
         raise ValueError("SourceDocument catalog changed or referenced IDs differ from the preview.")
     if quote_verification_path is not None and manifest.get("quote_verification") != expected_queue.get("quote_verification"):

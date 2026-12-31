@@ -1977,6 +1977,10 @@ def _command_consolidate_research(args: argparse.Namespace) -> int:
             from caduti_fonti_report.document_analysis.semantic_bundle import prepare_semantic_bundle
             report = prepare_semantic_bundle(manifest=Path(args.semantic_manifest), database=Path(args.database),
                 run_id=args.run_id, apply=args.apply, expected_payload_hash=args.expected_payload_hash)
+        elif args.receipt and not (args.reconciliation or args.validation_catalog or args.document_preview):
+            from caduti_fonti_report.document_analysis.research_import import prepare_receipt_import
+            report = prepare_receipt_import(receipts=[Path(p) for p in args.receipt], database=Path(args.database),
+                run_id=args.run_id, apply=args.apply, expected_payload_hash=args.expected_payload_hash)
         else:
             if not args.reconciliation or not args.validation_catalog or not args.document_preview:
                 raise ValueError("Claim import requires reconciliation, validation catalog and document previews")
@@ -4729,7 +4733,8 @@ def build_parser() -> argparse.ArgumentParser:
     research_import.add_argument("--source-associations", default="")
     research_import.add_argument("--profiles-index", default="")
     research_import.add_argument("--expected-payload-hash", default="", help="Digest della preview autorizzata per l'import semantico.")
-    research_import.add_argument("--receipt", action="append", default=[])
+    research_import.add_argument("--receipt", action="append", default=[],
+        help="Da sola (senza riconciliazione) importa i claim rivisti per documenti gia' nello store.")
     research_import.add_argument("--document-preview", action="append", default=[])
     research_import.add_argument("--run-id", required=True)
     research_import.add_argument("--output-json", default="")

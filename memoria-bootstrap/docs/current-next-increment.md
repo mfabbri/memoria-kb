@@ -1,4 +1,15 @@
-# Obiettivo corrente — G24 provato sul caso reale, rilievi aperti
+# Obiettivo corrente — consolidare i risultati in un unico store
+
+Mandato del 31 dicembre: unico storage, pulizia degli altri database e
+migrazione documentata senza riferimenti orfani. Primo passo: import dalle
+ricevute di review (G39), descritto nel
+[playbook](playbooks/online-source-research-review.md). Poi: anteprima e apply
+autorizzato sui dati reali; inventario dei ledger; blocco dei nuovi ledger;
+registro della migrazione, fuori Git, con origine, hash, destinazione e
+riferimenti di ogni file; rimozione solo dopo autorizzazione sull'elenco esatto
+(G40). Fino ad allora non si elimina nulla.
+
+# Obiettivo precedente — G24 provato sul caso reale, rilievi aperti
 
 Prova del 31 dicembre, budget 0, host Claude Sonnet senza contesto del
 repository, con i tre nomi e il solo comando del ciclo. L'host ha ricevuto le
