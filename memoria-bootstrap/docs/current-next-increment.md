@@ -1,4 +1,23 @@
-# Obiettivo corrente — consolidare i risultati in un unico store
+# Obiettivo corrente — chiudere le piste e conservare le letture (G17, G16)
+
+Passo 2 della sequenza confermata il 31 dicembre, in testa alla
+[roadmap 03](roadmap/03-research-delivery-roadmap.md). Oggi dopo la review umana
+la pista resta `awaiting_review` e blocca lo `stop`, e richiesta e `stop` vedono
+solo gli esiti dell'ultimo checkpoint. Non ancora iniziato. Da verificare prima:
+se G16 causa anche il rifiuto dello `stop` (G29), oggi solo un'ipotesi.
+Riesce se, su fixture e poi sul caso reale a budget 0, una campagna si conclude
+dopo la review senza perdere le piste lavorate prima.
+
+# Obiettivo precedente — scelta dei campi (G36) e contesto dei claim (G35)
+
+Mandato del 31 dicembre, in `main` con le PR #72 e #73. `recorded_evidence`
+porta `context`; `--recorded-field` chiede i soli campi voluti di un profilo.
+Sul caso reale (copia dello store, budget 0, `risultati/runs/rcp-g35-20261231`)
+a 12.000 caratteri arrivano frasi e note su data e luogo di morte delle tre
+persone; senza la scelta dei campi Andreoli e Balboni perdono quelle note.
+Nessuna prova con un host isolato. Nessun claim o fatto storico nuovo.
+
+# Obiettivo precedente — consolidare i risultati in un unico store
 
 Mandato del 31 dicembre: unico storage, pulizia degli altri database e
 migrazione documentata senza riferimenti orfani. Fatto e integrato: import dalle
@@ -17,23 +36,6 @@ Restano 9 decisioni senza file di origine, cinque copie con versioni
 precedenti di alcune righe, i mandati nel ledger attivo non ispezionati (G23) e
 il rischio dello store su cartella sincronizzata (G41). Nessuna cancellazione
 senza autorizzazione sull'elenco esatto; ledger e registri dei runner restano.
-
-# Obiettivo successivo — contesto dei claim all'host (G35)
-
-Mandato del 31 dicembre. `recorded_evidence` porta ora `context`; note diverse
-non vengono più fuse. Caso reale su copia dello store, budget 0
-(`risultati/runs/rcp-g35-20261231`): a 20.000 caratteri arrivano frasi e note di
-tutte e tre le persone; a 15.000 le note ma poche frasi; a 12.000 Andreoli e
-Balboni perdono le note sulla morte, per i molti claim anagrafici nello stesso
-profilo. Prossimo passo proposto: chiedere i soli campi voluti di un profilo
-(G36). Nessuna prova con un host isolato.
-
-# Obiettivo successivo — scelta dei campi (G36) e sequenza confermata
-
-Marco ha confermato l'ordine dei passi, in testa alla roadmap 03. Con
-`--recorded-field` il caso reale sta a 12.000 caratteri con frasi e note su data
-e luogo di morte delle tre persone (copia dello store, budget 0). Prossimo passo:
-G17 e G16.
 
 # Obiettivo precedente — G24 provato sul caso reale, rilievi aperti
 
