@@ -336,13 +336,15 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G29 | Prova cieca: `stop` rifiutato tre volte (`track_assessment_evidence_unresolved`), chiusura con `suspend`; ipotesi non verificata: G16 |
 | G30 | Riferito dall'host della prova cieca: fuori dalla radice del repository la CLI dà `Data root non configurato` |
 | G31 | Riferito dall'host della prova cieca: una vista di 12.593 caratteri oltre il limite di 12.000 (`request_budget_too_small`) |
-| G32 | `consolidate research-import` accetta solo documenti da file locale registrato: un documento online (`register-online-source`) non può sostenere un claim importato; la scheda Andreoli è stata registrata di nuovo con un secondo ID |
+| G32 | Aperto per i claim senza review: `consolidate research-import` accetta solo documenti da file locale registrato: un documento online (`register-online-source`) non può sostenere un claim importato; la scheda Andreoli è stata registrata di nuovo con un secondo ID. Per le ricevute di review vedi G39 |
 | G33 | `ci_portano_via` non è fra le `enabled_sources` del registry: la sua versione su Bergonzoni (fucilato il 20 ottobre) non è registrata come claim, solo annotata nel contesto |
 | G34 | `consolidate research-retrieve` su Windows fallisce in cp1252 (profili Andreoli e Balboni) senza `PYTHONUTF8=1` |
 | G35 | `recorded_evidence` non porta il `context` del claim: nella prova isolata l'host non ha ricevuto la nota che spiega il collegamento fra frase e luogo, né la lettura sull'immagine, e ha concluso diversamente per inferenza propria |
 | G36 | Vista a 12.000 caratteri insufficiente dopo le letture del corpus (`request_budget_too_small`, richiesti 13.613): l'host ha alzato da solo il limite a 20.000 |
 | G37 | 31 record di review in formato precedente sono solo contati (`unapplied_review_record_count`); da stabilire se sono decisioni umane |
 | G38 | `required_chars` vale per quel limite esatto: con uno più alto e azioni passate i campi possono tornare omessi, sempre dichiarandolo |
+| G39 | Le ricevute legano l'hash dell'intero database: dopo ogni scrittura non erano più importabili e le decisioni restavano fuori dallo store. `research-import --receipt` le importa dalla ricevuta per documenti già registrati; recupero dei dati reali da eseguire |
+| G40 | Risultati dispersi: ledger di campagna dentro cartelle di run, ledger precedenti e file intermedi. Deciso un unico store; inventario, blocco dei nuovi ledger e rimozione da fare, con elenco dei riferimenti e autorizzazione esplicita |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
