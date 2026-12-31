@@ -112,11 +112,39 @@ def _initialized(db: sqlite3.Connection) -> None:
         raise ValueError("Unsupported Research Control Plane schema version")
 
 
+def _holds_ledger(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                              "AND name IN ('campaigns','rcp_meta')").fetchone() is not None
+    except sqlite3.Error:
+        return False
+
+
+def refuse_second_ledger(path: Path) -> None:
+    """A workspace keeps one research ledger: do not create another one inside it."""
+    path = Path(path).expanduser().resolve()
+    if _holds_ledger(path):
+        return
+    for root in path.parents:
+        binding_file = root / ".memoria-workspace-binding.json"
+        if not binding_file.is_file():
+            continue
+        binding = read_workspace_binding(binding_file, provider="local", workspace_ref=str(root))
+        bound = binding.get("research_state_database")
+        if bound and Path(bound).expanduser().resolve() != path:
+            raise ValueError(f"Workspace already has a research ledger, use it instead of a new one: {bound}")
+        return
+
+
 def initialize(path: Path, *, create: bool = False) -> dict[str, Any]:
     """Install the additive RCP schema. Creation requires an explicit caller choice."""
     path = Path(path).expanduser().resolve()
     if not path.is_file() and not create:
         raise ValueError("Research state ledger does not exist; explicit creation required")
+    refuse_second_ledger(path)
     with closing(_database(path, create=create)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "source_documents" in tables or "evidence_records" in tables:

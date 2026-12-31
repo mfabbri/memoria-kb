@@ -540,20 +540,20 @@ def _ensure_prompt_campaign(root: Path, database: Path, *, objective: str, budge
     root = Path(root).expanduser().resolve()
     database = Path(database).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
+    binding = _resolved_workspace_binding(root)
+    if binding is not None and Path(str(binding.get("research_state_database", ""))).expanduser().resolve() != database:
+        return {"status": "BLOCKED", "blockers": ["workspace_binding_path_conflict"],
+                "dispatch_allowed": False}
     database.parent.mkdir(parents=True, exist_ok=True)
     database_new = not database.exists()
     if database_new:
         research_state.initialize(database, create=True)
-    binding = _resolved_workspace_binding(root)
     if binding is None:
         binding = {"research_state_database": str(database)}
         evidence_default = root / "database" / "evidence.sqlite"
         if evidence_default.is_file():
             binding["evidence_store_database"] = str(evidence_default.resolve())
         research_state.register_workspace(database, provider="local", workspace_ref=str(root), binding=binding)
-    elif Path(str(binding.get("research_state_database", ""))).expanduser().resolve() != database:
-        return {"status": "BLOCKED", "blockers": ["workspace_binding_path_conflict"],
-                "dispatch_allowed": False}
     workspace_id = research_state.stable_workspace_id("local", str(root))
     check = research_state.preflight(database, workspace_id=workspace_id)
     if check.get("blockers") == ["workspace_binding_missing"]:
