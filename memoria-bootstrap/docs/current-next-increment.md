@@ -7,9 +7,13 @@ blocco dei nuovi ledger, `database compare`, prime quattro copie dello store
 spostate in un archivio locale. Registro e inventario stanno fuori da Git, in
 `risultati/runs/recupero-review-20261231`.
 
-La migrazione non è completa. Prossimo passo proposto, in sola lettura: esaminare
-i 31 record di review in formato precedente (G37) per stabilire se sono decisioni
-umane. Restano 9 decisioni senza file di origine, cinque copie con versioni
+La migrazione non è completa. I 31 record di review in formato precedente (G37)
+sono elencabili con `consolidate research-retrieve --unapplied-reviews`: tutti
+«confirm», firmati Marco o Marco Fabbri, del giugno-luglio 2026, in tre run di
+prova o dimostrazione (21 collegamenti persona-documento, 9 campi, 1 contesto),
+nessuno su data o luogo di morte. Marco le ha confermate il 31 dicembre come
+sue decisioni valide; restano senza collegamento a una versione di claim.
+Restano 9 decisioni senza file di origine, cinque copie con versioni
 precedenti di alcune righe, i mandati nel ledger attivo non ispezionati (G23) e
 il rischio dello store su cartella sincronizzata (G41). Nessuna cancellazione
 senza autorizzazione sull'elenco esatto; ledger e registri dei runner restano.
