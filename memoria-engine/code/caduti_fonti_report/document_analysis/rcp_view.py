@@ -261,13 +261,23 @@ def _requested(recorded: dict, profile_ids: tuple, quotes: bool = True) -> list[
         for profile in recorded["profiles"] if profile["profile_id"] in profile_ids]
 
 
+def _wanted(recorded: dict, profile_ids: tuple) -> int:
+    """Size of the requested detail with every field and no quote, markers included."""
+    detail = _requested(recorded, profile_ids, quotes=False)
+    claims = sum(len(field["claims"]) for profile in detail for field in profile["fields"])
+    return len(',"profiles":') + len(encode(detail)) + claims * len(',"quote_omitted":true')
+
+
 def _recorded(recorded: dict, profile_ids: tuple, room: int) -> dict[str, Any]:
     """Index first. Requested detail loses quotes one by one, then fields, all declared."""
     if not profile_ids:
         return _index(recorded, room)
     profiles = _requested(recorded, profile_ids)
-    # Half the room at most goes to the index when detail was asked for.
-    view = {**_index(recorded, max(room - len(encode(profiles)), room // 2), profile_ids), "profiles": profiles}
+    # The index stays whole only if every requested value fits beside it; otherwise it is shortened,
+    # so that a larger budget never gives the requested profile less room than a smaller one.
+    whole, wanted = len(encode(_index(recorded))), _wanted(recorded, profile_ids)
+    limit = room if whole + wanted <= room else min(whole - 1, max(room - wanted, room // 2))
+    view = {**_index(recorded, limit, profile_ids), "profiles": profiles}
     size = len(encode(view))
     claims = [claim for profile in profiles for field in profile["fields"] for claim in field["claims"]]
     for claim in reversed(claims):
@@ -395,12 +405,7 @@ def _compact(result: dict, max_chars: int, profile_ids: tuple) -> dict[str, Any]
     reserve = 0
     if isinstance(recorded, dict):
         base = len(encode(_index(recorded)))
-        wanted = 0
-        if profile_ids:
-            detail = _requested(recorded, profile_ids, quotes=False)
-            claims = sum(len(field["claims"]) for profile in detail for field in profile["fields"])
-            wanted = len(encode(detail)) + claims * len(',"quote_omitted":true')
-        reserve = base + wanted
+        reserve = base + (_wanted(recorded, profile_ids) if profile_ids else 0)
         # Claims never ask for more than is left while every past action is still listed.
         floor = _view(result, [level for level in _LEVELS if level[3] is None][-1])
         floor["evaluation_request"]["context"]["recorded_evidence"] = None

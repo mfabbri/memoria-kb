@@ -176,6 +176,8 @@ class CompactRecordedEvidenceTests(unittest.TestCase):
 
     def test_a_budget_above_the_needed_one_never_omits_again(self):
         result = self.result(page="x" * 4000)
+        rows = result["evaluation_request"]["context"]["recorded_evidence"]["profiles"]
+        rows.extend({**rows[2], "profile_id": f"person:many:{n}"} for n in range(30))
         complete = False
         for budget in range(6000, 24000, 150):
             profile, = self.recorded(compact_view(result, budget, (self.ids[0],)), budget)["profiles"]
