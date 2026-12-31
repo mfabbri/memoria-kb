@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import test_research_import as fixtures
 from caduti_fonti_report.document_analysis.evidence_store_profile_status import _fetch_records
-from caduti_fonti_report.document_analysis.rcp_view import compact_view, encode
+from caduti_fonti_report.document_analysis.rcp_view import _compact, compact_view, encode
 from caduti_fonti_report.document_analysis.research_import import retrieve_recorded_claims
 from caduti_fonti_report.memoria_cli import build_parser
 
@@ -173,6 +173,24 @@ class CompactRecordedEvidenceTests(unittest.TestCase):
         complete, = self.recorded(compact_view(result, needed, (self.ids[0],)), needed)["profiles"]
         self.assertNotIn("omitted_fields", complete)
         self.assertEqual(len(complete["fields"]), 30)
+
+    def test_a_budget_above_the_needed_one_never_omits_again(self):
+        result = self.result(page="x" * 4000)
+        complete = False
+        for budget in range(6000, 24000, 150):
+            profile, = self.recorded(compact_view(result, budget, (self.ids[0],)), budget)["profiles"]
+            omitted = "omitted_fields" in profile
+            self.assertFalse(complete and omitted, budget)
+            complete = complete or not omitted
+        self.assertTrue(complete)
+
+    def test_a_budget_just_above_the_minimum_is_not_blocked_by_the_hint(self):
+        result = self.result()
+        ids = (self.ids[0],)
+        minimum = next(n for n in range(500, 4000) if _compact(result, n, ids).get("status") != "BLOCKED")
+        for budget in range(minimum, minimum + 60):
+            if _compact(result, budget, ids).get("status") != "BLOCKED":
+                self.assertNotEqual(compact_view(result, budget, ids).get("status"), "BLOCKED", budget)
 
     def test_many_profiles_shorten_the_index_instead_of_blocking(self):
         result = self.result()

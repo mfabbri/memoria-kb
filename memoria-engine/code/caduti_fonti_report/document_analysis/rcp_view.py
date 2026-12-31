@@ -364,7 +364,11 @@ def compact_view(result: dict, max_chars: int, profile_ids: tuple = ()) -> dict[
     if not _omitted_fields(view):
         return view
     # Room for the number itself, then search a budget that is checked to omit nothing.
-    view = _compact(result, max_chars - 40, profile_ids)
+    shorter = _compact(result, max_chars - 40, profile_ids)
+    # Near the minimum budget there is no room for the number: keep the valid view without it.
+    if shorter.get("status") == "BLOCKED" or not _omitted_fields(shorter):
+        return view
+    view = shorter
     low, high = max_chars, max_chars * 2
     while high < 10_000_000 and _omitted_fields(_compact(result, high, profile_ids)):
         low, high = high, high * 2
@@ -391,8 +395,12 @@ def _compact(result: dict, max_chars: int, profile_ids: tuple) -> dict[str, Any]
     reserve = 0
     if isinstance(recorded, dict):
         base = len(encode(_index(recorded)))
-        wanted = len(encode(_requested(recorded, profile_ids, quotes=False))) if profile_ids else 0
-        reserve = base + min(wanted, max_chars // 2)
+        wanted = 0
+        if profile_ids:
+            detail = _requested(recorded, profile_ids, quotes=False)
+            claims = sum(len(field["claims"]) for profile in detail for field in profile["fields"])
+            wanted = len(encode(detail)) + claims * len(',"quote_omitted":true')
+        reserve = base + wanted
         # Claims never ask for more than is left while every past action is still listed.
         floor = _view(result, [level for level in _LEVELS if level[3] is None][-1])
         floor["evaluation_request"]["context"]["recorded_evidence"] = None
