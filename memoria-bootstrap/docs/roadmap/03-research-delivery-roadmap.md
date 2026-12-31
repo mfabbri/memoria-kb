@@ -344,7 +344,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G37 | 31 record di review in formato precedente sono solo contati (`unapplied_review_record_count`); da stabilire se sono decisioni umane |
 | G38 | `required_chars` vale per quel limite esatto: con uno più alto e azioni passate i campi possono tornare omessi, sempre dichiarandolo |
 | G39 | Le ricevute legano l'hash dell'intero database: dopo ogni scrittura non erano più importabili e le decisioni restavano fuori dallo store. `research-import --receipt` le importa dalla ricevuta per documenti già registrati; recupero dei dati reali da eseguire |
-| G40 | Risultati dispersi: ledger di campagna dentro cartelle di run, ledger precedenti e file intermedi. Deciso un unico store; inventario, blocco dei nuovi ledger e rimozione da fare, con elenco dei riferimenti e autorizzazione esplicita |
+| G40 | Risultati dispersi: ledger di campagna dentro cartelle di run, ledger precedenti e file intermedi. Deciso un unico store; inventario eseguito e creazione di nuovi ledger bloccata; rimozione da fare, con elenco dei riferimenti e autorizzazione esplicita |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e

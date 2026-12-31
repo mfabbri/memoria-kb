@@ -238,6 +238,8 @@ def campaign_checkpoint(db_path: Path, campaign_id: str, config: dict, attempt_i
         raise ValueError("Invalid campaign or budget")
     if not config.get("offline_fixture", False) and attempt_id not in config.get("approved_attempts", []):
         raise ValueError("Attempt lacks explicit authorization")
+    from .research_state import refuse_second_ledger
+    refuse_second_ledger(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(db_path, timeout=10, isolation_level=None)) as db:
         db.execute("BEGIN IMMEDIATE")

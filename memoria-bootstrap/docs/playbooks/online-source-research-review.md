@@ -272,6 +272,12 @@ una pista attende review o restano azioni attive. Il motore persiste la
 valutazione, ma la qualità scientifica delle esclusioni resta verificabile dal
 transcript, dal ledger e dalle ricevute; il host non autocertifica un claim.
 
+Un workspace ha un solo ledger di ricerca, quello del suo collegamento:
+`bibliography campaign` e l'inizializzazione del ledger rifiutano di crearne un
+altro dentro il workspace. Le nuove campagne vanno nel ledger collegato; i
+ledger già esistenti restano utilizzabili e i ledger nativi dei runner non
+cambiano.
+
 Prima del dispatch usare `consolidate research-retrieve` per gli ID esatti
 dei profili o delle identità disponibili. Il comando
 `bibliography campaign` registra il mandato nel ledger esistente. Nel campo
