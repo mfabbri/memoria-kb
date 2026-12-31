@@ -101,6 +101,20 @@ necessario; per la selezione scientifica delle piste seguire AGENTS.md.
 I gate R2/R3 di accesso e review bloccano le singole operazioni, non il
 workstream intero.
 
+## Sequenza di lavoro confermata — 31 dicembre 2026
+
+Confermata da Marco. Scopo: tornare a fare ricerca storica in modo quasi
+autonomo. Questa tabella prevale sugli ordini proposti più sotto.
+
+| Passo | Contenuto | Stato |
+|---|---|---|
+| 1 | Scelta dei campi di un profilo (G36), a completamento di G35 | fatto, provato a budget 0 |
+| 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | prossimo |
+| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | da fare |
+| 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
+| 5 | Ricerca reale con il budget autorizzato | da fare |
+| 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
+
 <!-- memoria-ops:work:start -->
 ```json
 {
@@ -340,7 +354,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G33 | `ci_portano_via` non è fra le `enabled_sources` del registry: la sua versione su Bergonzoni (fucilato il 20 ottobre) non è registrata come claim, solo annotata nel contesto |
 | G34 | `consolidate research-retrieve` su Windows fallisce in cp1252 (profili Andreoli e Balboni) senza `PYTHONUTF8=1` |
 | G35 | Consegna aggiunta il 31 dicembre: completa sul caso reale a 20.000 caratteri; a 12.000 Andreoli e Balboni perdono ancora le note sulla morte (G36). Rilievo originario: `recorded_evidence` non porta il `context` del claim: nella prova isolata l'host non ha ricevuto la nota che spiega il collegamento fra frase e luogo, né la lettura sull'immagine, e ha concluso diversamente per inferenza propria |
-| G36 | Vista a 12.000 caratteri insufficiente dopo le letture del corpus (`request_budget_too_small`, richiesti 13.613): l'host ha alzato da solo il limite a 20.000 |
+| G36 | `--recorded-field`: sul caso reale a 12.000 caratteri arrivano frasi e note su data e luogo di morte delle tre persone. Resta il rilievo sul limite insufficiente dopo le letture del corpus (`request_budget_too_small`, richiesti 13.613) |
 | G37 | 31 record di review in formato precedente sono solo contati (`unapplied_review_record_count`). Elencabili con `research-retrieve --unapplied-reviews`: conferme firmate Marco in run di prova, nessuna su data o luogo di morte; confermate valide da Marco il 31 dicembre, non collegate a un claim |
 | G38 | `required_chars` vale per quel limite esatto: con uno più alto e azioni passate i campi possono tornare omessi, sempre dichiarandolo |
 | G39 | Chiuso il 31 dicembre: `research-import --receipt` importa le ricevute anche se lo store è cresciuto. Recuperate 39 decisioni (55 su 64 nello store); 9 restano fuori perché mancano file dei claim e manifest. Più decisioni sullo stesso claim o luogo restano tutte, da sciogliere con una nuova review |

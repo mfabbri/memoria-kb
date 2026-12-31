@@ -86,6 +86,8 @@ def register_research_group(subparsers) -> None:
                      help="Host con contesto piccolo: vista compatta entro questo numero di caratteri.")
     run.add_argument("--recorded-profile", action="append", default=[], metavar="ID",
                      help="Con --max-request-chars: include i claim registrati di questo profilo (uno per chiamata).")
+    run.add_argument("--recorded-field", action="append", default=[], metavar="NAME",
+                     help="Con --recorded-profile: solo questi campi del profilo (ripetibile, nomi esatti).")
     run.add_argument("--source-registry", type=Path,
                      default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
     run.set_defaults(handler=_run)
@@ -781,7 +783,7 @@ def _workspace_evidence_store() -> Path | None:
 def _recorded_profile_blocker(args) -> str | None:
     """Exact IDs only: an unknown one is refused without suggesting similar ones."""
     if not args.recorded_profile:
-        return None
+        return "recorded_field_requires_recorded_profile" if args.recorded_field else None
     if args.max_request_chars is None:
         return "recorded_profile_requires_max_request_chars"
     # Several profiles share too little room and would lose whole fields: one at a time.
@@ -790,8 +792,11 @@ def _recorded_profile_blocker(args) -> str | None:
     from .document_analysis.research_import import retrieve_recorded_claims
     path = _workspace_evidence_store()
     recorded = retrieve_recorded_claims(database=path) if path else None
-    known = {profile["profile_id"] for profile in (recorded or {}).get("profiles", [])}
-    return None if set(args.recorded_profile) <= known else "recorded_profile_unknown"
+    known = {profile["profile_id"]: {field["field"] for field in profile["fields"]}
+             for profile in (recorded or {}).get("profiles", [])}
+    if not set(args.recorded_profile) <= set(known):
+        return "recorded_profile_unknown"
+    return None if set(args.recorded_field) <= known[args.recorded_profile[0]] else "recorded_field_unknown"
 
 
 def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dict:
@@ -1799,7 +1804,8 @@ def _run(args) -> int:
                 if args.max_request_chars is None:
                     print(json.dumps(result, ensure_ascii=False, indent=2))
                 else:
-                    result = rcp_view.compact_view(result, args.max_request_chars, tuple(args.recorded_profile))
+                    result = rcp_view.compact_view(result, args.max_request_chars, tuple(args.recorded_profile),
+                                                   tuple(args.recorded_field))
                     print(rcp_view.encode(result))
                 return 2 if result.get("status") in {"BLOCKED", "NO-GO", "STALE"} else 0
             apply_cycle = args.research_command == "run" or args.apply

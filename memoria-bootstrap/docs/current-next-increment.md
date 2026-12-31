@@ -28,6 +28,13 @@ Balboni perdono le note sulla morte, per i molti claim anagrafici nello stesso
 profilo. Prossimo passo proposto: chiedere i soli campi voluti di un profilo
 (G36). Nessuna prova con un host isolato.
 
+# Obiettivo successivo — scelta dei campi (G36) e sequenza confermata
+
+Marco ha confermato l'ordine dei passi, in testa alla roadmap 03. Con
+`--recorded-field` il caso reale sta a 12.000 caratteri con frasi e note su data
+e luogo di morte delle tre persone (copia dello store, budget 0). Prossimo passo:
+G17 e G16.
+
 # Obiettivo precedente — G24 provato sul caso reale, rilievi aperti
 
 Prova del 31 dicembre, budget 0, host Claude Sonnet senza contesto del

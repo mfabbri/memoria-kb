@@ -68,7 +68,8 @@ arriva un `index` di tutti i profili (ID, numero di claim, campi, divergenze,
 stati), senza valori; se i profili sono troppi l'indice si accorcia
 (`index_reduced`, `omitted_index_count`). Per leggerne uno ripetere il comando senza risposta
 aggiungendo `--recorded-profile ID`, un solo profilo per chiamata (due ID diversi
-bloccano il comando): se manca spazio spariscono le frasi una alla volta
+bloccano il comando). Con `--recorded-field NAME`, ripetibile e con nomi esatti,
+arrivano solo quei campi (`unrequested_field_count` dice quanti restano fuori): se manca spazio spariscono le frasi una alla volta
 (`quote_omitted`), poi i campi senza divergenze e per ultimi quelli divergenti
 (`omitted_fields`); `required_chars` indica un limite con cui entrano tutti i campi. Va usato così
 com'è: con un limite più alto la vista può elencare più azioni passate e tagliare
