@@ -69,8 +69,9 @@ stati), senza valori; se i profili sono troppi l'indice si accorcia
 aggiungendo `--recorded-profile ID`, un solo profilo per chiamata (due ID diversi
 bloccano il comando): se manca spazio spariscono le frasi una alla volta
 (`quote_omitted`), poi i campi senza divergenze e per ultimi quelli divergenti
-(`omitted_fields`); `required_chars` indica il limite con cui entrano tutti i
-campi. Un ID
+(`omitted_fields`); `required_chars` indica un limite con cui entrano tutti i campi. Va usato così
+com'è: con un limite più alto la vista può elencare più azioni passate e tagliare
+di nuovo dei campi, sempre dichiarandoli con un nuovo `required_chars`. Un ID
 sconosciuto blocca il comando prima del ciclo. L'attribuzione di un claim a un
 profilo non è verificata. Il blocco non entra nel `context_sha256`.
 
