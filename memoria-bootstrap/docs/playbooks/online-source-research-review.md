@@ -54,8 +54,9 @@ trascrizioni non riviste restano tali.
 
 La richiesta porta in `recorded_evidence` i claim candidati già presenti
 nell'Evidence Store collegato al workspace, per ID esatto di profilo e campo:
-valore, `review_status`, decisione di review se registrata, fonte, documento e
-frase. Non c'è abbinamento per nome: arrivano tutti i profili, l'host giudica la
+valore, `review_status`, decisione di review se registrata, fonte, documento,
+frase e `context` (nota o testo circostante registrato col claim, non una frase
+verificata; nella vista compatta si omette dopo le frasi, con `context_omitted`). Non c'è abbinamento per nome: arrivano tutti i profili, l'host giudica la
 pertinenza e non fonde omonimi. `differing_values` segnala stringhe diverse, anche
 solo di formato; la divergenza si stabilisce leggendole. Una decisione di review
 accompagna solo la versione rivista; decisioni discordi compaiono tutte in

@@ -420,7 +420,7 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
             if isinstance(claim_id, str) and isinstance(payload.get("profile_id"), str) and payload["profile_id"]:
                 # Rows merge only when everything shown is equal: a different quote or method stays visible.
                 shown = tuple(str(payload.get(key)) for key in
-                              ("evidence_span", "confidence", "extraction_method", "review_status"))
+                              ("evidence_span", "confidence", "extraction_method", "review_status", "context"))
                 claims[(*version(claim_id, payload), *shown)] = payload
             else:
                 skipped += 1
@@ -441,6 +441,10 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
                 "source_id": claim.get("source_id"), "source_document_id": claim.get("source_document_id"),
                 "confidence": claim.get("confidence"), "extraction_method": claim.get("extraction_method"),
                 "quote": claim.get("evidence_span")}
+        # The note or surrounding text recorded with the claim: it can say why the quote alone is not enough.
+        context = claim.get("context")
+        if isinstance(context, str) and context.strip() not in ("", str(item["quote"] or "").strip()):
+            item["context"] = context.strip()
         # A review that quotes a different passage or method was given on another row.
         found = sorted({value for source, value in decisions.get(key[:5], ()) if all(
             name not in source or str(source[name]) == str(claim.get(name))

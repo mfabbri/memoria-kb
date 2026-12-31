@@ -107,6 +107,18 @@ class RecordedEvidenceTests(unittest.TestCase):
         self.assertNotIn("review_decision", rows["changed"])
         self.assertEqual(rows[claim["value"]]["review_decisions"], ["accept_candidate", "reject_candidate"])
 
+    def test_claim_context_reaches_the_host_and_keeps_rows_apart(self):
+        self.fixture.run_import(apply=True)
+        records = _fetch_records(db_path=self.fixture.db, source_run_ids=[])
+        original = next(r["payload"] for r in records if r["record_kind"] == "candidate_evidence_claim")
+        noted = [{"record_kind": "candidate_evidence_claim", "payload": {**original, "context": text}}
+                 for text in ("the quote alone does not name the place", original["evidence_span"])]
+        with patch(FETCH, return_value=[*records, *noted]):
+            recorded = retrieve_recorded_claims(database=self.fixture.db)
+        rows = [row for row in recorded["profiles"][0]["fields"][0]["claims"] if row["claim_id"] == original["claim_id"]]
+        self.assertIn("the quote alone does not name the place", [row.get("context") for row in rows])
+        self.assertNotIn(original["evidence_span"], [row.get("context") for row in rows])
+
     def test_review_does_not_extend_to_a_row_with_another_quote(self):
         self.fixture.run_import(apply=True)
         records = _fetch_records(db_path=self.fixture.db, source_run_ids=[])
@@ -155,6 +167,28 @@ class CompactRecordedEvidenceTests(unittest.TestCase):
         self.assertEqual(len(claims), 3)
         self.assertNotIn("omitted_fields", profile)
         self.assertTrue(all("quote" in claim or claim["quote_omitted"] for claim in claims))
+
+    def test_quotes_and_agreeing_fields_are_cut_before_the_context_of_differing_ones(self):
+        result = self.result()
+        fields = result["evaluation_request"]["context"]["recorded_evidence"]["profiles"][1]["fields"]
+        for field in fields:
+            field["claims"] = [{**field["claims"][0], "context": "nota " * 100}]
+        fields[0]["differing_values"] = True
+        seen = set()
+        for budget in range(2000, 7000, 100):
+            view = compact_view(result, budget, (self.ids[1],))
+            if view.get("status") == "BLOCKED":
+                continue
+            profile, = self.recorded(view, budget)["profiles"]
+            claims = {field["field"]: field["claims"][0] for field in profile["fields"]}
+            if len(claims) < 3:
+                continue
+            if any("context_omitted" in claim for claim in claims.values()):
+                self.assertTrue(all("quote_omitted" in claim for claim in claims.values()), budget)
+            if "context_omitted" in claims["campo.0"]:
+                self.assertTrue(all("context_omitted" in claim for claim in claims.values()), budget)
+            seen.add(sum("context" in claim for claim in claims.values()))
+        self.assertEqual(seen, {0, 1, 2, 3})
 
     def test_fields_that_do_not_fit_are_named(self):
         recorded = self.recorded(compact_view(self.result(), 4000, (self.ids[0],)), 4000)
