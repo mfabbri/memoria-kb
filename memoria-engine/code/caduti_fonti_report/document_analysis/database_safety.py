@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,6 +44,72 @@ def integrity_check(database: Path) -> dict:
     report = _snapshot(database)
     report.update({"database": str(database.resolve()), "status": "PASS" if report["ok"] else "NO-GO"})
     return report
+
+
+def _quoted(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _tables(db: sqlite3.Connection) -> dict[str, list]:
+    names = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    return {name: db.execute(f"PRAGMA table_info({_quoted(name)})").fetchall() for (name,) in names.fetchall()}
+
+
+def _typed_rows(db: sqlite3.Connection, select: str) -> list[tuple]:
+    # SQLite keeps 1 and 1.0 apart; Python equality does not.
+    return [tuple((type(value).__name__, value) for value in row) for row in db.execute(select)]
+
+
+def compare_databases(database: Path, candidate: Path) -> dict:
+    """Tell whether every row of the candidate is in the database, unchanged; change no database.
+
+    Whole rows are matched, counting repetitions and value types; only an AUTOINCREMENT id is
+    ignored. Columns and rows that only the database has are not differences: the question is what
+    would be lost without the candidate. A primary key only says whether an unmatched row is a
+    different version of one the database has ("changed") or absent ("missing").
+    """
+    if database.resolve() == candidate.resolve():
+        raise ValueError("Compare two different database files")
+    tables = {}
+    with closing(_read_only(database)) as main, closing(_read_only(candidate)) as other:
+        for db in (main, other):
+            if [row[0] for row in db.execute("PRAGMA integrity_check")] != ["ok"]:
+                raise ValueError("Integrity check failed")
+        current = _tables(main)
+        for name, info in _tables(other).items():
+            sql = other.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()[0]
+            keys = [row[1] for row in info if row[5]]
+            key = keys[0] if len(keys) == 1 else None
+            if key and "AUTOINCREMENT" in sql.upper():
+                columns, key = [row[1] for row in info if row[1] != key], None
+            else:
+                columns = [row[1] for row in info]
+                if key:
+                    columns.sort(key=lambda column: column != key)
+            select = f"SELECT {','.join(map(_quoted, columns))} FROM {_quoted(name)}"
+            rows = _typed_rows(other, select)
+            known = {row[1] for row in current.get(name, [])}
+            missing_columns = sorted(set(columns) - known)
+            report = {"rows": len(rows), "missing": 0, "changed": 0}
+            if missing_columns and name in current:
+                report["columns_missing_in_database"] = missing_columns
+            present = _typed_rows(main, select) if name in current and not missing_columns else []
+            unmatched = list((Counter(rows) - Counter(present)).elements())
+            by_key = {row[0]: row for row in present} if key else {}
+            changed = [row for row in unmatched if key and row[0] in by_key and row[0][1] is not None]
+            report["changed"], report["missing"] = len(changed), len(unmatched) - len(changed)
+            if key:
+                absent = sorted(str(row[0][1]) for row in unmatched if row not in changed)
+                if absent:
+                    report["missing_examples"] = absent[:10]
+                if changed:
+                    report["changed_columns"] = sorted(
+                        {c for row in changed for c, x, y in zip(columns, row, by_key[row[0]], strict=True) if x != y})
+                    report["changed_examples"] = sorted(str(row[0][1]) for row in changed)[:10]
+            tables[name] = report
+    contained = not any(t["missing"] or t["changed"] for t in tables.values())
+    return {"status": "CONTAINED" if contained else "NOT_CONTAINED", "database": str(database.resolve()),
+            "candidate": str(candidate.resolve()), "tables": tables}
 
 
 def verified_backup(database: Path, destination: Path, *, repository_root: Path) -> dict:

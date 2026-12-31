@@ -345,6 +345,18 @@ Con ricevuta, claim, catalogo o documento mancante o diverso il comando rifiuta
 l'intero invio: importare prima di rimuovere i file di origine. Non ricostruire i file mancanti e non modificare le ricevute. L'import
 non promuove e non cancella nulla: file e ledger di origine restano.
 
+### Confronto di una copia con lo store
+
+Prima di proporre la rimozione di una copia:
+
+`database compare --database STORE --candidate COPIA`
+
+Non modifica i database; su file in modalità WAL SQLite può creare accanto i
+suoi file di servizio. `CONTAINED` significa che ogni riga della copia è anche nello store,
+identica; `NOT_CONTAINED` elenca per tabella righe mancanti e diverse. Il
+confronto riguarda le righe, non gli indici né i file citati dai record, e non
+autorizza da solo la rimozione.
+
 ## Consultazione pubblica circoscritta per flussi legacy/non-RCP
 
 La consultazione di URL pubblici esplicitamente autorizzati restituisce testo
