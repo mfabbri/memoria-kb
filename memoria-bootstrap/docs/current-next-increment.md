@@ -1,13 +1,18 @@
 # Obiettivo corrente — consolidare i risultati in un unico store
 
 Mandato del 31 dicembre: unico storage, pulizia degli altri database e
-migrazione documentata senza riferimenti orfani. Fatto: import dalle ricevute di
-review (55 decisioni su 64 nello store), inventario dei database, blocco dei
-nuovi ledger. Registro e inventario stanno fuori da Git, in
-`risultati/runs/recupero-review-20261231`. Ora: confronto in sola lettura delle
-vecchie copie con lo store (`database compare`). Restano 9 decisioni senza file
-di origine, 31 record in formato precedente (G37) e la rimozione (G40), solo
-dopo autorizzazione sull'elenco esatto. Fino ad allora non si elimina nulla.
+migrazione documentata senza riferimenti orfani. Fatto e integrato: import dalle
+ricevute di review (55 decisioni su 64 nello store), inventario dei database,
+blocco dei nuovi ledger, `database compare`, prime quattro copie dello store
+spostate in un archivio locale. Registro e inventario stanno fuori da Git, in
+`risultati/runs/recupero-review-20261231`.
+
+La migrazione non è completa. Prossimo passo proposto, in sola lettura: esaminare
+i 31 record di review in formato precedente (G37) per stabilire se sono decisioni
+umane. Restano 9 decisioni senza file di origine, cinque copie con versioni
+precedenti di alcune righe, i mandati nel ledger attivo non ispezionati (G23) e
+il rischio dello store su cartella sincronizzata (G41). Nessuna cancellazione
+senza autorizzazione sull'elenco esatto; ledger e registri dei runner restano.
 
 # Obiettivo precedente — G24 provato sul caso reale, rilievi aperti
 
