@@ -252,6 +252,64 @@ def retrieve_source_research(*, database: Path, document_id: str) -> dict:
             "stored_records": records, "canonical_write_allowed": False, "claim_promotion_allowed": False}
 
 
+def retrieve_recorded_claims(*, database: Path) -> dict | None:
+    """Candidate claims on record, grouped by exact profile ID and field. Read-only.
+
+    No name matching and no reconciliation: differing values stay side by side.
+    """
+    import sqlite3
+    from contextlib import closing
+    from .evidence_store_profile_status import _fetch_records
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence_records'").fetchone():
+            return None
+    records = _fetch_records(db_path=database, source_run_ids=[])
+    # A claim ID can recur across runs: each distinct version keeps its own row and its own reviews.
+    def version(claim_id: str, claim: dict) -> tuple:
+        return (claim_id, *(str(claim.get(key)) for key in ("profile_id", "field", "value", "source_document_id")))
+
+    claims, decisions, skipped = {}, {}, 0
+    for record in records:
+        kind, payload = record["record_kind"], record["payload"]
+        if kind == "candidate_evidence_claim":
+            claim_id = payload.get("claim_id") or payload.get("@id")
+            if isinstance(claim_id, str) and isinstance(payload.get("profile_id"), str) and payload["profile_id"]:
+                claims[version(claim_id, payload)] = payload
+            else:
+                skipped += 1
+        elif kind == "historical_review_decision":
+            decision = payload.get("decision")
+            source = decision.get("source_claim") if isinstance(decision, dict) else None
+            if (isinstance(source, dict) and isinstance(decision.get("claim_id"), str)
+                    and isinstance(decision.get("decision"), str)):
+                decisions.setdefault(version(decision["claim_id"], source), set()).add(decision["decision"])
+            else:
+                skipped += 1
+    if not claims and not skipped:
+        return None
+    grouped: dict[str, dict[str, list]] = {}
+    for key, claim in sorted(claims.items()):
+        item = {"claim_id": key[0], "value": claim.get("value"),
+                "review_status": claim.get("review_status") or "unreviewed",
+                "source_id": claim.get("source_id"), "source_document_id": claim.get("source_document_id"),
+                "quote": claim.get("evidence_span")}
+        found = sorted(decisions.get(key, ()))
+        if len(found) == 1:
+            item["review_decision"] = found[0]
+        elif found:
+            # Discordant reviews are shown, not ranked: choosing one is a human act.
+            item["review_decisions"] = found
+        grouped.setdefault(claim["profile_id"], {}).setdefault(str(claim.get("field")), []).append(item)
+    result = {"claim_count": len(claims), "profiles": [
+        {"profile_id": profile_id, "fields": [
+            {"field": field, "differing_values": len({str(item["value"]) for item in items}) > 1,
+             "claims": items} for field, items in sorted(fields.items())]}
+        for profile_id, fields in sorted(grouped.items())]}
+    if skipped:
+        result["skipped_record_count"] = skipped
+    return result
+
+
 def retrieve_research(*, database: Path, profile_id: str, profiles_index: Path | None = None,
                       entity_jsonld: Path | None = None) -> dict:
     from .evidence_store_profile_status import _fetch_profile_records

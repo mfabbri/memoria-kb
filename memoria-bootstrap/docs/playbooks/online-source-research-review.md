@@ -52,6 +52,18 @@ Il testo è tagliato a 16.000 caratteri; la cattura completa resta in
 `risultati/runs/rcp-consult/`. Leggere non equivale a verificare: le
 trascrizioni non riviste restano tali.
 
+La richiesta porta in `recorded_evidence` i claim candidati già presenti
+nell'Evidence Store collegato al workspace, per ID esatto di profilo e campo:
+valore, `review_status`, decisione di review se registrata, fonte, documento e
+frase. Non c'è abbinamento per nome: arrivano tutti i profili, l'host giudica la
+pertinenza e non fonde omonimi. `differing_values` segnala stringhe diverse, anche
+solo di formato; la divergenza si stabilisce leggendole. Una decisione di review
+accompagna solo la versione rivista; decisioni discordi compaiono tutte in
+`review_decisions`. `skipped_record_count` segnala record illeggibili. Nella
+vista compatta spariscono prima le frasi (`omitted_quotes`), poi interi profili
+(`omitted_profile_count` e, se entra, `omitted_profiles`): ripetere il comando
+con un N maggiore li recupera. Il blocco non entra nel `context_sha256`.
+
 Per un host con contesto piccolo aggiungere `--max-request-chars N` (N = 12000
 proposto, da verificare sul modello): l'output diventa JSON compatto entro N
 caratteri. È una vista derivata: checkpoint, digest e regole non cambiano, e

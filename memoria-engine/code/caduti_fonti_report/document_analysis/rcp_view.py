@@ -217,6 +217,32 @@ def _actions(actions: list, maximum: int | None) -> tuple[list, int]:
              for item in kept], len(actions) - len(kept))
 
 
+def _without_quotes(recorded: dict) -> list[dict]:
+    return [{**profile, "fields": [
+        {**field, "claims": [{key: value for key, value in claim.items() if key != "quote"}
+                             for claim in field["claims"]]} for field in profile["fields"]]}
+        for profile in recorded["profiles"]]
+
+
+def _recorded(recorded: dict, room: int) -> dict[str, Any]:
+    """Keep every version as long as possible: quotes go first, then whole profiles, both declared."""
+    if len(encode(recorded)) <= room:
+        return recorded
+    profiles = _without_quotes(recorded)
+    kept, omitted = [], []
+    for profile in profiles:
+        if len(encode({**recorded, "profiles": [*kept, profile], "omitted_quotes": True})) <= room:
+            kept.append(profile)
+        else:
+            omitted.append(profile["profile_id"])
+    view = {**recorded, "profiles": kept, "omitted_quotes": True}
+    if omitted:
+        view["omitted_profile_count"] = len(omitted)
+        if len(encode({**view, "omitted_profiles": omitted})) <= room:
+            view["omitted_profiles"] = omitted
+    return view
+
+
 def _context(context: dict, level: tuple) -> dict[str, Any]:
     view = dict(context)
     previous = view.get("previous_increment")
@@ -270,8 +296,24 @@ def _view(result: dict, level: tuple) -> dict[str, Any]:
 
 def compact_view(result: dict, max_chars: int) -> dict[str, Any]:
     """Return the largest view whose compact JSON fits in `max_chars`, or a BLOCKED notice."""
-    for level in _LEVELS:
+    request = result.get("evaluation_request")
+    context = request.get("context") if isinstance(request, dict) else None
+    recorded = context.get("recorded_evidence") if isinstance(context, dict) else None
+    # Recorded claims get all the room the rest leaves; a level must leave them at least half the budget.
+    reserve = 0
+    if isinstance(recorded, dict):
+        reserve = min(len(encode({**recorded, "profiles": _without_quotes(recorded)})) + 40, max_chars // 2)
+    for index, level in enumerate(_LEVELS):
         view = _view(result, level)
+        if isinstance(recorded, dict):
+            shown = view["evaluation_request"]["context"]
+            shown["recorded_evidence"] = None
+            # 90: the view digest added below, plus the `null` being replaced.
+            room = max_chars - len(encode(view)) - 90
+            if room < reserve and index < len(_LEVELS) - 1:
+                size = max_chars + 1
+                continue
+            shown["recorded_evidence"] = _recorded(recorded, max(room, 0))
         view["view_sha256"] = hashlib.sha256(encode(view).encode("utf-8")).hexdigest()
         size = len(encode(view))
         if size <= max_chars:

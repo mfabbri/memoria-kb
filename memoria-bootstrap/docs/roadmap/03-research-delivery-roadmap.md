@@ -328,7 +328,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`, 1 fallimento su 5 riesecuzioni); causa non indagata, riguarda l'unicità della richiesta |
 | G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
 | G23 | Consolidamento: l'esito di una campagna RCP non diventa claim candidati `unreviewed`; per il corpus non c'è un'azione del ciclo che li produca (web: G20) |
-| G24 | Ricerca successiva: l'host non riceve le prove già raccolte. `prior_knowledge` cerca solo un documento con titolo corrispondente all'obiettivo (vuoto nella prova cieca); la continuazione passa piste, azioni e ultimo incremento (G16) |
+| G24 | Ridotto il 31 dicembre: la richiesta porta i claim registrati (`recorded_evidence`); provato su fixture, non sul caso reale. Documenti e letture senza claim restano fuori (G16, G23) |
 | G25 | Fonti con login: il ciclo rifiuta ricerca e acquisizione su fonti con `auth` (`partigiani_italia`, `bundesarchiv_invenio`, `tna_wo417`, `tna_hs9`); non trovato un comando `memoria` per aprire la sessione manuale |
 | G26 | Host intercambiabile: solo host Claude provati il 30 dicembre; l'uso del ciclo si apprende dal playbook e non dalla sola richiesta; adattatore Ollama sul branch `feat/rcp-local-host-adapter` (`42be25d`), non integrato |
 | G27 | Conclusioni dell'host: nulla richiede la frase che sostiene una conclusione né quelle contrarie; nella prova cieca il luogo è risultato sbagliato con il passo corretto consegnato |
