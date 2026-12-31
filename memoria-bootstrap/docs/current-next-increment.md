@@ -18,6 +18,16 @@ precedenti di alcune righe, i mandati nel ledger attivo non ispezionati (G23) e
 il rischio dello store su cartella sincronizzata (G41). Nessuna cancellazione
 senza autorizzazione sull'elenco esatto; ledger e registri dei runner restano.
 
+# Obiettivo successivo — contesto dei claim all'host (G35)
+
+Mandato del 31 dicembre. `recorded_evidence` porta ora `context`; note diverse
+non vengono più fuse. Caso reale su copia dello store, budget 0
+(`risultati/runs/rcp-g35-20261231`): a 20.000 caratteri arrivano frasi e note di
+tutte e tre le persone; a 15.000 le note ma poche frasi; a 12.000 Andreoli e
+Balboni perdono le note sulla morte, per i molti claim anagrafici nello stesso
+profilo. Prossimo passo proposto: chiedere i soli campi voluti di un profilo
+(G36). Nessuna prova con un host isolato.
+
 # Obiettivo precedente — G24 provato sul caso reale, rilievi aperti
 
 Prova del 31 dicembre, budget 0, host Claude Sonnet senza contesto del

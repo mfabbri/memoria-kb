@@ -218,7 +218,8 @@ def _actions(actions: list, maximum: int | None) -> tuple[list, int]:
 
 
 _DETAIL_HELP = ("repeat without a response adding --recorded-profile ID to read the claims of one profile per "
-                "call; attribution of a claim to a profile is not verified")
+                "call; attribution of a claim to a profile is not verified; context is the note or surrounding text "
+               "recorded with the claim, not a verified quote")
 
 
 def _index(recorded: dict, room: int | None = None, keep: tuple = ()) -> dict[str, Any]:
@@ -253,23 +254,28 @@ def _index(recorded: dict, room: int | None = None, keep: tuple = ()) -> dict[st
     return view
 
 
-def _requested(recorded: dict, profile_ids: tuple, quotes: bool = True) -> list[dict]:
+def _requested(recorded: dict, profile_ids: tuple, texts: bool = True) -> list[dict]:
     """A fresh copy of the requested profiles, safe to cut."""
     return [{**profile, "fields": [{**field, "claims": [
-        {key: value for key, value in claim.items() if quotes or key != "quote"} for claim in field["claims"]]}
+        {key: value for key, value in claim.items() if texts or key not in ("quote", "context")}
+        for claim in field["claims"]]}
         for field in profile["fields"]]}
         for profile in recorded["profiles"] if profile["profile_id"] in profile_ids]
 
 
 def _wanted(recorded: dict, profile_ids: tuple) -> int:
-    """Size of the requested detail with every field and no quote, markers included."""
-    detail = _requested(recorded, profile_ids, quotes=False)
+    """Size of the requested detail with every field and no quote or context, markers included."""
+    detail = _requested(recorded, profile_ids, texts=False)
     claims = sum(len(field["claims"]) for profile in detail for field in profile["fields"])
-    return len(',"profiles":') + len(encode(detail)) + claims * len(',"quote_omitted":true')
+    markers = len(',"quote_omitted":true,"context_omitted":true')
+    return len(',"profiles":') + len(encode(detail)) + claims * markers
 
 
 def _recorded(recorded: dict, profile_ids: tuple, room: int) -> dict[str, Any]:
-    """Index first. Requested detail loses quotes one by one, then fields, all declared."""
+    """Index first. Requested detail loses quotes, then contexts, then fields, all declared.
+
+    Within quotes and contexts, fields whose values differ are cut last.
+    """
     if not profile_ids:
         return _index(recorded, room)
     profiles = _requested(recorded, profile_ids)
@@ -279,14 +285,17 @@ def _recorded(recorded: dict, profile_ids: tuple, room: int) -> dict[str, Any]:
     limit = room if whole + wanted <= room else min(whole - 1, max(room - wanted, room // 2))
     view = {**_index(recorded, limit, profile_ids), "profiles": profiles}
     size = len(encode(view))
-    claims = [claim for profile in profiles for field in profile["fields"] for claim in field["claims"]]
-    for claim in reversed(claims):
-        if size <= room:
-            return view
-        before = len(encode(claim))
-        if claim.pop("quote", None) is not None:
-            claim["quote_omitted"] = True
-            size += len(encode(claim)) - before
+    claims = [(field["differing_values"], claim) for profile in profiles for field in profile["fields"]
+              for claim in field["claims"]]
+    order = [claim for _, claim in sorted(reversed(claims), key=lambda pair: pair[0])]
+    for key in ("quote", "context"):
+        for claim in order:
+            if size <= room:
+                return view
+            before = len(encode(claim))
+            if claim.pop(key, None) is not None:
+                claim[key + "_omitted"] = True
+                size += len(encode(claim)) - before
     # Fields whose values agree go first: differing versions are what the host has to compare.
     for profile in profiles:
         fields = profile["fields"]
