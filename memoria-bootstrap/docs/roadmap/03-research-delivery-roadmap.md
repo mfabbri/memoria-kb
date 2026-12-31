@@ -339,7 +339,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G18 | RCP: `local-corpus-read` non offre la pagina precedente o successiva; il 30 dicembre la p.349 di Galassi è stata letta solo perché la ricerca l'aveva restituita |
 | G19 | Corpus: l'OCR può perdere parole senza indicare dove (p.350: «Ca' di Marcone», letto sull'immagine e assente dal testo); una ricerca per quel nome non trova la pagina |
 | G20 | RCP: le pagine consultate non hanno un percorso verso documento, claim e review; restano nel checkpoint e nella cattura |
-| G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`); visto di nuovo il 31 dicembre in una suite completa e nella controprova, passa rieseguendo il file; causa non indagata, riguarda l'unicità della richiesta |
+| G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`); visto di nuovo il 31 dicembre in una suite completa e nella controprova, passa rieseguendo il file; ricomparso nella suite completa del candidato G35 (PR #72), superata al secondo giro; causa non indagata, riguarda l'unicità della richiesta |
 | G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
 | G23 | Consolidamento: l'esito di una campagna RCP non diventa claim candidati `unreviewed`; per il corpus non c'è un'azione del ciclo che li produca (web: G20) |
 | G24 | Chiuso il 31 dicembre per la consegna: un host isolato ha ricevuto i claim registrati prima di ogni ricerca (`recorded_evidence`, indice più `--recorded-profile`). Documenti e letture senza claim restano fuori (G16, G23) |
@@ -360,6 +360,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G39 | Chiuso il 31 dicembre: `research-import --receipt` importa le ricevute anche se lo store è cresciuto. Recuperate 39 decisioni (55 su 64 nello store); 9 restano fuori perché mancano file dei claim e manifest. Più decisioni sullo stesso claim o luogo restano tutte, da sciogliere con una nuova review |
 | G40 | Aperto: unico store deciso. Fatti inventario (96 database), blocco dei nuovi ledger, `database compare` e archivio di quattro copie contenute. Restano cinque copie con versioni precedenti di righe e l'eventuale rimozione; ledger e registri dei runner consigliati in archivio |
 | G41 | Lo store attivo sta su una cartella sincronizzata: dopo un apply del 31 dicembre un controllo ha dato `database disk image is malformed`, poi integrità superata due volte; esiste anche un file `.malformed` di giugno. Causa non accertata |
+| G42 | In un workspace nuovo la prima chiamata con `--recorded-profile` risponde `recorded_profile_unknown`: il collegamento allo store nasce solo al primo giro senza l'opzione |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
