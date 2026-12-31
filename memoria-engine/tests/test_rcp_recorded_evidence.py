@@ -77,6 +77,17 @@ class RecordedEvidenceTests(unittest.TestCase):
         self.assertEqual(result["blockers"], ["recorded_profile_unknown"])
         self.assertFalse((self.fixture.root / "workspace" / "risultati" / "research-state.sqlite").exists())
 
+    def test_field_selection_is_checked_before_the_cycle(self):
+        self.fixture.run_import(apply=True)
+        store = "caduti_fonti_report.memoria_cli_research_group._workspace_evidence_store"
+        chosen = ("--max-request-chars", "12000", "--recorded-profile", "event:fixture", "--recorded-field", "dat")
+        for extra, blocker in ((chosen, "recorded_field_unknown"),
+                               (("--recorded-field", "date"), "recorded_field_requires_recorded_profile")):
+            with self.subTest(blocker), patch(store, return_value=self.fixture.db):
+                shutil.rmtree(self.fixture.root / "workspace", ignore_errors=True)
+                result = self.request_context(apply_claims=False, expected=2, extra=extra)
+                self.assertEqual(result["blockers"], [blocker])
+
     def test_two_profiles_are_refused_before_the_cycle(self):
         result = self.request_context(apply_claims=True, expected=2, extra=(
             "--max-request-chars", "12000", "--recorded-profile", "event:fixture", "--recorded-profile", "event:x"))
@@ -189,6 +200,15 @@ class CompactRecordedEvidenceTests(unittest.TestCase):
                 self.assertTrue(all("context_omitted" in claim for claim in claims.values()), budget)
             seen.add(sum("context" in claim for claim in claims.values()))
         self.assertEqual(seen, {0, 1, 2, 3})
+
+    def test_only_the_requested_fields_are_sent_with_their_texts(self):
+        result = self.result()
+        view = compact_view(result, 4000, (self.ids[0],), ("campo.29", "campo.3"))
+        profile, = self.recorded(view, 4000)["profiles"]
+        self.assertEqual([field["field"] for field in profile["fields"]], ["campo.3", "campo.29"])
+        self.assertTrue(all("quote" in field["claims"][0] for field in profile["fields"]))
+        self.assertEqual(profile["unrequested_field_count"], 28)
+        self.assertNotIn("omitted_fields", profile)
 
     def test_fields_that_do_not_fit_are_named(self):
         recorded = self.recorded(compact_view(self.result(), 4000, (self.ids[0],)), 4000)
