@@ -23,7 +23,7 @@ class RecordedEvidenceTests(unittest.TestCase):
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
 
-    def request_context(self, *, apply_claims: bool):
+    def request_context(self, *, apply_claims: bool, extra: tuple = (), expected: int = 0):
         if apply_claims:
             self.fixture.run_import(apply=True)
         root = self.fixture.root / "workspace"
@@ -46,12 +46,12 @@ class RecordedEvidenceTests(unittest.TestCase):
         args = build_parser().parse_args([
             "research", "run", "--host-mandate-json", str(path),
             "--database", str(root / "risultati" / "research-state.sqlite"),
-            "--source-registry", str(self.fixture.registry)])
+            "--source-registry", str(self.fixture.registry), *extra])
         output = io.StringIO()
         with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), redirect_stdout(output):
             code = args.handler(args)
         result = json.loads(output.getvalue())
-        self.assertEqual(code, 0, result)
+        self.assertEqual(code, expected, result)
         return result
 
     def test_request_carries_versions_with_provenance_and_review_state(self):
@@ -70,6 +70,18 @@ class RecordedEvidenceTests(unittest.TestCase):
         self.assertEqual(versions["0"]["quote"], "Testimony 0")
         self.assertEqual(versions["0"]["source_id"], "cidra")
         self.assertTrue(versions["0"]["source_document_id"])
+
+    def test_unknown_profile_id_is_refused_before_the_cycle(self):
+        result = self.request_context(apply_claims=True, expected=2,
+                                      extra=("--max-request-chars", "12000", "--recorded-profile", "event:fix"))
+        self.assertEqual(result["blockers"], ["recorded_profile_unknown"])
+        self.assertFalse((self.fixture.root / "workspace" / "risultati" / "research-state.sqlite").exists())
+
+    def test_two_profiles_are_refused_before_the_cycle(self):
+        result = self.request_context(apply_claims=True, expected=2, extra=(
+            "--max-request-chars", "12000", "--recorded-profile", "event:fixture", "--recorded-profile", "event:x"))
+        self.assertEqual(result["blockers"], ["recorded_profile_single_only"])
+        self.assertFalse((self.fixture.root / "workspace" / "risultati" / "research-state.sqlite").exists())
 
     def test_store_without_claims_adds_nothing(self):
         result = self.request_context(apply_claims=False)
@@ -95,35 +107,95 @@ class RecordedEvidenceTests(unittest.TestCase):
         self.assertNotIn("review_decision", rows["changed"])
         self.assertEqual(rows[claim["value"]]["review_decisions"], ["accept_candidate", "reject_candidate"])
 
+    def test_review_does_not_extend_to_a_row_with_another_quote(self):
+        self.fixture.run_import(apply=True)
+        records = _fetch_records(db_path=self.fixture.db, source_run_ids=[])
+        original = next(r["payload"] for r in records if r["record_kind"] == "candidate_evidence_claim")
+        other = {"record_kind": "candidate_evidence_claim",
+                 "payload": {**original, "evidence_span": "another passage", "review_status": ["x"]}}
+        with patch(FETCH, return_value=[*records, other]):
+            recorded = retrieve_recorded_claims(database=self.fixture.db)
+        rows = [row for row in recorded["profiles"][0]["fields"][0]["claims"] if row["claim_id"] == original["claim_id"]]
+        reviewed = {row["quote"]: "review_decision" in row for row in rows}
+        self.assertEqual(reviewed, {original["evidence_span"]: True, "another passage": False})
+        compact_view({"evaluation_request": {"context": {"recorded_evidence": recorded}}}, 6000)
+
 
 class CompactRecordedEvidenceTests(unittest.TestCase):
-    def result(self, profiles: int):
+    ids = ("event:big", "person:fixture:a", "person:fixture:b")
+
+    def result(self, page: str = ""):
         claim = {"claim_id": "claim:x", "value": "11 ottobre 1944", "review_status": "unreviewed",
-                 "source_id": "fonte", "source_document_id": "local-source:" + "a" * 64, "quote": "frase " * 300}
-        rows = [{"profile_id": f"person:fixture:{n}", "fields": [
-            {"field": "death.date", "differing_values": False, "claims": [claim]}]} for n in range(profiles)]
-        return {"status": "EVALUATION_REQUIRED", "evaluation_request": {"context": {
-            "recorded_evidence": {"claim_count": profiles, "profiles": rows}}}}
+                 "source_id": "fonte", "source_document_id": "local-source:" + "a" * 64, "quote": "frase " * 100}
+        rows = [{"profile_id": profile_id, "fields": [
+            {"field": f"campo.{n}", "differing_values": False, "claims": [claim]} for n in range(count)]}
+            for profile_id, count in zip(self.ids, (30, 3, 3))]
+        context = {"recorded_evidence": {"claim_count": 36, "profiles": rows}}
+        if page:
+            context["previous_increment"] = {"outcomes": [{"runner": "local-corpus-read", "result": {
+                "pages": [{"page_id": "p1", "text": page, "char_offset": 0, "next_char_offset": None}]}}]}
+        return {"status": "EVALUATION_REQUIRED", "evaluation_request": {"context": context}}
 
-    def test_quotes_are_dropped_before_versions_and_the_cut_is_declared(self):
-        view = compact_view(self.result(3), 3000)
-        recorded = view["evaluation_request"]["context"]["recorded_evidence"]
-        self.assertLessEqual(len(encode(view)), 3000)
-        self.assertEqual(len(recorded["profiles"]), 3)
-        self.assertTrue(recorded["omitted_quotes"])
-        self.assertNotIn("quote", recorded["profiles"][0]["fields"][0]["claims"][0])
+    def recorded(self, view, size):
+        self.assertLessEqual(len(encode(view)), size)
+        return view["evaluation_request"]["context"]["recorded_evidence"]
 
-    def test_profiles_that_do_not_fit_are_named(self):
-        view = compact_view(self.result(40), 3000)
-        recorded = view["evaluation_request"]["context"]["recorded_evidence"]
-        self.assertLessEqual(len(encode(view)), 3000)
-        self.assertEqual(recorded["claim_count"], 40)
-        self.assertEqual(len(recorded["profiles"]) + recorded["omitted_profile_count"], 40)
+    def test_every_profile_is_indexed_and_no_claim_is_sent_unasked(self):
+        recorded = self.recorded(compact_view(self.result(), 6000), 6000)
+        self.assertEqual([row["profile_id"] for row in recorded["index"]], list(self.ids))
+        self.assertEqual(recorded["index"][0]["claim_count"], 30)
+        self.assertEqual(recorded["index"][0]["reviews"], {"unreviewed": 30})
+        self.assertNotIn("profiles", recorded)
 
-    def test_a_larger_budget_recovers_profiles(self):
-        recorded = compact_view(self.result(40), 40000)["evaluation_request"]["context"]["recorded_evidence"]
-        self.assertEqual(len(recorded["profiles"]), 40)
-        self.assertNotIn("omitted_profile_count", recorded)
+    def test_requested_profile_keeps_every_value_and_declares_missing_quotes(self):
+        recorded = self.recorded(compact_view(self.result(), 4000, (self.ids[2],)), 4000)
+        profile, = recorded["profiles"]
+        self.assertEqual(profile["profile_id"], self.ids[2])
+        claims = [claim for field in profile["fields"] for claim in field["claims"]]
+        self.assertEqual(len(claims), 3)
+        self.assertNotIn("omitted_fields", profile)
+        self.assertTrue(all("quote" in claim or claim["quote_omitted"] for claim in claims))
+
+    def test_fields_that_do_not_fit_are_named(self):
+        recorded = self.recorded(compact_view(self.result(), 4000, (self.ids[0],)), 4000)
+        profile, = recorded["profiles"]
+        self.assertTrue(profile["omitted_fields"])
+        self.assertEqual(len(profile["fields"]) + len(profile["omitted_fields"]), 30)
+
+    def test_differing_fields_are_cut_last_and_the_needed_budget_is_given(self):
+        result = self.result()
+        fields = result["evaluation_request"]["context"]["recorded_evidence"]["profiles"][0]["fields"]
+        fields[-1]["differing_values"] = True
+        profile, = self.recorded(compact_view(result, 4000, (self.ids[0],)), 4000)["profiles"]
+        self.assertIn(fields[-1]["field"], [field["field"] for field in profile["fields"]])
+        self.assertNotIn(fields[-1]["field"], profile["omitted_fields"])
+        needed = profile["required_chars"]
+        complete, = self.recorded(compact_view(result, needed, (self.ids[0],)), needed)["profiles"]
+        self.assertNotIn("omitted_fields", complete)
+        self.assertEqual(len(complete["fields"]), 30)
+
+    def test_many_profiles_shorten_the_index_instead_of_blocking(self):
+        result = self.result()
+        rows = result["evaluation_request"]["context"]["recorded_evidence"]["profiles"]
+        rows.extend({**rows[2], "profile_id": f"person:many:{n}"} for n in range(300))
+        recorded = self.recorded(compact_view(result, 6000, ("person:many:299",)), 6000)
+        self.assertTrue(recorded["index_reduced"])
+        self.assertEqual(len(recorded["index"]) + recorded["omitted_index_count"], 303)
+        self.assertIn("person:many:299", [row["profile_id"] for row in recorded["index"]])
+
+    def test_requested_claims_do_not_push_out_past_actions(self):
+        result = self.result()
+        result["evaluation_request"]["context"]["actions"] = [
+            {"action_id": f"action:{n}", "track_id": "t", "reason": "r" * 150} for n in range(30)]
+        view = compact_view(result, 8000, (self.ids[0],))
+        self.recorded(view, 8000)
+        self.assertEqual(len(view["evaluation_request"]["context"]["actions"]), 30)
+
+    def test_recorded_claims_do_not_shrink_a_read_page(self):
+        view = compact_view(self.result(page="x" * 3000), 6000)
+        self.recorded(view, 6000)
+        outcome = view["evaluation_request"]["context"]["previous_increment"]["outcomes"][0]
+        self.assertEqual(len(outcome["result"]["pages"][0]["text"]), 3000)
 
 
 if __name__ == "__main__":
