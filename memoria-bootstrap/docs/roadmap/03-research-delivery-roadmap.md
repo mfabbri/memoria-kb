@@ -114,6 +114,7 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 | 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
 | 5 | Ricerca reale con il budget autorizzato | da fare |
 | 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
+| 7 | Completamento della migrazione a un unico store (G50) | da fare; posizione nella sequenza da confermare |
 
 <!-- memoria-ops:work:start -->
 ```json
@@ -368,6 +369,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G47 | Manca un indice di luoghi ed eventi noti: quelli senza claim risultano nuovi |
 | G48 | I claim conservano percorso e hash dell'originale; se il file viene spostato il percorso non si aggiorna |
 | G49 | `local-claim-propose` rifiuta i documenti con più immagini OCR non registrati: l'hash di una pagina non identifica il documento |
+| G50 | Completare la migrazione a un unico store (chiesto da Marco il 1 gennaio 2027). Restano: cinque copie con versioni precedenti di righe (G40); 31 review non collegate a un claim (G37); 9 decisioni senza file di origine (G39); mandati nel ledger di ricerca attivo non ispezionati; rischio dello store su cartella sincronizzata (G41). Chiusura: ogni voce risolta o dichiarata non recuperabile con motivazione, inventario rifatto, nessuna nuova copia; cancellazioni solo con autorizzazione sull'elenco esatto. Ledger e registri dei runner restano separati |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
