@@ -773,6 +773,11 @@ def _action_payloads(scope: dict) -> dict:
                                           "offset": "optional page position", "limit": "1..5",
                                           "char_offset": "optional, to continue a long text"},
                               "returns": "page texts of one document, in order"},
+        "rcp-public-document-acquire": {"payload": {"source_id": "one of authorized_document_sources",
+                                                    "url": "HTTPS URL inside that source policy",
+                                                    "title": "string"},
+                                        "returns": "registers and indexes the page; costs 1 request. Then read it "
+                                                   "with local-corpus-read and propose claims on the same track"},
         "local-claim-propose": {"payload": {"claims": "1..8 of {profile_id, field, value, document_id, page_id, "
                                                       "quote, optional note}; quote copied from that page, "
                                                       "profile_id exactly as in recorded_evidence. For a person, "
