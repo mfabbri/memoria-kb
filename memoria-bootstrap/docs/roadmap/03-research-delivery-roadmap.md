@@ -110,7 +110,7 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 |---|---|---|
 | 1 | Scelta dei campi di un profilo (G36), a completamento di G35 | fatto, provato a budget 0 |
 | 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | fatto, provato a budget 0 |
-| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | G23 fatto, provato a budget 0; G20 da fare |
+| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | G23 fatto, provato a budget 0; G20 su fixture per le pagine conservabili, caso reale da provare |
 | 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
 | 5 | Ricerca reale con il budget autorizzato | da fare |
 | 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
@@ -339,7 +339,7 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G17 | Implementato il 1 gennaio 2027 su fixture (`research track-review`; le ricerche non aprono l'attesa). Rilievo originario: RCP: nessun comando chiude l'attesa di review di una pista; dopo la review umana resta `awaiting_review` e blocca lo `stop`. Priorità 1 |
 | G18 | RCP: `local-corpus-read` non offre la pagina precedente o successiva; il 30 dicembre la p.349 di Galassi è stata letta solo perché la ricerca l'aveva restituita |
 | G19 | Corpus: l'OCR può perdere parole senza indicare dove (p.350: «Ca' di Marcone», letto sull'immagine e assente dal testo); una ricerca per quel nome non trova la pagina |
-| G20 | RCP: le pagine consultate non hanno un percorso verso documento, claim e review; restano nel checkpoint e nella cattura |
+| G20 | RCP: le pagine acquisite (`rcp-public-document-acquire`) possono sostenere claim e review anche sulla pista in attesa (1 gennaio 2027, su fixture; solo `cidra` e `istituto_parri`). Le pagine solo consultate restano senza percorso: conservarle richiede il permesso di acquisizione della fonte |
 | G21 | Test intermittente `test_concurrent_action_retries_publish_one_request` (`PermissionError`); visto di nuovo il 31 dicembre in una suite completa e nella controprova, passa rieseguendo il file; ricomparso nella suite completa del candidato G35 (PR #72), superata al secondo giro; causa non indagata, riguarda l'unicità della richiesta |
 | G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
 | G23 | Consolidamento: l'esito di una campagna RCP non diventa claim candidati `unreviewed`; per il corpus non c'è un'azione del ciclo che li produca (web: G20) |

@@ -23,8 +23,10 @@ riaperta, 112 claim nello store, integrità `ok`. La campagna resta aperta.
 Nessuna promozione. Osservati G44 (8 claim contati per 4) e G47 (il toponimo
 risulta un luogo nuovo).
 
-Prossimo passo: G20, le pagine web consultate. Limiti e seguiti in G45–G51;
-completamento della migrazione in G50.
+G20, il 1 gennaio 2027 su fixture: una pagina acquisita si può leggere e
+proporre come claim sulla pista che la attende. Restano la prova sul caso reale,
+che richiede un budget di rete autorizzato, e la scelta sulle fonti solo
+consultabili. Limiti e seguiti in G45–G51; completamento della migrazione in G50.
 
 # Obiettivo precedente — chiusura delle piste dopo la review (G16, G17)
 

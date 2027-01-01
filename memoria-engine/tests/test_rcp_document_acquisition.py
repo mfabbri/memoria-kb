@@ -10,11 +10,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import local_corpus, rcp_document_acquisition, research_state
+from caduti_fonti_report.document_analysis.candidate_evidence_claim_review import (
+    build_candidate_evidence_claim_review,
+    run_candidate_evidence_claim_review_wizard,
+)
+from caduti_fonti_report.document_analysis.rcp_claim_proposals import track_claims
 from caduti_fonti_report.document_analysis.rcp_document_acquisition import (
     document_identity,
     recover_public_document,
 )
+from caduti_fonti_report.document_analysis.research_import import prepare_receipt_import
 from caduti_fonti_report.document_analysis.research_integration import (
+    build_context_page,
     retrieve_document_context,
     validate_context_proposal,
 )
@@ -22,6 +29,7 @@ from caduti_fonti_report.document_analysis.research_orchestrator import (
     native_runner_executors,
     run_campaign_cycle,
 )
+from caduti_fonti_report.document_analysis.research_track_review import review_track
 from caduti_fonti_report.memoria_cli import build_parser
 from caduti_fonti_report.sqlite_store import SQLiteEvidenceStore
 
@@ -309,6 +317,83 @@ class RcpDocumentAcquisitionTests(unittest.TestCase):
         self.assertNotEqual(invalid_replay["status"], "REPLAYED")
         self.assertEqual(invalid_replay["outcomes"][0]["status"], "BLOCKED")
         self.assertEqual(invalid_replay["outcomes"][0]["blockers"], ["document_acquisition_receipt_invalid"])
+
+    def test_acquired_page_can_be_read_and_claimed_on_the_track_that_waits_for_it(self):
+        runners = [self.RUNNER, "local-corpus-read", "local-claim-propose"]
+        memory = {"database": str(self.evidence), "workspace_root": str(self.data_root),
+                  "local_corpus_index": str(self.index)}
+        mandate = research_state.create_mandate(
+            self.ledger, mandate_id="m2", workspace_id=research_state.register_workspace(
+                self.ledger, provider="local", workspace_ref=str(self.data_root),
+                binding={"research_state_database": str(self.ledger),
+                         "evidence_store_database": str(self.evidence)})["workspace_id"],
+            objective_ref="Purocielo claims", consent_ref="fixture-consent",
+            scope={"allowed_runners": runners, "allowed_sources": [self.SOURCE],
+                   "document_acquisition_sources": [self.SOURCE], "memory": memory},
+            budget_limit=1, actor="test")
+        research_state.create_campaign(
+            self.ledger, campaign_id="c2", mandate_id=mandate["mandate_id"], parent_campaign_id=None,
+            config={"max_requests": 1, "memory": memory}, max_attempts=1)
+        research_state.create_track(self.ledger, track_id="web", campaign_id="c2", question="Web page",
+                                    scope={}, gaps=[])
+        executors = native_runner_executors(
+            self.data_root, evidence_store=self.evidence, campaign_id="c2",
+            authorization_ref="fixture-consent", source_registry=self.registry)
+
+        def cycle(runner, payload):
+            action = {"track_id": "web", "capability": runner, "runner": runner, "payload": payload,
+                      "reason": "fixture", "priority": 1, "expected_gain": 0.5}
+            context = build_context_page(self.ledger, "c2")
+            validation = validate_context_proposal(
+                self.ledger, "c2", {"base_context_sha256": context["context_sha256"], "actions": [action]},
+                evidence_store=self.evidence)
+            result = run_campaign_cycle(
+                self.ledger, "c2", [action], source_registry=self.registry, runtime_verified=True,
+                apply=True, evidence_store=self.evidence, authorization_ref="fixture-consent",
+                runner_executors=executors, proposal_validation=validation)
+            outcome = result["outcomes"][0]
+            self.assertEqual(outcome["status"], "SUCCEEDED", result)
+            return outcome["result"]
+
+        def track_status():
+            with closing(sqlite3.connect(self.ledger)) as db:
+                return db.execute("SELECT status FROM rcp_tracks WHERE track_id='web'").fetchone()[0]
+
+        with patch("caduti_fonti_report.document_analysis.rcp_document_acquisition.run_consultation",
+                   side_effect=self.fake_consultation):
+            document_id = cycle(self.RUNNER, self.proposal["payload"])["source_document_id"]
+        self.assertEqual(track_status(), "awaiting_review")
+        page = cycle("local-corpus-read", {"document_id": document_id})["pages"][0]
+        claim = cycle("local-claim-propose", {"claims": [{
+            "new_entity": {"kind": "event", "name": "Purocielo 1944"}, "field": "description",
+            "value": "Documento su Purocielo", "document_id": document_id, "page_id": page["page_id"],
+            "quote": "Documento archivistico di prova"}]})["claims"][0]
+        self.assertEqual((claim["source_document_id"], claim["source_id"]), (document_id, self.SOURCE))
+        self.assertEqual(track_status(), "awaiting_review")
+        preview = track_claims(self.ledger, self.evidence, self.index, self.data_root, "c2", "web")
+        self.assertEqual((preview["status"], preview["documents_to_register"]), ("PREVIEW", []))
+        imported = track_claims(self.ledger, self.evidence, self.index, self.data_root, "c2", "web",
+                                apply=True, expected_payload_hash=preview["payload_hash"])
+        self.assertEqual(imported["status"], "IMPORTED")
+        # Imported is not reviewed: the track still waits for a person.
+        review = review_track(self.ledger, self.evidence, "c2", "web")
+        self.assertEqual(review["blockers"], ["claim_review_missing"])
+
+        # The wizard answers are simulated on this fixture only.
+        folder = self.data_root / "review"
+        build_candidate_evidence_claim_review(claims_json=Path(imported["claims_json"]),
+                                              source_documents_db=self.evidence, output_dir=folder)
+        answers = iter(("fixture-reviewer", "a", "", "s"))
+        receipt = run_candidate_evidence_claim_review_wizard(
+            manifest_json=folder / "candidate_claim_review_manifest.json",
+            input_fn=lambda _: next(answers), output_fn=lambda _: None)
+        path = self.data_root / "receipt.json"
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+        checked = prepare_receipt_import(receipts=[path], database=self.evidence, run_id="fixture-review")
+        prepare_receipt_import(receipts=[path], database=self.evidence, run_id="fixture-review", apply=True,
+                               expected_payload_hash=checked["batch"]["payload_hash"])
+        self.assertEqual(review_track(self.ledger, self.evidence, "c2", "web", apply=True)["status"], "REOPENED")
+        self.assertEqual(track_status(), "open")
 
     def test_same_url_across_tracks_reuses_checkpointed_receipt_without_budget_charge(self):
         proposals = [self.proposal]

@@ -133,6 +133,14 @@ decisione deve restare riconducibile alla sorgente: il claim conserva pagina,
 file originale, testo indicizzato e i due hash. Dopo un'azione riuscita la pista è
 `awaiting_review`, quindi si propone a fine lettura.
 
+Una pagina web entra in questo percorso con `rcp-public-document-acquire`
+(`source_id`, `url`, `title`; 1 richiesta), che la registra e la indicizza:
+richiede nel mandato il permesso `document_acquisition` e una fonte abilitata
+con `document_registration`. La pista va in attesa, ma accetta ancora
+`local-corpus-read` e `local-claim-propose`, le sole azioni senza rete ammesse
+in attesa. Una pagina solo consultata (`consult`) non è un documento e non
+sostiene claim.
+
 `memoria research track-claims --campaign-id ID --track-id ID` mostra i claim e
 il file per la review; con `--apply --expected-payload-hash HASH` li importa
 come `unreviewed`. Il documento è agganciato solo per ID esatto o per file

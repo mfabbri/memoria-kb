@@ -671,7 +671,12 @@ def create_action(path: Path, *, track_id: str, capability: str, runner: str,
             return {"action_id": action_id, "status": "already_registered", "state": row[5],
                     "max_cost": cost, "payload_sha256": payload_sha, "execution_allowed": False}
         track = db.execute("SELECT status FROM rcp_tracks WHERE track_id=?", (track_id,)).fetchone()
-        if not track or track[0] not in {"open", "ready"}:
+        # A track waiting for review still lets the host read and propose claims: without them an
+        # acquired document could never be reviewed. Neither action reaches the network or lifts the wait.
+        open_states = {"open", "ready"}
+        if runner in {_CORPUS_READ_ACTION, _CLAIM_ACTION}:
+            open_states.add("awaiting_review")
+        if not track or track[0] not in open_states:
             raise ValueError("Open research track required")
         db.execute("INSERT INTO rcp_actions VALUES (?,?,?,?,?,?,?,?, 'PROPOSED',?,?,?)",
                    (action_id, track_id, capability, runner, payload_json, payload_sha, dedup_key,
