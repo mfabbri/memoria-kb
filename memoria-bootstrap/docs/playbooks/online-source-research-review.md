@@ -97,6 +97,22 @@ usare soltanto la nuova richiesta e il nuovo digest restituiti dal RCP. Un
 risultato `BLOCKED` o `STALE` non autorizza il retry del vecchio payload: il
 motore non ha eseguito la transizione e l'host deve leggere lo stato corrente.
 
+`previous_increment` porta gli esiti dell'ultimo checkpoint. `earlier_outcomes`
+riassume quelli precedenti della stessa campagna: pista, azione, runner, stato e
+riferimenti (`refs`), senza i testi. Nella vista compatta i tagli sono dichiarati
+(`omitted_refs`, `omitted_earlier_outcomes`). La valutazione `stop` usa entrambi.
+
+Una pista resta `awaiting_review` solo per un documento da revisionare (acquisito
+o letto). Ricerche bibliografiche e consultazioni non aprono l'attesa: i loro
+risultati restano `unreviewed` e non provano fatti.
+
+Dopo la review umana la pista si riapre con
+`memoria research track-review --campaign-id ID --track-id ID` (anteprima;
+`--apply` scrive). Serve, per ogni documento della pista, una decisione su ogni
+claim registrato, importata con la sua receipt e successiva all'inizio
+dell'attesa: una review precedente non vale. La pista torna `open`, mai chiusa.
+Un documento senza claim, o un'attesa senza documento, resta bloccata.
+
 Le `resource_refs` e `evidence_refs` di una valutazione finale devono essere
 riferimenti tipizzati e risolvibili negli esiti persistiti della stessa pista
 e del contesto corrente: per esempio `action:<id>`, `url:<URL esatto>`,

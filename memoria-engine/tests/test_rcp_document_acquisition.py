@@ -189,6 +189,9 @@ class RcpDocumentAcquisitionTests(unittest.TestCase):
                          document_id)
         self.assertEqual(acquired["evaluation_request"]["context"]["previous_increment"]["outcomes"][0]
                          ["result"]["source_document_id"], document_id)
+        # Unlike a search, an acquired document is something a person can review: the track waits.
+        self.assertEqual([item["status"] for item in acquired["evaluation_request"]["context"]["tracks"]
+                          if item["track_id"] == track_id], ["awaiting_review"])
 
         suspended = invoke({"schema_version": 1, "base_context_sha256": acquired["context_sha256"],
                             "decision": "suspend", "suspension_reason_code": "human_review_pending",
