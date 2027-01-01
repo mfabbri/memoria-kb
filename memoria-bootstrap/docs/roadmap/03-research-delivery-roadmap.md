@@ -109,7 +109,7 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 | Passo | Contenuto | Stato |
 |---|---|---|
 | 1 | Scelta dei campi di un profilo (G36), a completamento di G35 | fatto, provato a budget 0 |
-| 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | prossimo |
+| 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | su fixture; manca la prova reale |
 | 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | da fare |
 | 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
 | 5 | Ricerca reale con il budget autorizzato | da fare |
@@ -334,8 +334,8 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G13 | RCP: `action_payloads` descrive ricerca, lettura e consultazione; gli altri runner restano senza schema del `payload` |
 | G14 | Workspace isolato: un indice clonato con altra radice è rifiutato, serve reindicizzare; output CLI non UTF-8 su Windows |
 | G15 | Corretto il 30 dicembre: l'esito di un ciclo non toglie l'attesa di review e non riapre piste chiuse |
-| G16 | RCP: richiesta e `stop` vedono solo gli esiti dell'ultimo checkpoint, e una proposta di pista non ne porta: l'host perde ciò che ha letto e le piste lavorate prima non sono valutabili |
-| G17 | RCP: nessun comando chiude l'attesa di review di una pista; dopo la review umana resta `awaiting_review` e blocca lo `stop`. Priorità 1 |
+| G16 | Corretto il 1 gennaio 2027 su fixture (`earlier_outcomes`). Rilievo originario: RCP: richiesta e `stop` vedono solo gli esiti dell'ultimo checkpoint, e una proposta di pista non ne porta: l'host perde ciò che ha letto e le piste lavorate prima non sono valutabili |
+| G17 | Implementato il 1 gennaio 2027 su fixture (`research track-review`; le ricerche non aprono l'attesa). Rilievo originario: RCP: nessun comando chiude l'attesa di review di una pista; dopo la review umana resta `awaiting_review` e blocca lo `stop`. Priorità 1 |
 | G18 | RCP: `local-corpus-read` non offre la pagina precedente o successiva; il 30 dicembre la p.349 di Galassi è stata letta solo perché la ricerca l'aveva restituita |
 | G19 | Corpus: l'OCR può perdere parole senza indicare dove (p.350: «Ca' di Marcone», letto sull'immagine e assente dal testo); una ricerca per quel nome non trova la pagina |
 | G20 | RCP: le pagine consultate non hanno un percorso verso documento, claim e review; restano nel checkpoint e nella cattura |

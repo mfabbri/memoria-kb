@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import caduti_fonti_report.memoria_cli_research_group as research_cli
 from caduti_fonti_report.document_analysis import local_corpus, research_state
-from caduti_fonti_report.document_analysis.research_integration import build_context_page
+from caduti_fonti_report.document_analysis.research_integration import build_context_page, outcome_reference_tokens
 from caduti_fonti_report.document_analysis.research_orchestrator import native_runner_executors
 from caduti_fonti_report.memoria_cli import build_parser
 from caduti_fonti_report.models import SourceDocument
@@ -825,7 +825,8 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             self.assertGreaterEqual(resumed["checkpoint"]["version"], response_number)
             self.assertEqual(resumed["checkpoint"]["payload"]["budget_remaining"], 38)
             self.assertEqual(outputs[-1][1]["status"], "BLOCKED", outputs[-1][1])
-            self.assertEqual(outputs[-1][1]["blockers"], ["human_review_pending_requires_suspend"])
+            # Searches open no review wait: this stop fails only because it assesses no track.
+            self.assertEqual(outputs[-1][1]["blockers"], ["track_assessment_evidence_unresolved"])
             stopped_output = io.StringIO()
             with patch.dict(os.environ, {"MEMORIA_DATA_ROOT": str(root)}, clear=False), \
                     redirect_stdout(stopped_output):
@@ -857,7 +858,7 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             self.assertEqual(audited_mandates["R24"]["budget_used"], 0)
             self.assertEqual(audited_mandates["legacy-mandate:prior-purocielo"]["budget_used"], 0)
             self.assertEqual(audited_mandates["unrelated-active-mandate"]["budget_used"], 1)
-            self.assertIn("awaiting_review", track_statuses.values())
+            self.assertNotIn("awaiting_review", track_statuses.values())
             # The final stop was rejected, so successful actions must not have closed any track.
             self.assertNotIn("resolved", track_statuses.values())
 
@@ -1087,7 +1088,12 @@ class ResearchCycleEndToEndTests(unittest.TestCase):
             self.assertEqual(context["previous_increment"]["outcomes"], resumed["checkpoint"]["payload"]["outcomes"])
             with closing(sqlite3.connect(ledger)) as db:
                 track_states = dict(db.execute("SELECT track_id,status FROM rcp_tracks"))
-            self.assertEqual(track_states["internet-archive"], "awaiting_review")
+            self.assertEqual(track_states["internet-archive"], "open")
+            search_refs = set()
+            for outcome in context["previous_increment"]["outcomes"]:
+                if outcome["track_id"] == "internet-archive":
+                    search_refs |= outcome_reference_tokens(outcome)
+            self.assertTrue([ref for ref in search_refs if ref.startswith("record:")], sorted(search_refs))
             self.assertEqual(track_states["local-memory"], "awaiting_review")
 
             proposal_file.write_text(json.dumps({"base_context_sha256": context["context_sha256"],

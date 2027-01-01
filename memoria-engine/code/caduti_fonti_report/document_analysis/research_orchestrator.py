@@ -29,6 +29,18 @@ _LOCAL_CORPUS_RUNNER = "local-corpus-research"
 _DOCUMENT_ACQUIRE_RUNNER = "rcp-public-document-acquire"
 _CORPUS_READ_RUNNER = "local-corpus-read"
 _CONSULT_RUNNER = "rcp-public-consult"
+# Searches and consultations return nothing a person can review: they never open a review wait.
+_NO_REVIEW_WAIT_RUNNERS = frozenset({*RUNNER_SOURCES, _CONSULT_RUNNER})
+
+
+def opens_review_wait(outcome: dict) -> bool:
+    """Whether an outcome leaves its track waiting for a person."""
+    status, result = str(outcome.get("status", "")), outcome.get("result")
+    if status == "AWAITING_REVIEW":
+        return True
+    return status == "SUCCEEDED" and (
+        outcome.get("network") is True and outcome.get("runner") not in _NO_REVIEW_WAIT_RUNNERS
+        or isinstance(result, dict) and result.get("source_document_review_status") in {"unreviewed", "pending"})
 
 
 def _safe_storage_error(prefix: str, exc: Exception) -> str:
@@ -970,7 +982,7 @@ def dispatch_ready_action(ledger: Path, campaign_id: str, proposal: dict[str, An
             "reservation_id": reservation["reservation_id"], "max_cost_charged": reservation["cost_charged"],
             "result": result, "claim_promotion": False, "dispatch_allowed": True}
     if checkpoint_increment:
-        if result_payload["status"] == "SUCCEEDED" and proposal["runner"] != _CONSULT_RUNNER:
+        if result_payload["status"] == "SUCCEEDED" and proposal["runner"] not in _NO_REVIEW_WAIT_RUNNERS:
             research_state.set_track_status(ledger, proposal["track_id"], status="awaiting_review")
         state_after = research_state.resume_campaign(ledger, campaign_id)
         budget = research_state.audit(ledger, state["mandate_id"])["mandates"][0]
@@ -1549,10 +1561,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
         track_id = outcome.get("track_id")
         if isinstance(track_id, str) and track_id in campaign_tracks:
             status_by_track.setdefault(track_id, []).append(str(outcome.get("status", "BLOCKED")))
-            document_result = outcome.get("result")
-            if ((outcome.get("network") is True and outcome.get("runner") != _CONSULT_RUNNER) or
-                    (isinstance(document_result, dict) and document_result.get("source_document_review_status")
-                     in {"unreviewed", "pending"})) and outcome.get("status") == "SUCCEEDED":
+            if opens_review_wait(outcome):
                 review_tracks.add(track_id)
     if apply:
         with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:

@@ -15,6 +15,8 @@ import yaml
 from .document_analysis import rcp_view, research_bnf_dispatch, research_state
 from .document_analysis.research_integration import (
     build_context_page,
+    outcome_reference_tokens,
+    outcome_status,
     resolve_registered_resource,
     retrieve_document_context,
     retrieve_profile_context,
@@ -108,6 +110,13 @@ def register_research_group(subparsers) -> None:
                               default=Path(__file__).resolve().parents[3] / "memoria-sources" / "registry" / "camalanca_fonti.yaml")
     dispatch_bnf.set_defaults(handler=_run)
 
+    track_review = commands.add_parser(
+        "track-review", help="Riapri una pista in attesa solo davanti a una review umana successiva, già registrata.")
+    track_review.add_argument("--database", type=Path)
+    track_review.add_argument("--campaign-id", required=True)
+    track_review.add_argument("--track-id", required=True)
+    track_review.add_argument("--apply", action="store_true")
+    track_review.set_defaults(handler=_run)
     context = commands.add_parser("context", help="Leggi contesto scientifico paginato, indipendente dal modello.")
     context.add_argument("--database", type=Path, required=True)
     context.add_argument("--campaign-id", required=True)
@@ -739,7 +748,8 @@ def _continuation_context(database: Path, campaign_id: str, child_context_sha256
     snapshot = {"campaign_id": parent_id, "context_sha256": parent_page["context_sha256"],
                 "tracks": [item for item in parent_page["items"] if item.get("kind") == "track"],
                 "actions": [item for item in parent_page["items"] if item.get("kind") == "action"],
-                "previous_increment": parent_page.get("previous_increment")}
+                "previous_increment": parent_page.get("previous_increment"),
+                "earlier_outcomes": parent_page.get("earlier_outcomes", [])}
     material = json.dumps({"child": child_context_sha256, "parent": snapshot},
                           ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     combined = hashlib.sha256(material.encode("utf-8")).hexdigest()
@@ -836,6 +846,7 @@ def _evaluation_request(database: Path, campaign_id: str, objective: str) -> dic
                                "linked_records": retrieved.get("linked_records", [])}
     minimal_context = {"objective": objective, "budget_remaining": mandate["budget_remaining"],
                        "tracks": tracks, "previous_increment": context["previous_increment"],
+                       "earlier_outcomes": context["earlier_outcomes"],
                        "actions": actions,
                        "authorized_sources": scope.get("allowed_sources", []),
                        "authorized_runners": scope.get("allowed_runners", []),
@@ -962,31 +973,6 @@ def _persisted_track_outcomes(context: dict, track_id: str) -> list[dict]:
     return [item for item in outcomes if isinstance(item, dict) and item.get("track_id") == track_id]
 
 
-def _outcome_reference_tokens(value: object) -> set[str]:
-    tokens: set[str] = set()
-    prefixes = {
-        "action_id": "action", "source_document_id": "source-document", "document_id": "source-document",
-        "candidate_id": "candidate", "record_id": "record", "identifier": "record",
-        "resource_id": "resource", "url": "url",
-    }
-
-    def visit(item: object) -> None:
-        if isinstance(item, dict):
-            for key, child in item.items():
-                prefix = prefixes.get(key)
-                if prefix and isinstance(child, str) and child.strip():
-                    tokens.add(prefix + ":" + child.strip())
-                if key in {"resource_ref", "evidence_ref"} and isinstance(child, str) and child.strip():
-                    tokens.add(child.strip())
-                visit(child)
-        elif isinstance(item, list):
-            for child in item:
-                visit(child)
-
-    visit(value)
-    return tokens
-
-
 def _validated_track_assessments(context: dict, value: object) -> list[dict] | None:
     if not isinstance(value, list):
         return None
@@ -1017,7 +1003,9 @@ def _validated_track_assessments(context: dict, value: object) -> list[dict] | N
                 or disposition in {"resolved", "exhausted"} and not resources):
             return None
         outcomes = _persisted_track_outcomes(context, track_id)
-        statuses = {str(outcome.get("status", "")).upper() for outcome in outcomes}
+        earlier = [entry for entry in context.get("earlier_outcomes", []) if entry.get("track_id") == track_id]
+        outcomes = [*outcomes, *earlier]
+        statuses = {outcome_status(outcome) for outcome in outcomes}
         persisted_refs = set()
         action_ids = {action.get("action_id") for action in context.get("items", [])
                       if action.get("kind") == "action" and action.get("track_id") == track_id
@@ -1026,21 +1014,30 @@ def _validated_track_assessments(context: dict, value: object) -> list[dict] | N
             action_id = outcome.get("action_id")
             if isinstance(action_id, str) and action_id in action_ids:
                 persisted_refs.add("action:" + action_id)
-            persisted_refs.update(_outcome_reference_tokens(outcome))
+            persisted_refs.update(outcome_reference_tokens(outcome))
+        for entry in earlier:
+            persisted_refs.update(entry["refs"])
         if (not resources or any(ref not in persisted_refs for ref in resources)
                 or any(ref not in persisted_refs for ref in evidence)):
             return None
+        # An action justifies `exhausted` or `blocked` only with its own outcome, not another one's.
+        # Likewise `resolved` needs a result returned by an outcome that succeeded, not by a failed one.
+        cited: set[str] = set()
+        returned: set[str] = set()
+        for outcome in outcomes:
+            if "action:" + str(outcome.get("action_id")) in resources:
+                cited.add(outcome_status(outcome))
+            if outcome_status(outcome) in {"SUCCEEDED", "ALREADY_ACQUIRED", "ALREADY_TERMINAL"}:
+                returned |= outcome_reference_tokens(outcome) | set(outcome.get("refs", []))
         successful = bool(statuses & {"SUCCEEDED", "ALREADY_ACQUIRED", "ALREADY_TERMINAL"})
-        no_result = "NO_RESULT" in statuses
-        blocked = bool(statuses & {"BLOCKED", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED",
+        no_result = "NO_RESULT" in cited
+        blocked = bool(cited & {"BLOCKED", "FAILED", "DENIED", "INDETERMINATE", "SKIPPED",
                                    "BUDGET_EXHAUSTED"})
         if (disposition == "resolved" and (not successful or not any(
-                ref.startswith(("candidate:", "record:", "resource:", "source-document:"))
+                ref in returned and ref.startswith(("candidate:", "record:", "resource:", "source-document:"))
                 for ref in resources))
-                or disposition == "exhausted" and (not no_result or not any(
-                    ref.startswith("action:") for ref in resources))
-                or disposition == "blocked" and (not blocked or not any(
-                    ref.startswith("action:") for ref in resources))):
+                or disposition == "exhausted" and not no_result
+                or disposition == "blocked" and not blocked):
             return None
         assessments[track_id] = {"track_id": track_id, "disposition": disposition,
                                  "rationale": rationale.strip(), "resource_refs": resources,
@@ -1947,6 +1944,16 @@ def _run(args) -> int:
                                         and callable(getattr(runner, "run_bnf_search", None)))
                     result = research_bnf_dispatch.apply(args.authorization_manifest, data_root,
                         args.source_registry, runtime_verified=runtime_verified)
+        elif args.research_command == "track-review":
+            database = _resolved_database(args)
+            try:
+                evidence_store = _bound_evidence_store(resolve_data_root().path, database)
+            except (OSError, ValueError, sqlite3.Error):
+                result = {"status": "BLOCKED", "blockers": ["workspace_database_binding_invalid"],
+                          "dispatch_allowed": False}
+            else:
+                from .document_analysis.research_track_review import review_track
+                result = review_track(database, evidence_store, args.campaign_id, args.track_id, apply=args.apply)
         elif args.research_command == "context":
             result = build_context_page(args.database, args.campaign_id, offset=args.offset, limit=args.limit)
         elif args.research_command == "proposal-check":

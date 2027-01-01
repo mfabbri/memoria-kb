@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from caduti_fonti_report.document_analysis import research_state
+from caduti_fonti_report.document_analysis.rcp_view import _context as _compact_context
 from caduti_fonti_report.document_analysis.research_integration import (
     build_context_page,
     validate_context_proposal,
@@ -215,6 +216,88 @@ class RcpHostLoopTests(unittest.TestCase):
     def _track_status(self):
         context = build_context_page(self.ledger, "c1", limit=100)
         return next(item["status"] for item in context["items"] if item.get("track_id") == "t1")
+
+    def _work_two_tracks(self):
+        """One successful offline action per track, in two separate cycles."""
+        research_state.create_track(self.ledger, track_id="t2", campaign_id="c1", question="Second gap",
+                                    scope={}, gaps=["second"], priority=40)
+        action_ids = {}
+        for track_id in ("t1", "t2"):
+            context = build_context_page(self.ledger, "c1", limit=100)
+            proposal = {"track_id": track_id, "capability": "local-deduplicate", "runner": "local-deduplicate",
+                        "payload": {"items": [{"record_id": "record-" + track_id}]}, "reason": "Local check"}
+            validation = validate_context_proposal(
+                self.ledger, "c1", {"base_context_sha256": context["context_sha256"], "actions": [proposal]},
+            )
+            result = run_campaign_cycle(self.ledger, "c1", [proposal], source_registry=self.registry,
+                                        apply=True, proposal_validation=validation)
+            action_ids[track_id] = result["outcomes"][0]["action_id"]
+        return action_ids
+
+    @staticmethod
+    def _resolved_assessments(action_ids):
+        return [{"track_id": track_id, "disposition": "resolved", "rationale": "Record found.",
+                 "resource_refs": ["action:" + action_id, "record:record-" + track_id], "evidence_refs": []}
+                for track_id, action_id in action_ids.items()]
+
+    def test_stop_can_assess_tracks_worked_before_the_last_increment(self):
+        assessments = self._resolved_assessments(self._work_two_tracks())
+        context = _complete_context(self.ledger, "c1")
+        self.assertIsNotNone(_validated_track_assessments(context, assessments))
+
+    def test_track_proposal_keeps_earlier_readings_in_context(self):
+        self._run_local_action([{"record_id": "record-t1"}])
+        proposed = _validated_track_proposals([{"question": "Another record", "gaps": ["date"], "priority": 10,
+                                                "rationale": "Open gap.", "evidence_refs": []}])
+        context = build_context_page(self.ledger, "c1", limit=100)
+        version = context["previous_increment"]["checkpoint_version"]
+        _persist_track_proposals(self.ledger, "c1", "fixture history", context["context_sha256"],
+                                 version, proposed)
+        after = build_context_page(self.ledger, "c1", limit=100)
+        self.assertEqual(after["previous_increment"]["outcomes"], [])
+        [earlier] = after["earlier_outcomes"]
+        self.assertEqual((earlier["track_id"], earlier["status"]), ("t1", "SUCCEEDED"))
+        self.assertIn("record:record-t1", earlier["refs"])
+
+    def test_stop_refuses_a_reference_taken_from_another_track(self):
+        action_ids = self._work_two_tracks()
+        assessments = self._resolved_assessments(action_ids)
+        assessments[0]["resource_refs"] = ["action:" + action_ids["t1"], "record:record-t2"]
+        self.assertIsNone(_validated_track_assessments(_complete_context(self.ledger, "c1"), assessments))
+
+    def test_stop_needs_the_cited_action_to_carry_the_outcome(self):
+        context = {"items": [{"kind": "track", "track_id": "t1", "status": "open"},
+                             {"kind": "action", "action_id": "a1", "track_id": "t1", "status": "SUCCEEDED"}],
+                   "previous_increment": {"outcomes": [
+                       {"track_id": "t1", "action_id": "a1", "status": "SUCCEEDED"}]}}
+        for disposition, status in (("exhausted", "NO_RESULT"), ("blocked", "BLOCKED")):
+            with self.subTest(disposition=disposition):
+                context["earlier_outcomes"] = [{"track_id": "t1", "action_id": None, "status": status, "refs": []}]
+                assessment = [{"track_id": "t1", "disposition": disposition, "rationale": "Superseded.",
+                               "resource_refs": ["action:a1"], "evidence_refs": []}]
+                self.assertIsNone(_validated_track_assessments(context, assessment))
+
+    def test_stop_does_not_resolve_with_a_record_of_a_failed_outcome(self):
+        context = {"items": [{"kind": "track", "track_id": "t1", "status": "open"}],
+                   "previous_increment": {"outcomes": [
+                       {"track_id": "t1", "action_id": "a1", "status": "SUCCEEDED"}]},
+                   "earlier_outcomes": [{"track_id": "t1", "action_id": "a2", "status": "FAILED",
+                                         "refs": ["record:partial"]}]}
+        assessment = [{"track_id": "t1", "disposition": "resolved", "rationale": "Partial hit.",
+                       "resource_refs": ["record:partial"], "evidence_refs": []}]
+        self.assertIsNone(_validated_track_assessments(context, assessment))
+        context["earlier_outcomes"][0]["status"] = "SUCCEEDED"
+        self.assertEqual(len(_validated_track_assessments(context, assessment)), 1)
+
+    def test_compact_view_counts_what_it_cuts_from_earlier_outcomes(self):
+        entries = [{"track_id": "t1", "action_id": str(n), "runner": "r", "status": "SUCCEEDED",
+                    "refs": ["url:https://example.org/%d" % i for i in range(30)] + ["record:r1"]}
+                   for n in range(8)]
+        view = _compact_context({"earlier_outcomes": entries}, (500, 5, 1, 5))
+        self.assertEqual(len(view["earlier_outcomes"]), 5)
+        self.assertEqual(view["omitted_earlier_outcomes"], 3)
+        self.assertEqual(view["earlier_outcomes"][0]["refs"][0], "record:r1")
+        self.assertEqual(view["earlier_outcomes"][0]["omitted_refs"], 26)
 
     def test_successful_action_leaves_track_open_for_further_actions(self):
         first = self._run_local_action(["a", "a"])

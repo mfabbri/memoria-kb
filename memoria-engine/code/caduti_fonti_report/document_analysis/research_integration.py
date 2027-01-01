@@ -15,6 +15,55 @@ from . import research_state
 from .research_orchestrator import CapabilityResolver, _digest
 
 
+def outcome_reference_tokens(value: object) -> set[str]:
+    tokens: set[str] = set()
+    prefixes = {
+        "action_id": "action", "source_document_id": "source-document", "document_id": "source-document",
+        "candidate_id": "candidate", "record_id": "record", "source_record_id": "record", "identifier": "record",
+        "resource_id": "resource", "url": "url",
+    }
+
+    def visit(item: object) -> None:
+        if isinstance(item, dict):
+            for key, child in item.items():
+                prefix = prefixes.get(key)
+                if prefix and isinstance(child, str) and child.strip():
+                    tokens.add(prefix + ":" + child.strip())
+                if key in {"resource_ref", "evidence_ref"} and isinstance(child, str) and child.strip():
+                    tokens.add(child.strip())
+                visit(child)
+        elif isinstance(item, list):
+            for child in item:
+                visit(child)
+
+    visit(value)
+    return tokens
+
+
+def outcome_status(outcome: dict) -> str:
+    """A replayed action counts as what it actually returned."""
+    status = str(outcome.get("status", ""))
+    if status == "ALREADY_TERMINAL" and outcome.get("action_state"):
+        status = str(outcome["action_state"])
+    return status.upper()
+
+
+def _earlier_outcomes(ledger: Path, campaign_id: str, version: int) -> list[dict]:
+    """What each action of the previous checkpoints returned: state and references, never the text."""
+    with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT payload_json FROM rcp_checkpoints WHERE campaign_id=? AND version<? "
+                          "ORDER BY version", (campaign_id, version)).fetchall()
+    found: dict[tuple, set[str]] = {}
+    for (payload_json,) in rows:
+        for outcome in json.loads(payload_json).get("outcomes") or []:
+            if not isinstance(outcome, dict) or not isinstance(outcome.get("track_id"), str):
+                continue
+            key = (outcome["track_id"], outcome.get("action_id"), outcome.get("runner"), outcome_status(outcome))
+            found.setdefault(key, set()).update(outcome_reference_tokens(outcome))
+    return [{"track_id": track_id, "action_id": action_id, "runner": runner, "status": status,
+             "refs": sorted(refs)} for (track_id, action_id, runner, status), refs in found.items()]
+
+
 def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit: int = 20) -> dict[str, Any]:
     """Build a model-independent, paginated context bound to the latest state digest."""
     if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
@@ -63,6 +112,9 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
         "suspension_condition": checkpoint_payload.get("suspension_condition")
         if isinstance(checkpoint_payload, dict) else None,
     }
+    earlier = _earlier_outcomes(ledger, campaign_id, checkpoint["version"]) if checkpoint else []
+    if earlier:
+        context_state["earlier_outcomes"] = earlier
     state_digest = _digest(context_state)
     combined = [*track_items, *action_items]
     page = combined[offset:offset + limit]
@@ -72,6 +124,7 @@ def build_context_page(ledger: Path, campaign_id: str, *, offset: int = 0, limit
             "offset": offset, "limit": limit, "total_items": len(combined),
             "next_offset": offset + len(page) if offset + len(page) < len(combined) else None,
             "items": page, "previous_increment": context_state["previous_increment"],
+            "earlier_outcomes": earlier,
             "pending_reconciliation": context_state["pending_reconciliation"],
             "execution_allowed": False, "claim_promotion": False}
 

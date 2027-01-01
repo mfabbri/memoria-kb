@@ -566,6 +566,30 @@ def create_tracks_checkpoint(path: Path, campaign_id: str, tracks: list[dict[str
             "checkpoint_status": checkpoint_status}
 
 
+def reopen_reviewed_track(path: Path, campaign_id: str, track_id: str, payload: dict[str, Any], *,
+                          expected_version: int) -> dict[str, Any]:
+    """Reopen a track awaiting review and record why, in one transaction."""
+    payload_json, digest = _json(payload), _digest(payload)
+    with closing(_database(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _initialized(db)
+        row = db.execute("SELECT version,digest FROM rcp_checkpoints WHERE campaign_id=? "
+                         "ORDER BY version DESC LIMIT 1", (campaign_id,)).fetchone()
+        version, predecessor = (row[0], row[1]) if row else (0, None)
+        if expected_version != version:
+            raise ValueError("Checkpoint version is stale")
+        changed = db.execute("UPDATE rcp_tracks SET status='open',updated_at=? WHERE campaign_id=? AND track_id=? "
+                             "AND status='awaiting_review'", (_timestamp(), campaign_id, track_id)).rowcount
+        if changed != 1:
+            raise ValueError("Track is not awaiting review")
+        db.execute("INSERT INTO rcp_checkpoints VALUES (?,?,?,?,?,?)",
+                   (campaign_id, version + 1, predecessor, digest, payload_json, _timestamp()))
+        db.execute("UPDATE rcp_campaigns SET status='CHECKPOINTED',updated_at=? WHERE campaign_id=?",
+                   (_timestamp(), campaign_id))
+        db.commit()
+    return {"campaign_id": campaign_id, "track_id": track_id, "version": version + 1, "digest": digest}
+
+
 def set_track_status(path: Path, track_id: str, *, status: str) -> dict[str, Any]:
     """Persist a conservative piste status without changing mandate or budget."""
     allowed = {"open", "ready", "running", "awaiting_review", "blocked", "exhausted", "resolved"}

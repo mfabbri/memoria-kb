@@ -17,7 +17,7 @@ _LEVELS = [(window, 20, None, None) for window in (4000, 3000, 2000, 1500, 1000,
 _PAGE_KEYS = ("position", "page_id", "kind", "transcription_method", "confidence", "ocr_quality_status",
               "review_status")
 # What a cut result still has to show: identifiers usable by `stop`, states and errors.
-_REFERENCE_KEYS = {"action_id", "source_document_id", "document_id", "candidate_id", "record_id", "identifier",
+_REFERENCE_KEYS = {"action_id", "source_document_id", "document_id", "candidate_id", "record_id", "source_record_id", "identifier",
                    "resource_id", "resource_ref", "evidence_ref", "url", "error_type", "error_code", "blockers"}
 
 
@@ -200,7 +200,7 @@ def _outcome(outcome: dict, level: tuple) -> dict[str, Any]:
     return view
 
 
-def _actions(actions: list, maximum: int | None) -> tuple[list, int]:
+def _newest(actions: list, maximum: int | None) -> tuple[list, int]:
     kept = actions
     if maximum is not None:
         # Actions come grouped by track priority, oldest first: take the newest of each track in turn.
@@ -213,8 +213,13 @@ def _actions(actions: list, maximum: int | None) -> tuple[list, int]:
                 if queue and len(chosen) < maximum:
                     chosen.add(id(queue.pop()))
         kept = [item for item in actions if id(item) in chosen]
+    return kept, len(actions) - len(kept)
+
+
+def _actions(actions: list, maximum: int | None) -> tuple[list, int]:
+    kept, omitted = _newest(actions, maximum)
     return ([{key: item[key] for key in ("action_id", "track_id", "runner", "status", "reason") if key in item}
-             for item in kept], len(actions) - len(kept))
+             for item in kept], omitted)
 
 
 _DETAIL_HELP = ("repeat without a response adding --recorded-profile ID to read the claims of one profile per "
@@ -326,12 +331,28 @@ def _recorded(recorded: dict, profile_ids: tuple, names: tuple, room: int) -> di
     return view
 
 
+def _earlier(entries: list, level: tuple) -> tuple[list, int]:
+    """Newest earlier outcomes of each track, record references before links, every cut counted."""
+    _, max_refs, _, maximum = level
+    kept, omitted = _newest(entries, maximum)
+    shown = []
+    for entry in kept:
+        refs = sorted(entry["refs"], key=lambda ref: ref.startswith("url:"))
+        shown.append({**entry, "refs": refs[:max_refs],
+                      **({"omitted_refs": len(refs) - max_refs} if len(refs) > max_refs else {})})
+    return shown, omitted
+
+
 def _context(context: dict, level: tuple) -> dict[str, Any]:
     view = dict(context)
     previous = view.get("previous_increment")
     if isinstance(previous, dict) and isinstance(previous.get("outcomes"), list):
         view["previous_increment"] = {**previous,
                                       "outcomes": [_outcome(item, level) for item in previous["outcomes"]]}
+    if isinstance(view.get("earlier_outcomes"), list):
+        view["earlier_outcomes"], omitted = _earlier(view["earlier_outcomes"], level)
+        if omitted:
+            view["omitted_earlier_outcomes"] = omitted
     if isinstance(view.get("actions"), list):
         view["actions"], omitted = _actions(view["actions"], level[3])
         if omitted:
