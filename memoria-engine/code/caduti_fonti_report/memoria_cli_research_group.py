@@ -346,6 +346,7 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
     document_sources = []
     query_sources = []
     consultation_sources = []
+    search_sources = []
     permissions = contract["interpretation"]["source_permissions"]
     for source_id in contract["interpretation"]["sources"]["registry_source_ids"]:
         source = by_id.get(source_id)
@@ -357,6 +358,15 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
             if permissions[source_id] == ["consult"]:
                 allowed_sources.append(source_id)
                 continue
+        if ("search" in permissions[source_id] and isinstance(source.get("rcp_search"), dict)
+                and source_id in enabled):
+            if "document_acquisition" in permissions[source_id]:
+                raise ValueError("host_mandate_source_capability_unavailable")
+            # The search itself is public: a login the source asks for its detail pages is never used here.
+            search_sources.append(source_id)
+            allowed_runners.append("rcp-source-search")
+            allowed_sources.append(source_id)
+            continue
         runner = next((key for key, binding_item in RUNNER_SOURCES.items()
                        if binding_item[0] == source_id), None)
         if runner is not None:
@@ -408,6 +418,7 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
     scope = {"allowed_sources": allowed_sources, "allowed_runners": list(dict.fromkeys(allowed_runners)),
              "document_acquisition_sources": document_sources,
              "consultation_sources": consultation_sources,
+             "search_sources": search_sources,
              "host_query_authorization": {"kind": "structured_host_mandate",
                                           "authorization_ref": contract["authorization_ref"],
                                           "source_ids": query_sources}}
@@ -792,7 +803,17 @@ def _action_payloads(scope: dict) -> dict:
                                "returns": "page text and further allowed links; costs 1 request. A URL already "
                                           "tried in this campaign returns the recorded result at no cost"},
     }
+    described["rcp-source-search"] = {
+        "payload": {"source_id": "one of search_sources", "fields": "object with that source's field names"},
+        "returns": "candidate links, unreviewed, not evidence and not an identification; costs 1 request. The "
+                   "same fields on the same source return the recorded result at no cost"}
     result = {name: value for name, value in described.items() if name in scope.get("allowed_runners", [])}
+    if "rcp-source-search" in result:
+        registry = Path(__file__).resolve().parents[3] / "memoria-sources/registry/camalanca_fonti.yaml"
+        rows = yaml.safe_load(registry.read_text(encoding="utf-8-sig"))["sources"]
+        result["rcp-source-search"]["search_sources"] = {
+            row["id"]: {key: row["rcp_search"][key] for key in ("fields", "name_fields")}
+            for row in rows if row["id"] in scope.get("search_sources", [])}
     if "rcp-public-consult" in result:
         registry = Path(__file__).resolve().parents[3] / "memoria-sources/registry/camalanca_fonti.yaml"
         rows = yaml.safe_load(registry.read_text(encoding="utf-8-sig"))["sources"]
@@ -1336,7 +1357,8 @@ def _run_prompt(args) -> dict:
         isinstance(item, dict) and item.get("runner") == "rcp-public-document-acquire"
         for item in actions
     )
-    has_consultation = any(isinstance(item, dict) and item.get("runner") == "rcp-public-consult" for item in actions)
+    has_consultation = any(isinstance(item, dict) and item.get("runner") in {"rcp-public-consult", "rcp-source-search"}
+                           for item in actions)
     executors = (native_runner_executors(
         root, evidence_store=evidence_store if has_document_acquisition else None,
         campaign_id=campaign_id, authorization_ref=authorization_ref,

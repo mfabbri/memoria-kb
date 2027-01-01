@@ -18,6 +18,7 @@ from . import research_state
 from .bibliographic_discovery import bounded_runner_cost
 from .rcp_claim_proposals import check_claims, valid_claim_payload
 from .rcp_reading import STOP_STATUSES, consult_url, consultation_plan, read_corpus_pages, valid_read_payload
+from .rcp_source_search import search_source, search_url
 
 RUNNER_SOURCES = {
     "campaign-run": ("open_library", "bibliographic_campaign", "run_campaign"),
@@ -32,8 +33,10 @@ _DOCUMENT_ACQUIRE_RUNNER = "rcp-public-document-acquire"
 _CORPUS_READ_RUNNER = "local-corpus-read"
 _CONSULT_RUNNER = "rcp-public-consult"
 _CLAIM_RUNNER = "local-claim-propose"
+_SEARCH_RUNNER = "rcp-source-search"
+_REQUEST_RUNNERS = (_CONSULT_RUNNER, _SEARCH_RUNNER)
 # Searches and consultations return nothing a person can review: they never open a review wait.
-_NO_REVIEW_WAIT_RUNNERS = frozenset({*RUNNER_SOURCES, _CONSULT_RUNNER})
+_NO_REVIEW_WAIT_RUNNERS = frozenset({*RUNNER_SOURCES, _CONSULT_RUNNER, _SEARCH_RUNNER})
 
 
 def opens_review_wait(outcome: dict) -> bool:
@@ -100,7 +103,7 @@ class CapabilityResolver:
             module_path = Path(rcp_document_acquisition.__file__).resolve()
             return (Path(sys.executable).is_file() and module_path.is_relative_to(repository_root)
                     and callable(getattr(rcp_document_acquisition, "acquire_public_document", None)))
-        if runner == _CONSULT_RUNNER:
+        if runner in _REQUEST_RUNNERS:
             return Path(sys.executable).is_file()
         item = RUNNER_SOURCES.get(runner)
         if not item:
@@ -266,6 +269,24 @@ class CapabilityResolver:
                 consultation_plan(source_id, payload["url"], policy, "resolution", terms)
             except (ValueError, KeyError, TypeError):
                 return {"status": "BLOCKED", "blockers": ["consultation_url_outside_source_policy"]}
+            if not runtime_verified:
+                return {"status": "BLOCKED", "blockers": ["runtime_not_verified"]}
+            return {"status": "READY", "runner": runner, "source_id": source_id,
+                    "network": True, "max_cost": 1, "resource_policy_verified": True, "blockers": []}
+
+        if runner == _SEARCH_RUNNER:
+            if (capability != runner or set(payload) != {"source_id", "fields"}
+                    or not isinstance(payload["source_id"], str)):
+                return {"status": "BLOCKED", "blockers": ["invalid_source_search_payload"]}
+            source_id = payload["source_id"]
+            if (runner not in allowed_runners or source_id not in allowed_sources
+                    or source_id not in mandate_scope.get("search_sources", [])):
+                return {"status": "BLOCKED", "blockers": ["mandate_scope_denied"]}
+            source = self.sources.get(source_id)
+            try:
+                search_url(source if isinstance(source, dict) else {}, payload["fields"])
+            except (ValueError, KeyError, TypeError) as error:
+                return {"status": "BLOCKED", "blockers": [str(error)]}
             if not runtime_verified:
                 return {"status": "BLOCKED", "blockers": ["runtime_not_verified"]}
             return {"status": "READY", "runner": runner, "source_id": source_id,
@@ -503,6 +524,13 @@ def native_runner_executors(data_root: Path, *, fetch_by_runner: dict[str, Any] 
             return consult_url(payload, policy=policy, data_root=root, campaign_id=campaign_id,
                                authorization_ref=authorization_ref, **options)
         executors[_CONSULT_RUNNER] = consult
+
+        def search(payload: dict[str, Any]) -> dict[str, Any]:
+            source = _registry(Path(source_registry))[payload["source_id"]]
+            options = {"http": fetch_by_runner[_SEARCH_RUNNER]} if _SEARCH_RUNNER in fetch_by_runner else {}
+            return search_source(payload, source=source, data_root=root, campaign_id=campaign_id,
+                                 authorization_ref=authorization_ref, **options)
+        executors[_SEARCH_RUNNER] = search
     return executors
 
 
@@ -903,12 +931,12 @@ def _local_corpus_research(index: Path, evidence_store: Path | None, campaign_id
 
 
 def _attempted_consultations(ledger: Path, campaign_id: str) -> list[dict[str, Any]]:
-    """Consultations already reserved in this campaign, with the result kept in the checkpoints."""
+    """Consultations and searches already reserved in this campaign, with the result kept in the checkpoints."""
     with closing(sqlite3.connect(Path(ledger).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         actions = db.execute(
             "SELECT a.action_id,a.payload_json FROM rcp_actions a JOIN rcp_tracks t ON t.track_id=a.track_id "
-            "WHERE t.campaign_id=? AND a.runner=? AND a.state NOT IN ('PROPOSED','VALIDATED','READY')",
-            (campaign_id, _CONSULT_RUNNER)).fetchall()
+            "WHERE t.campaign_id=? AND a.runner IN (?,?) AND a.state NOT IN ('PROPOSED','VALIDATED','READY')",
+            (campaign_id, *_REQUEST_RUNNERS)).fetchall()
         checkpoints = db.execute("SELECT payload_json FROM rcp_checkpoints WHERE campaign_id=? ORDER BY version",
                                  (campaign_id,)).fetchall()
     results = {}
@@ -1276,11 +1304,13 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                 outcomes.append({"track_id": track_id, "runner": proposal["runner"], "status": "BLOCKED",
                                  "blockers": [error_code]})
                 continue
-        if proposal["runner"] == _CONSULT_RUNNER:
+        if proposal["runner"] in _REQUEST_RUNNERS:
             # An attempted URL is never sent or charged again: give the host what is on record.
             attempted = _attempted_consultations(ledger, campaign_id)
             payload = proposal["payload"]
-            previous = next((item for item in attempted if item["url"] == payload["url"]), None)
+            request = "url" if proposal["runner"] == _CONSULT_RUNNER else "fields"
+            previous = next((item for item in attempted if item.get(request) == payload.get(request)
+                             and (request == "url" or item["source_id"] == payload["source_id"])), None)
             if previous is not None:
                 outcomes.append({"track_id": track_id, "runner": proposal["runner"], "proposal_digest": action_key,
                                  "action_id": previous["action_id"], "status": "ALREADY_CONSULTED",

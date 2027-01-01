@@ -154,6 +154,14 @@ sources:
   kind: search_form_get_name
   query_mode: default
   url_template: https://partigianiditalia.cultura.gov.it/cerca/
+  rcp_search:
+    fields: [cognome, nome, nome_batt, luogo, formazione]
+    name_fields: [cognome, nome, nome_batt]
+    candidate_paths: [/persona/, /partigiano/, /scheda/, /dettaglio/]
+    no_results_text: [Nessun risultato, La ricerca non ha prodotto risultati, 0 risultati]
+    page_size: 20
+    total_pattern: 'Risultati trovati \((\d+)\)'
+    min_interval_seconds: 5
   search_profile_path: source_profiles/partigiani_italia.yaml
   auth:
     auth_mode: manual_persistent_context
