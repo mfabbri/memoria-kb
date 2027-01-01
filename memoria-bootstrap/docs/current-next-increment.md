@@ -1,4 +1,21 @@
-# Obiettivo corrente — dagli esiti delle ricerche ai claim da rivedere (G23)
+# Obiettivo corrente — review dei claim leggibile da riga di comando
+
+Chiesto da Marco il 1 gennaio 2027: nel `claims-wizard` ogni claim era un blocco
+unico in cui non si capivano contesto e decisione. La scheda ora è divisa in
+sezioni e chiude con la domanda e le scelte. Cambia solo la visualizzazione:
+decisioni, ricevuta e controlli sono invariati. Da confermare alla prossima
+review di Marco.
+
+Prova sui soprannomi, campagna `campaign:mandate:6a2d42f43043e71ca4740a9e`
+(scambi in `risultati/runs/rcp-g51-host-isolato-20270101`): review di Marco
+importata e pista riaperta. Candidati «Bob» e il ruolo di Luigi Tinti;
+`needs_more_evidence` la presenza di Bruno (cercare altre connessioni del nome
+in quel contesto) e il ferimento di Rico (manca la corrispondenza col vero
+nome). La campagna resta aperta. Difetti emersi in
+G28, G55 e G56 della [roadmap 03](roadmap/03-research-delivery-roadmap.md);
+il legame fra soprannome e persona è G54.
+
+# Obiettivo precedente — dagli esiti delle ricerche ai claim da rivedere (G23)
 
 Passo 3 della sequenza confermata il 31 dicembre, in testa alla
 [roadmap 03](roadmap/03-research-delivery-roadmap.md). Implementato il 1 gennaio
