@@ -435,6 +435,7 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
     if not claims and not skipped:
         return None
     grouped: dict[str, dict[str, list]] = {}
+    entities: dict[str, dict] = {}
     for key, claim in sorted(claims.items()):
         item = {"claim_id": key[0], "value": claim.get("value"),
                 "review_status": str(claim.get("review_status") or "unreviewed"),
@@ -455,8 +456,11 @@ def retrieve_recorded_claims(*, database: Path) -> dict | None:
             # Discordant reviews are shown, not ranked: choosing one is a human act.
             item["review_decisions"] = found
         grouped.setdefault(claim["profile_id"], {}).setdefault(str(claim.get("field")), []).append(item)
+        if isinstance(claim.get("provisional_entity"), dict):
+            entities[claim["profile_id"]] = claim["provisional_entity"]
     result = {"claim_count": len(claims), "profiles": [
-        {"profile_id": profile_id, "fields": [
+        {"profile_id": profile_id,
+         **({"provisional_entity": entities[profile_id]} if profile_id in entities else {}), "fields": [
             {"field": field, "differing_values": len({str(item["value"]) for item in items}) > 1,
              "claims": items} for field, items in sorted(fields.items())]}
         for profile_id, fields in sorted(grouped.items())]}

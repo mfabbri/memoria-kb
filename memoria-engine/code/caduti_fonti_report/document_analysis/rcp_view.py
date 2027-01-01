@@ -237,7 +237,9 @@ def _index(recorded: dict, room: int | None = None, keep: tuple = ()) -> dict[st
         for claim in claims:
             for state in claim.get("review_decisions") or [claim.get("review_decision") or claim["review_status"]]:
                 reviews[state] = reviews.get(state, 0) + 1
+        entity = profile.get("provisional_entity")
         rows.append({"profile_id": profile["profile_id"], "claim_count": len(claims),
+                     **({"provisional_entity": entity} if entity else {}),
                      "fields": [field["field"] for field in profile["fields"]],
                      "differing_fields": [f["field"] for f in profile["fields"] if f["differing_values"]],
                      "reviews": reviews})

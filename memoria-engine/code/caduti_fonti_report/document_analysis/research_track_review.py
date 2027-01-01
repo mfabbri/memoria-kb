@@ -14,7 +14,7 @@ from pathlib import Path
 from . import research_state
 from .evidence_store_profile_status import _fetch_records
 from .research_import import _claim_version_review
-from .research_orchestrator import _DOCUMENT_ACQUIRE_RUNNER, _LOCAL_DOCUMENT_RUNNER, opens_review_wait
+from .research_orchestrator import _CLAIM_RUNNER, _DOCUMENT_ACQUIRE_RUNNER, _LOCAL_DOCUMENT_RUNNER, opens_review_wait
 
 INCREMENT = "track_review"
 _VERSION = ("claim_id", "profile_id", "field", "value", "source_document_id")
@@ -29,8 +29,10 @@ def _time(value: object) -> datetime | None:
     return parsed if parsed.tzinfo else None
 
 
-def _waiting(ledger: Path, campaign_id: str, track_id: str) -> tuple[datetime | None, list, bool]:
+def _waiting(ledger: Path, campaign_id: str, track_id: str) -> tuple[datetime | None, list, bool, dict]:
     """Since when the track waits and for which documents, after its last reopening.
+
+    A read document waits for all its claims; a claim proposal only for the claims it named.
 
     An interrupted cycle leaves no final `outcomes`: the per-action checkpoints count too, and so
     does a document action that no checkpoint records.
@@ -42,10 +44,12 @@ def _waiting(ledger: Path, campaign_id: str, track_id: str) -> tuple[datetime | 
             "SELECT action_id,runner,payload_json,state,created_at FROM rcp_actions WHERE track_id=?",
             (track_id,))}
     since, documents, unnamed, recorded, reopened = None, set(), False, set(), None
+    proposed: dict[str, set] = {}
     for payload_json, created_at in rows:
         payload = json.loads(payload_json)
         if payload.get("increment_kind") == INCREMENT and payload.get("track_id") == track_id:
             since, documents, unnamed, reopened = None, set(), False, _time(created_at)
+            proposed = {}
         outcomes = [item for item in payload.get("outcomes") or [] if item.get("track_id") == track_id]
         action_id = payload.get("action_id")
         if action_id in actions:
@@ -58,6 +62,11 @@ def _waiting(ledger: Path, campaign_id: str, track_id: str) -> tuple[datetime | 
             if not opens_review_wait(outcome):
                 continue
             result = outcome.get("result")
+            if outcome.get("runner") == _CLAIM_RUNNER and isinstance(result, dict) and result.get("claims"):
+                since = _time(created_at)
+                for claim in result["claims"]:
+                    proposed.setdefault(claim["source_document_id"], set()).add(claim["claim_id"])
+                continue
             document_id = result.get("source_document_id") if isinstance(result, dict) else None
             since = _time(created_at)
             if isinstance(document_id, str) and document_id:
@@ -73,7 +82,7 @@ def _waiting(ledger: Path, campaign_id: str, track_id: str) -> tuple[datetime | 
             since = max(since, created) if since else created
         elif runner == _DOCUMENT_ACQUIRE_RUNNER and state == "SUCCEEDED":
             unnamed = True
-    return since, sorted(documents), unnamed
+    return since, sorted(documents), unnamed, proposed
 
 
 def _reviews(records: list[dict], since: datetime) -> list[tuple]:
@@ -120,7 +129,8 @@ def review_track(ledger: Path, evidence_store: Path, campaign_id: str, track_id:
         return blocked("track_not_in_campaign")
     if row[0] != "awaiting_review":
         return blocked("track_not_awaiting_review", track_status=row[0])
-    since, document_ids, unnamed = _waiting(ledger, campaign_id, track_id)
+    since, read_ids, unnamed, proposed = _waiting(ledger, campaign_id, track_id)
+    document_ids = sorted({*read_ids, *proposed})
     if since is None or unnamed or not document_ids:
         return blocked("no_reviewable_object")
 
@@ -128,9 +138,14 @@ def review_track(ledger: Path, evidence_store: Path, campaign_id: str, track_id:
     reviews = _reviews(records, since)
     documents, decisions, receipts = [], [], set()
     for document_id in document_ids:
+        # A read document waits for all its claims. A proposed claim is found by its ID wherever the
+        # store linked its document.
+        wanted = proposed.get(document_id, set())
         claims = [record["payload"] for record in records if record["record_kind"] == "candidate_evidence_claim"
-                  and record["payload"].get("source_document_id") == document_id]
-        missing = set()
+                  and (document_id in read_ids and record["payload"].get("source_document_id") == document_id
+                       or (record["payload"].get("claim_id") or record["payload"].get("@id")) in wanted)]
+        # A proposed claim that is not in the store cannot have been reviewed.
+        missing = wanted - {claim.get("claim_id") or claim.get("@id") for claim in claims}
         for claim in claims:
             claim_id = claim.get("claim_id") or claim.get("@id")
             version = {**claim, "claim_id": claim_id}

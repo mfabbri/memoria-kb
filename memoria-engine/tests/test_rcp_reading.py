@@ -139,7 +139,8 @@ class RcpReadingTests(unittest.TestCase):
 
     def test_request_describes_the_reading_actions(self):
         payloads = self.host.context()["action_payloads"]
-        self.assertEqual(set(payloads), {"local-corpus-research", "local-corpus-read", "rcp-public-consult"})
+        self.assertEqual(set(payloads), {"local-corpus-research", "local-corpus-read", "local-claim-propose",
+                                         "rcp-public-consult"})
         self.assertIn(BASE, payloads["rcp-public-consult"]["consultation_sources"]["ci_portano_via"]["url_prefixes"])
 
     def test_host_finds_a_document_and_reads_its_page_text(self):

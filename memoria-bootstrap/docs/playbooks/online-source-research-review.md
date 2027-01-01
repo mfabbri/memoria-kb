@@ -36,6 +36,7 @@ L'host legge e consulta soltanto con azioni del ciclo (`capability` uguale al
 | `local-corpus-research` | `goal`, `variants` (0..4), `limit` (1..20) | hit con `document_id`, `page_id` e testo |
 | `local-corpus-read` | `document_id`, facoltativi `page_id`, `offset`, `limit` (1..5), `char_offset` | testo delle pagine, in ordine; costo 0 |
 | `rcp-public-consult` | `source_id`, `url`, facoltativo `pdf_terms` | testo e link ammessi; 1 richiesta |
+| `local-claim-propose` | `claims` (1..8): `profile_id`, `field`, `value`, `document_id`, `page_id`, `quote`, facoltativa `note` | claim verificati `unreviewed`, non ancora nello store; costo 0 |
 
 La consultazione richiede permesso `consult` e `public_consultation` nel
 registry: non registra documenti né claim e non mette la pista in attesa di
@@ -112,6 +113,36 @@ Dopo la review umana la pista si riapre con
 claim registrato, importata con la sua receipt e successiva all'inizio
 dell'attesa: una review precedente non vale. La pista torna `open`, mai chiusa.
 Un documento senza claim, o un'attesa senza documento, resta bloccata.
+
+### Claim proposti dall'host
+
+`local-claim-propose` accetta un claim solo se la frase è nella pagina
+dell'indice (possono differire solo spazi e a capo), il testo indicizzato e
+l'originale hanno l'hash registrato e `profile_id` è un ID esatto già noto. Per
+una persona, un luogo o un evento non registrato il claim porta invece
+`new_entity` (`kind`, `name` come scritto nella pagina): la CLI assegna un ID
+`<kind>:provisional:<hash>` da documento e nome, quindi lo stesso nome in un
+altro documento non è considerato la stessa entità, e un ID provvisorio vale
+solo per il documento in cui è nato. Nessuna fusione è automatica. Un
+solo claim rifiutato rifiuta l'azione, senza creare nulla. ID, fonte, metodo,
+confidence (0,5 convenzionale se la pagina non ha punteggio) e `unreviewed` li
+assegna la CLI; `context` dice che il testo non è rivisto. La verifica prova che
+il testo esiste, non che sostenga il valore. L'OCR non rivisto è ammesso, con
+l'avviso nel claim: la verifica sull'originale spetta alla review. Ogni
+decisione deve restare riconducibile alla sorgente: il claim conserva pagina,
+file originale, testo indicizzato e i due hash. Dopo un'azione riuscita la pista è
+`awaiting_review`, quindi si propone a fine lettura.
+
+`memoria research track-claims --campaign-id ID --track-id ID` mostra i claim e
+il file per la review; con `--apply --expected-payload-hash HASH` li importa
+come `unreviewed`. Il documento è agganciato solo per ID esatto o per file
+identico (SHA-256 dell'originale); se manca, `--apply` lo registra con l'ID del
+corpus; con più registrazioni dello stesso file il claim è rifiutato. Poi:
+`review claims-preview` sullo store, `claims-wizard` (umano),
+`consolidate research-import --receipt`, `research track-review`. Importare
+prima di aprire la preview: una scrittura nello store a review in corso la
+invalida. `track-review` attende solo i claim proposti, salvo che il documento
+sia stato anche letto per intero con `local-evidence-document`.
 
 Le `resource_refs` e `evidence_refs` di una valutazione finale devono essere
 riferimenti tipizzati e risolvibili negli esiti persistiti della stessa pista

@@ -110,7 +110,7 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 |---|---|---|
 | 1 | Scelta dei campi di un profilo (G36), a completamento di G35 | fatto, provato a budget 0 |
 | 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | fatto, provato a budget 0 |
-| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | prossimo |
+| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | G23 implementato su fixture; prova reale e G20 da fare |
 | 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
 | 5 | Ricerca reale con il budget autorizzato | da fare |
 | 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
@@ -363,6 +363,11 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G42 | In un workspace nuovo la prima chiamata con `--recorded-profile` risponde `recorded_profile_unknown`: il collegamento allo store nasce solo al primo giro senza l'opzione |
 | G43 | RCP: `stop` non ha una disposizione per una ricerca riuscita che non trova la prova: resta `resolved` con la riserva scritta solo nella motivazione |
 | G44 | `track-review` conta in `claim_count` i record, non i claim distinti (6 per 3 claim dopo la review); il riferimento di un'azione nelle `refs` è `action:action:<id>` |
+| G45 | Fusione dei doppioni di persone, luoghi ed eventi provvisori: proporre i possibili duplicati fra documenti e lasciare la decisione alla review; nessuna fusione automatica né per sola somiglianza di nome (deciso da Marco il 1 gennaio 2027) |
+| G46 | Un claim proposto che non si verifica più prima dell'importazione lascia la pista in attesa: manca un comando per ritirarlo |
+| G47 | Manca un indice di luoghi ed eventi noti: quelli senza claim risultano nuovi |
+| G48 | I claim conservano percorso e hash dell'originale; se il file viene spostato il percorso non si aggiorna |
+| G49 | `local-claim-propose` rifiuta i documenti con più immagini OCR non registrati: l'hash di una pagina non identifica il documento |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
