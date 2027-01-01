@@ -109,8 +109,8 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 | Passo | Contenuto | Stato |
 |---|---|---|
 | 1 | Scelta dei campi di un profilo (G36), a completamento di G35 | fatto, provato a budget 0 |
-| 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | su fixture; manca la prova reale |
-| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | da fare |
+| 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | fatto, provato a budget 0 |
+| 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | prossimo |
 | 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
 | 5 | Ricerca reale con il budget autorizzato | da fare |
 | 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
@@ -361,6 +361,8 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G40 | Aperto: unico store deciso. Fatti inventario (96 database), blocco dei nuovi ledger, `database compare` e archivio di quattro copie contenute. Restano cinque copie con versioni precedenti di righe e l'eventuale rimozione; ledger e registri dei runner consigliati in archivio |
 | G41 | Lo store attivo sta su una cartella sincronizzata: dopo un apply del 31 dicembre un controllo ha dato `database disk image is malformed`, poi integrità superata due volte; esiste anche un file `.malformed` di giugno. Causa non accertata |
 | G42 | In un workspace nuovo la prima chiamata con `--recorded-profile` risponde `recorded_profile_unknown`: il collegamento allo store nasce solo al primo giro senza l'opzione |
+| G43 | RCP: `stop` non ha una disposizione per una ricerca riuscita che non trova la prova: resta `resolved` con la riserva scritta solo nella motivazione |
+| G44 | `track-review` conta in `claim_count` i record, non i claim distinti (6 per 3 claim dopo la review); il riferimento di un'azione nelle `refs` è `action:action:<id>` |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
