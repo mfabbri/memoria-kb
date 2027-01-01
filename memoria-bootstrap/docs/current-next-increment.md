@@ -1,4 +1,18 @@
-# Obiettivo corrente — review dei claim leggibile da riga di comando
+# Obiettivo corrente — connettori delle fonti nel ciclo (G57)
+
+Chiesto da Marco il 1 gennaio 2027. Primo incremento fatto: azione
+`rcp-source-search` su Partigiani d'Italia, anche per nome di battaglia, descritta
+nel [playbook](playbooks/online-source-research-review.md). Controprova
+indipendente eseguita e correzione applicata. Prova reale con le due richieste
+autorizzate: «Rico» 125 schede (lette le prime 20), «Rico» con luogo «Imola» zero;
+l'ultima è registrata nella campagna come fallita perché il contatore del portale
+non era ancora letto. Campagna `campaign:mandate:7650388e7a43b41af8779d1b`
+(scambi in `risultati/runs/rcp-source-search-g51-20270101`), budget esaurito.
+Nessun claim; Rico non identificato. Seguiti in G57 della
+[roadmap 03](roadmap/03-research-delivery-roadmap.md); nuove richieste di rete
+richiedono un nuovo budget.
+
+# Obiettivo precedente — review dei claim leggibile da riga di comando
 
 Chiesto da Marco il 1 gennaio 2027: nel `claims-wizard` ogni claim era un blocco
 unico in cui non si capivano contesto e decisione. La scheda ora è divisa in

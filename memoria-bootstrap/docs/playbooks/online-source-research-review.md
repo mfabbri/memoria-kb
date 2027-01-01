@@ -36,7 +36,20 @@ L'host legge e consulta soltanto con azioni del ciclo (`capability` uguale al
 | `local-corpus-research` | `goal`, `variants` (0..4), `limit` (1..20) | hit con `document_id`, `page_id` e testo |
 | `local-corpus-read` | `document_id`, facoltativi `page_id`, `offset`, `limit` (1..5), `char_offset` | testo delle pagine, in ordine; costo 0 |
 | `rcp-public-consult` | `source_id`, `url`, facoltativo `pdf_terms` | testo e link ammessi; 1 richiesta |
+| `rcp-source-search` | `source_id`, `fields` | candidati `unreviewed` di una ricerca nominativa; 1 richiesta |
 | `local-claim-propose` | `claims` (1..8): `profile_id`, `field`, `value`, `document_id`, `page_id`, `quote`, facoltativa `note` | claim verificati `unreviewed`, non ancora nello store; costo 0 |
+
+La ricerca nominativa richiede il permesso `search` per la fonte, che deve essere
+abilitata e dichiarare `rcp_search` nel registry: campi che l'host può compilare,
+di cui almeno uno di nome, percorsi dei risultati e frasi di assenza. Oggi solo
+`partigiani_italia` (`cognome`, `nome`, `nome_batt`, `luogo`, `formazione`). Un
+tentativo, una richiesta: nessun login, scheda di dettaglio, cache, documento o
+claim. Senza risultati e senza frase di assenza l'esito è `failed`
+(`unrecognized_result_page`), mai «non trovato». Due schede con lo stesso nome
+restano due candidati. La pagina catturata sta in `risultati/runs/rcp-search/`.
+Provato sul sito reale il 1 gennaio 2027 con due richieste: `total_results` viene
+dal contatore del portale; si leggono solo le prime 20 schede, in ordine
+alfabetico, senza paginazione. Che cosa filtri `luogo` non è verificato.
 
 La consultazione richiede permesso `consult` e `public_consultation` nel
 registry: non registra documenti né claim e non mette la pista in attesa di

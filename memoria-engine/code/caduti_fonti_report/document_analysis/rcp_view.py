@@ -191,6 +191,11 @@ def _outcome(outcome: dict, level: tuple) -> dict[str, Any]:
         view["result"] = _corpus_search(result, size, max_hits)
     elif isinstance(result, dict) and runner == "local-corpus-read" and "pages" in result:
         view["result"] = _corpus_read(result, size)
+    elif isinstance(result, dict) and runner == "rcp-source-search":
+        candidates = result.get("candidates") or []
+        view["result"] = {key: value for key, value in result.items() if key not in {"receipt_directory", "url"}}
+        if len(candidates) > max_links:
+            view["result"].update(candidates=candidates[:max_links], omitted_candidates=len(candidates) - max_links)
     elif isinstance(result, dict) and runner == "rcp-public-consult":
         view["result"] = _consultation(result, size, max_links)
     elif result is not None:
