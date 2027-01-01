@@ -8,6 +8,7 @@ import math
 import sqlite3
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ import yaml
 
 from . import research_state
 from .bibliographic_discovery import bounded_runner_cost
+from .rcp_claim_proposals import check_claims, valid_claim_payload
 from .rcp_reading import STOP_STATUSES, consult_url, consultation_plan, read_corpus_pages, valid_read_payload
 
 RUNNER_SOURCES = {
@@ -29,6 +31,7 @@ _LOCAL_CORPUS_RUNNER = "local-corpus-research"
 _DOCUMENT_ACQUIRE_RUNNER = "rcp-public-document-acquire"
 _CORPUS_READ_RUNNER = "local-corpus-read"
 _CONSULT_RUNNER = "rcp-public-consult"
+_CLAIM_RUNNER = "local-claim-propose"
 # Searches and consultations return nothing a person can review: they never open a review wait.
 _NO_REVIEW_WAIT_RUNNERS = frozenset({*RUNNER_SOURCES, _CONSULT_RUNNER})
 
@@ -39,7 +42,8 @@ def opens_review_wait(outcome: dict) -> bool:
     if status == "AWAITING_REVIEW":
         return True
     return status == "SUCCEEDED" and (
-        outcome.get("network") is True and outcome.get("runner") not in _NO_REVIEW_WAIT_RUNNERS
+        outcome.get("runner") == _CLAIM_RUNNER
+        or outcome.get("network") is True and outcome.get("runner") not in _NO_REVIEW_WAIT_RUNNERS
         or isinstance(result, dict) and result.get("source_document_review_status") in {"unreviewed", "pending"})
 
 
@@ -144,7 +148,10 @@ class CapabilityResolver:
         if runner == _CORPUS_READ_RUNNER and (capability != runner or not valid_read_payload(payload)):
             return {"status": "BLOCKED", "blockers": ["invalid_local_corpus_read_payload"]}
 
-        if runner in {_LOCAL_CORPUS_RUNNER, _CORPUS_READ_RUNNER}:
+        if runner == _CLAIM_RUNNER and (capability != runner or not valid_claim_payload(payload)):
+            return {"status": "BLOCKED", "blockers": ["invalid_claim_payload"]}
+
+        if runner in {_LOCAL_CORPUS_RUNNER, _CORPUS_READ_RUNNER, _CLAIM_RUNNER}:
             goal, variants = payload.get("goal"), payload.get("variants")
             limit, expected_fingerprint = payload.get("limit", 10), payload.get("index_fingerprint")
             if runner == _LOCAL_CORPUS_RUNNER and (capability != _LOCAL_CORPUS_RUNNER
@@ -1328,6 +1335,21 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                 outcomes.append({"track_id": track_id, "runner": proposal["runner"], "status": "BLOCKED",
                                  "blockers": ["local_corpus_read_failed"]})
                 continue
+        if proposal["runner"] == _CLAIM_RUNNER:
+            try:
+                read_result = check_claims(
+                    Path(resolution["index_reference"]), Path(evidence_store),
+                    Path(campaign_config["memory"]["workspace_root"]), proposal["payload"],
+                    access_date=datetime.now(UTC).date().isoformat())
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                read_result = {"status": "BLOCKED", "blockers": ["claim_check_failed: " + type(exc).__name__]}
+            # A refused proposal creates no action: the host can correct it and send it again.
+            if read_result["status"] != "COMPLETED":
+                blockers.append({"code": "claim_proposal_refused", "track_id": track_id,
+                                 "details": read_result["blockers"]})
+                outcomes.append({"track_id": track_id, "runner": proposal["runner"], "status": "BLOCKED",
+                                 "blockers": read_result["blockers"]})
+                continue
         if not apply:
             if resolution["network"]:
                 planned_cost += resolution["max_cost"]
@@ -1342,7 +1364,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                              "max_cost": resolution["max_cost"],
                              "items": result if proposal["runner"] == _LOCAL_RUNNER else None,
                              "result": result if proposal["runner"] in {
-                                 _LOCAL_DOCUMENT_RUNNER, _LOCAL_CORPUS_RUNNER, _CORPUS_READ_RUNNER} else None,
+                                 _LOCAL_DOCUMENT_RUNNER, _LOCAL_CORPUS_RUNNER, _CORPUS_READ_RUNNER, _CLAIM_RUNNER} else None,
                              "execution_allowed": False})
             continue
         try:
@@ -1512,13 +1534,14 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
         result = (_local_deduplicate(proposal["payload"]["items"])
                   if proposal["runner"] == _LOCAL_RUNNER else local_document_result
                   if proposal["runner"] == _LOCAL_DOCUMENT_RUNNER else read_result
-                  if proposal["runner"] == _CORPUS_READ_RUNNER else corpus_result)
+                  if proposal["runner"] in {_CORPUS_READ_RUNNER, _CLAIM_RUNNER} else corpus_result)
         local_outcome = ("NO_RESULT" if isinstance(result, dict)
                          and result.get("status") == "NO_RESULT" else
                          "FAILED" if isinstance(corpus_result, dict)
                          and corpus_result.get("status") == "FAILED" else "SUCCEEDED")
         if apply and not reused_rcp_corpus_result:
-            if (proposal["runner"] == _LOCAL_DOCUMENT_RUNNER and
+            if proposal["runner"] == _CLAIM_RUNNER or (
+                    proposal["runner"] == _LOCAL_DOCUMENT_RUNNER and
                     local_document_result.get("source_document_review_status") in {"unreviewed", "pending"}):
                 research_state.set_track_status(ledger, track_id, status="awaiting_review")
             state_after = research_state.resume_campaign(ledger, campaign_id)
@@ -1540,7 +1563,7 @@ def run_campaign_cycle(ledger: Path, campaign_id: str, proposals: list[dict[str,
                          "status": finished["status"],
                          "items": result if proposal["runner"] == _LOCAL_RUNNER else None,
                          "result": result if proposal["runner"] in {
-                             _LOCAL_DOCUMENT_RUNNER, _LOCAL_CORPUS_RUNNER, _CORPUS_READ_RUNNER} else None,
+                             _LOCAL_DOCUMENT_RUNNER, _LOCAL_CORPUS_RUNNER, _CORPUS_READ_RUNNER, _CLAIM_RUNNER} else None,
                          "budget_charged": 0})
 
     if (outcomes and not blockers and all(

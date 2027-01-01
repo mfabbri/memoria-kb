@@ -117,6 +117,14 @@ def register_research_group(subparsers) -> None:
     track_review.add_argument("--track-id", required=True)
     track_review.add_argument("--apply", action="store_true")
     track_review.set_defaults(handler=_run)
+    track_claims = commands.add_parser(
+        "track-claims", help="Anteprima dei claim proposti su una pista; --apply li registra come unreviewed.")
+    track_claims.add_argument("--database", type=Path)
+    track_claims.add_argument("--campaign-id", required=True)
+    track_claims.add_argument("--track-id", required=True)
+    track_claims.add_argument("--expected-payload-hash", default="")
+    track_claims.add_argument("--apply", action="store_true")
+    track_claims.set_defaults(handler=_run)
     context = commands.add_parser("context", help="Leggi contesto scientifico paginato, indipendente dal modello.")
     context.add_argument("--database", type=Path, required=True)
     context.add_argument("--campaign-id", required=True)
@@ -389,7 +397,7 @@ def _host_mandate_scope(contract: dict, *, source_registry: Path, root: Path,
         evidence_ref = binding.get("evidence_store_database")
         if isinstance(evidence_ref, str) and evidence_ref.strip():
             root = Path(root).expanduser().resolve()
-            allowed_runners.extend(["local-corpus-research", "local-corpus-read"])
+            allowed_runners.extend(["local-corpus-research", "local-corpus-read", "local-claim-propose"])
             memory = {"database": str(Path(evidence_ref).expanduser().resolve()),
                       "workspace_root": str(root),
                       "local_corpus_index": str((root / "derived_indexes" / "ocr-search.sqlite").resolve())}
@@ -765,6 +773,14 @@ def _action_payloads(scope: dict) -> dict:
                                           "offset": "optional page position", "limit": "1..5",
                                           "char_offset": "optional, to continue a long text"},
                               "returns": "page texts of one document, in order"},
+        "local-claim-propose": {"payload": {"claims": "1..8 of {profile_id, field, value, document_id, page_id, "
+                                                      "quote, optional note}; quote copied from that page, "
+                                                      "profile_id exactly as in recorded_evidence. For a person, "
+                                                      "place or event not recorded, replace profile_id with "
+                                                      "new_entity {kind: person|place|event, name as written on "
+                                                      "the page}"},
+                                "returns": "checked unreviewed claims, not yet stored; the track then waits for "
+                                           "human review, so propose after reading"},
         "rcp-public-consult": {"payload": {"source_id": "one of consultation_sources",
                                            "url": "HTTPS URL inside that source policy",
                                            "pdf_terms": "optional, PDF only"},
@@ -1277,7 +1293,7 @@ def _run_prompt(args) -> dict:
     evidence_store = None
     if any(isinstance(item, dict) and item.get("runner") in {
             "local-evidence-document", "local-corpus-research", "local-corpus-read",
-            "rcp-public-document-acquire"}
+            "local-claim-propose", "rcp-public-document-acquire"}
            for item in actions):
         try:
             evidence_store = _bound_evidence_store(root, database)
@@ -1882,7 +1898,8 @@ def _run(args) -> int:
             evidence_store = None
             if isinstance(proposals, list) and any(
                     isinstance(item, dict) and item.get("runner") in {
-                        "local-evidence-document", "local-corpus-research", "local-corpus-read", "rcp-public-document-acquire"}
+                        "local-evidence-document", "local-corpus-research", "local-corpus-read", "local-claim-propose",
+                        "rcp-public-document-acquire"}
                     for item in proposals):
                 root = resolve_data_root().path.resolve()
                 binding = _resolved_workspace_binding(root)
@@ -1954,6 +1971,19 @@ def _run(args) -> int:
             else:
                 from .document_analysis.research_track_review import review_track
                 result = review_track(database, evidence_store, args.campaign_id, args.track_id, apply=args.apply)
+        elif args.research_command == "track-claims":
+            database = _resolved_database(args)
+            root = resolve_data_root().path.resolve()
+            try:
+                evidence_store = _bound_evidence_store(root, database)
+            except (OSError, ValueError, sqlite3.Error):
+                result = {"status": "BLOCKED", "blockers": ["workspace_database_binding_invalid"],
+                          "dispatch_allowed": False}
+            else:
+                from .document_analysis.rcp_claim_proposals import track_claims
+                result = track_claims(database, evidence_store, root / "derived_indexes" / "ocr-search.sqlite",
+                                      root, args.campaign_id, args.track_id, apply=args.apply,
+                                      expected_payload_hash=args.expected_payload_hash)
         elif args.research_command == "context":
             result = build_context_page(args.database, args.campaign_id, offset=args.offset, limit=args.limit)
         elif args.research_command == "proposal-check":
@@ -1961,7 +1991,8 @@ def _run(args) -> int:
             actions = proposal.get("actions", [])
             evidence_store = None
             if any(isinstance(item, dict) and item.get("runner") in {
-                    "local-evidence-document", "local-corpus-research", "local-corpus-read", "rcp-public-document-acquire"}
+                    "local-evidence-document", "local-corpus-research", "local-corpus-read", "local-claim-propose",
+                        "rcp-public-document-acquire"}
                    for item in actions):
                 root = resolve_data_root().path.resolve()
                 evidence_store = _bound_evidence_store(root, args.database)

@@ -1,8 +1,19 @@
 # Obiettivo corrente — dagli esiti delle ricerche ai claim da rivedere (G23)
 
 Passo 3 della sequenza confermata il 31 dicembre, in testa alla
-[roadmap 03](roadmap/03-research-delivery-roadmap.md). Non ancora iniziato. Un
-documento senza claim resta in attesa di review senza modo di riaprirlo.
+[roadmap 03](roadmap/03-research-delivery-roadmap.md). Implementato il 1 gennaio
+2027 su fixture: l'host propone claim (`local-claim-propose`), la CLI verifica
+frase e hash, `research track-claims --apply` li registra `unreviewed`, dopo la
+review `track-review` riapre la pista. Il percorso è descritto nel
+[playbook](playbooks/online-source-research-review.md).
+
+Decisioni di Marco: aggancio al documento per ID o file identico, registrando
+solo i mancanti; OCR non rivisto ammesso con avviso, purché da ogni decisione si
+risalga alla sorgente; confidence 0,5 dichiarata se manca il punteggio; persone,
+luoghi ed eventi nuovi con ID provvisorio per documento, fusione in G45.
+
+Prossimo passo: prova sul caso reale a budget 0 (nuovo mandato, perché quelli
+esistenti non includono l'azione). Poi G20. Limiti in G45–G49.
 
 # Obiettivo precedente — chiusura delle piste dopo la review (G16, G17)
 
