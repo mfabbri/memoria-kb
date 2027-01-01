@@ -26,7 +26,13 @@ risulta un luogo nuovo).
 G20, il 1 gennaio 2027 su fixture: una pagina acquisita si può leggere e
 proporre come claim sulla pista che la attende. Restano la prova sul caso reale,
 che richiede un budget di rete autorizzato, e la scelta sulle fonti solo
-consultabili. Limiti e seguiti in G45–G51; completamento della migrazione in G50.
+consultabili. Limiti e seguiti in G45–G53; completamento della migrazione in G50.
+Dettaglio della prova di G23 nel
+[rapporto](reports/rcp-g23-caso-reale-2027-01-01.md).
+
+Prossimo passo: il 4, prova con un host isolato su un caso reale, budget 0. Caso
+proposto e non ancora confermato da Marco: i soprannomi di G51. Importazione e
+review dei claim richiedono un sì distinto.
 
 # Obiettivo precedente — chiusura delle piste dopo la review (G16, G17)
 
