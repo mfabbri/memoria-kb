@@ -365,6 +365,8 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G43 | RCP: `stop` non ha una disposizione per una ricerca riuscita che non trova la prova: resta `resolved` con la riserva scritta solo nella motivazione |
 | G44 | `track-review` conta in `claim_count` i record, non i claim distinti (6 per 3 claim dopo la review); il riferimento di un'azione nelle `refs` è `action:action:<id>` |
 | G51 | Soprannomi senza nome reale (Rico, Tito, Bob, Bruno nella p.349 di Galassi): pista di ricerca aperta dalle note di review del 1 gennaio 2027 |
+| G52 | Un documento del corpus ha due registrazioni come fonte locale nello store (osservato il 1 gennaio 2027): capire quale resta valida senza perdere i riferimenti |
+| G53 | La suite completa si raccoglie solo con `memoria-engine/code` e `memoria-engine/tests` in `PYTHONPATH`; con il solo `code`, come indica la skill di chiusura, quattro moduli non si importano (1 gennaio 2027) |
 | G45 | Fusione dei doppioni di persone, luoghi ed eventi provvisori: proporre i possibili duplicati fra documenti e lasciare la decisione alla review; nessuna fusione automatica né per sola somiglianza di nome (deciso da Marco il 1 gennaio 2027) |
 | G46 | Un claim proposto che non si verifica più prima dell'importazione lascia la pista in attesa: manca un comando per ritirarlo |
 | G47 | Manca un indice di luoghi ed eventi noti: quelli senza claim risultano nuovi |
