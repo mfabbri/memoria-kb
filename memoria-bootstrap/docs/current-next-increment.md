@@ -10,7 +10,13 @@ non era ancora letto. Campagna `campaign:mandate:7650388e7a43b41af8779d1b`
 (scambi in `risultati/runs/rcp-source-search-g51-20270101`), budget esaurito.
 Nessun claim; Rico non identificato. Seguiti in G57 della
 [roadmap 03](roadmap/03-research-delivery-roadmap.md); nuove richieste di rete
-richiedono un nuovo budget.
+richiedono un nuovo budget. Dettaglio nel
+[rapporto](reports/rcp-g51-soprannomi-e-partigiani-2027-01-01.md). In `main` con
+le PR #82 e #83.
+
+Prossimo passo proposto e non ancora confermato da Marco: Bundesarchiv,
+verificando prima con un login fatto da Marco se la sessione resta valida a
+browser chiuso.
 
 # Obiettivo precedente — review dei claim leggibile da riga di comando
 
