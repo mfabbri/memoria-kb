@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
+import shutil
+import textwrap
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -254,42 +257,12 @@ def run_candidate_evidence_claim_review_wizard(
     decisions = []
     choices = {"a": "accept_candidate", "r": "reject_candidate", "e": "needs_more_evidence"}
     for index, item in enumerate(items, start=1):
-        output_fn(f"\n[{index}/{len(items)}] CLAIM CANDIDATO")
-        output_fn(f"Profilo a cui il report propone di collegare il dato: {item['profile_id']}")
-        output_fn(f"Dato proposto ({_explain_field(item['candidate']['field'])}): {item['candidate']['value']}")
-        output_fn(f"Claim: {item['claim_id']}")
-        output_fn(f"Fonte: {item['source_id']}; SourceDocument: {item['source_document_id']}")
-        if item.get("source_document_title"):
-            output_fn(f"Scheda/documento che riporta il dato: {item['source_document_title']}")
-        if item.get("source_document_url"):
-            output_fn(f"URL della scheda: {item['source_document_url']}")
-        if item.get("evidence_quote_status"):
-            output_fn(f"Verifica esatta della citazione: {item['evidence_quote_status']} (diagnostica; nessuna correzione automatica)")
-        person_candidate_id = item.get("person_candidate_id")
-        if person_candidate_id and person_candidate_id != item["profile_id"]:
-            output_fn(f"Record persona indicato dal claim: {person_candidate_id}")
-        source_claim = item["source_claim"]
-        provenance = source_claim.get("provenance") if isinstance(source_claim.get("provenance"), dict) else {}
-        for key in ("source_url", "raw_file", "weak_segment_id", "chunk_id"):
-            reference = source_claim.get(key) or provenance.get(key)
-            if reference:
-                output_fn(f"{key}: {reference}")
-        if item.get("person_candidate_id") and item["person_candidate_id"] != item["profile_id"]:
-            output_fn("ATTENZIONE: il claim indica un record persona diverso dal profilo. Il report propone il collegamento, ma il catalogo non verifica l'identita.")
-        output_fn(f"Estrazione: {item['extraction_method']}; confidenza tecnica: {item['confidence']} (non è una valutazione storica)")
-        output_fn("Evidenza: " + (item["evidence_span"] or item["context"]))
-        if item["context"] and item["context"] != item["evidence_span"]:
-            output_fn("Contesto: " + item["context"])
-        for line in _comparison_lines(item):
+        for line in _claim_card(item, index, len(items)):
             output_fn(line)
-        for line in _reconciliation_lines(item):
-            output_fn(line)
-        if "bibliographic_citation" in item:
-            for passage in item["bibliographic_citation"]["passages"]:
-                output_fn(f"Citazione bibliografica {passage['source_document_id']} {passage['locator']}: {passage['quote']}")
         while True:
-            output_fn("Effetto: [a] associa questo valore al profilo solo come candidato; [r] lo esclude dal profilo; [e] lo lascia in sospeso per altra evidenza. Nessuna scelta crea un fatto canonico.")
-            answer = ask("Dato questo contesto, quale decisione vuoi registrare? [a] candidato / [r] respingi / [e] altra evidenza / [q] annulla: ").strip().lower()
+            for line in _decision_lines(item):
+                output_fn(line)
+            answer = ask("Scelta: [a] candidato / [r] respingi / [e] altra evidenza / [q] annulla: ").strip().lower()
             if answer == "q":
                 return None
             if answer in choices:
@@ -559,6 +532,95 @@ def _optional_text(payload: dict[str, Any], key: str) -> str:
     return value.strip()
 
 
+def _claim_subject(item: dict[str, Any]) -> str:
+    entity = item["source_claim"].get("provisional_entity")
+    name = entity.get("name") if isinstance(entity, dict) else None
+    return f"{name} (nome come scritto nella fonte)" if name else item["profile_id"]
+
+
+def _wrapped(text: str, indent: str = "  ") -> list[str]:
+    width = max(60, min(shutil.get_terminal_size((100, 24)).columns, 100))
+    return textwrap.wrap(text, width=width, initial_indent=indent, subsequent_indent=indent,
+                         break_long_words=False, break_on_hyphens=False)
+
+
+def _context_parts(context: str) -> tuple[str, str, str]:
+    """Split a composed context into warnings, surrounding text and host note; other contexts stay whole."""
+    warnings, found, rest = context.partition(" Testo circostante: ")
+    if not found:
+        return "", context, ""
+    around, _, note = rest.partition(" Nota dell'host, non verificata: ")
+    return warnings, around, note
+
+
+def _claim_card(item: dict[str, Any], index: int, total: int) -> list[str]:
+    evidence = item["evidence_span"] or item["context"]
+    warnings, around, note = _context_parts(item["context"])
+    lines = ["", "=" * 60, f"[{index}/{total}] CLAIM CANDIDATO", "=" * 60,
+             "", "DATO PROPOSTO",
+             *_wrapped(f"Chi:  {_claim_subject(item)}"),
+             *_wrapped(f"Cosa: {_explain_field(item['candidate']['field'])} = {item['candidate']['value']}"),
+             "", "FRASE CHE LO SOSTIENE", *_wrapped("Evidenza: " + evidence)]
+    if item.get("evidence_quote_status"):
+        lines += _wrapped(f"Verifica esatta della citazione: {item['evidence_quote_status']} "
+                          "(diagnostica; nessuna correzione automatica)")
+    if around and around != item["evidence_span"]:
+        marked = " ".join(around.split())
+        quote = " ".join(evidence.split())
+        marked = marked.replace(quote, f">>> {quote} <<<", 1)
+        lines += ["", "NEL SUO CONTESTO", *_wrapped(marked)]
+    if warnings:
+        lines += ["", "AVVERTENZE"]
+        for sentence in re.split(r"(?<=[.!?]) (?=[A-ZÀ-Ý])", warnings):
+            lines += _wrapped(sentence)
+    if note:
+        lines += ["", "NOTA DELL'HOST (non verificata, non fa parte della frase)", *_wrapped(note)]
+    # Paths and URLs stay on one line, so they can be copied.
+    lines += ["", "DOCUMENTO"]
+    if item.get("source_document_title"):
+        lines.append(f"  Titolo: {item['source_document_title']}")
+    lines.append(f"  Fonte: {item['source_id']}")
+    if item.get("source_document_url"):
+        lines.append(f"  URL della scheda: {item['source_document_url']}")
+    source_claim = item["source_claim"]
+    provenance = source_claim.get("provenance") if isinstance(source_claim.get("provenance"), dict) else {}
+    for key in ("source_url", "raw_file", "weak_segment_id", "chunk_id"):
+        reference = source_claim.get(key) or provenance.get(key)
+        if reference:
+            lines.append(f"  {key}: {reference}")
+    extra = [*_comparison_lines(item), *_reconciliation_lines(item)]
+    if "bibliographic_citation" in item:
+        extra += [f"Citazione bibliografica {passage['source_document_id']} {passage['locator']}: {passage['quote']}"
+                  for passage in item["bibliographic_citation"]["passages"]]
+    if extra:
+        lines += ["", "CONFRONTI E CITAZIONI", *(f"  {line}" for line in extra)]
+    lines += ["", "RIFERIMENTI TECNICI",
+              f"  Claim: {item['claim_id']}",
+              f"  Profilo a cui il report propone di collegare il dato: {item['profile_id']}",
+              f"  SourceDocument: {item['source_document_id']}",
+              f"  Estrazione: {item['extraction_method']}",
+              f"  Confidenza tecnica: {item['confidence']} (non è una valutazione storica)"]
+    person_candidate_id = item.get("person_candidate_id")
+    if person_candidate_id and person_candidate_id != item["profile_id"]:
+        lines += [f"  Record persona indicato dal claim: {person_candidate_id}",
+                  *_wrapped("ATTENZIONE: il claim indica un record persona diverso dal profilo. Il report "
+                            "propone il collegamento, ma il catalogo non verifica l'identita.")]
+    return lines
+
+
+def _decision_lines(item: dict[str, Any]) -> list[str]:
+    return ["", "-" * 60, "DA DECIDERE",
+            *_wrapped("La frase sostiene questo dato? L'identità della persona non si decide qui."),
+            *_wrapped(f"{_claim_subject(item)}: {_explain_field(item['candidate']['field'])} = "
+                      f"{item['candidate']['value']}"),
+            "",
+            "  [a] candidato       registra il dato sul profilo, solo come candidato",
+            "  [r] respingi        lo esclude dal profilo",
+            "  [e] altra evidenza  lo lascia in sospeso; chiede che cosa manca",
+            "  [q] annulla         esce senza registrare nessuna decisione",
+            "  Nessuna scelta crea un fatto canonico."]
+
+
 def _explain_field(field: str) -> str:
     explanations = {
         "archive.series": "serie archivistica: sezione/serie del catalogo in cui è descritta la scheda",
@@ -571,7 +633,7 @@ def _explain_field(field: str) -> str:
         "person.given_name": "nome riportato nella scheda",
         "person.family_name": "cognome riportato nella scheda",
     }
-    return explanations.get(field, field)
+    return explanations.get(field, field.replace("_", " "))
 
 
 

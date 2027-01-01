@@ -111,7 +111,7 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 | 1 | Scelta dei campi di un profilo (G36), a completamento di G35 | fatto, provato a budget 0 |
 | 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | fatto, provato a budget 0 |
 | 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | G23 fatto, provato a budget 0; G20 su fixture per le pagine conservabili, caso reale da provare |
-| 4 | Prova con un host isolato su un caso reale, budget 0 | da fare |
+| 4 | Prova con un host isolato su un caso reale, budget 0 | fatto il 1 gennaio 2027 (soprannomi, G51); difetti in G28, G55, G56 |
 | 5 | Ricerca reale con il budget autorizzato | da fare |
 | 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
 | 7 | Completamento della migrazione a un unico store (G50) | da fare; posizione nella sequenza da confermare |
@@ -344,10 +344,10 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G22 | Vista compatta: fra i risultati esclusi per spazio la stessa pagina può comparire due volte |
 | G23 | Consolidamento: l'esito di una campagna RCP non diventa claim candidati `unreviewed`; per il corpus non c'è un'azione del ciclo che li produca (web: G20) |
 | G24 | Chiuso il 31 dicembre per la consegna: un host isolato ha ricevuto i claim registrati prima di ogni ricerca (`recorded_evidence`, indice più `--recorded-profile`). Documenti e letture senza claim restano fuori (G16, G23) |
-| G25 | Fonti con login: il ciclo rifiuta ricerca e acquisizione su fonti con `auth` (`partigiani_italia`, `bundesarchiv_invenio`, `tna_wo417`, `tna_hs9`); non trovato un comando `memoria` per aprire la sessione manuale |
+| G25 | Fonti con login: il ciclo rifiuta ricerca e acquisizione su fonti con `auth` (`partigiani_italia`, `bundesarchiv_invenio`, `tna_wo417`, `tna_hs9`); fuori dal ciclo il comando esiste (`memoria sources online run --ensure-authenticated-session`, precisato il 1 gennaio 2027; sessione non riprovata): i connettori del runner profili non sono collegati alle azioni RCP |
 | G26 | Host intercambiabile: solo host Claude provati il 30 dicembre; l'uso del ciclo si apprende dal playbook e non dalla sola richiesta; adattatore Ollama sul branch `feat/rcp-local-host-adapter` (`42be25d`), non integrato |
 | G27 | Conclusioni dell'host: nulla richiede la frase che sostiene una conclusione né quelle contrarie; nella prova cieca il luogo è risultato sbagliato con il passo corretto consegnato |
-| G28 | Prova cieca: `local-corpus-research` `BLOCKED` (`local_corpus_checkpoint_invalid`, `OperationalError`) rimasta `READY` fra le azioni; un primo invio senza output; causa non indagata |
+| G28 | Prova cieca: `local-corpus-research` `BLOCKED` (`local_corpus_checkpoint_invalid`, `OperationalError`) rimasta `READY` fra le azioni; un primo invio senza output; causa non indagata; ricomparso il 1 gennaio 2027: tre ricerche su quattro fallite quando proposte nella stessa risposta, da sole riuscite (ipotesi da verificare: accesso contemporaneo all'indice) |
 | G29 | Prova cieca: `stop` rifiutato tre volte (`track_assessment_evidence_unresolved`), chiusura con `suspend`; ipotesi non verificata: G16 |
 | G30 | Riferito dall'host della prova cieca: fuori dalla radice del repository la CLI dà `Data root non configurato` |
 | G31 | Riferito dall'host della prova cieca: una vista di 12.593 caratteri oltre il limite di 12.000 (`request_budget_too_small`) |
@@ -367,6 +367,9 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G51 | Soprannomi senza nome reale (Rico, Tito, Bob, Bruno nella p.349 di Galassi): pista di ricerca aperta dalle note di review del 1 gennaio 2027 |
 | G52 | Un documento del corpus ha due registrazioni come fonte locale nello store (osservato il 1 gennaio 2027): capire quale resta valida senza perdere i riferimenti |
 | G53 | La suite completa si raccoglie solo con `memoria-engine/code` e `memoria-engine/tests` in `PYTHONPATH`; con il solo `code`, come indica la skill di chiusura, quattro moduli non si importano (1 gennaio 2027) |
+| G54 | Soprannomi di guerra: si registrano come claim, ma non c'è un legame candidato «soprannome in un documento → persona», con contesto (formazione, periodo) e prove, confermato solo dalla review; l'aggancio dei nomi scarta quelli di una sola parola, nessuno dei 60 profili ha alias e `nome_di_battaglia` è un campo libero. Mai collegare per sola uguaglianza del nome. Legato a G45 |
+| G55 | RCP: `local-claim-propose` cerca il registry delle fonti a partire dalla cartella corrente quando il documento non è nello store; fuori dal repository il claim è rifiutato (il 1 gennaio 2027 quello su Tito). Vicino a G30 |
+| G56 | RCP: nella vista compatta lo storico ripetuto cresce a ogni giro e il testo delle pagine si riduce (circa 500 caratteri nella prova del 1 gennaio 2027); 12.000 caratteri non bastano, l'host è salito a 29.000. Ostacolo per un host piccolo (G26); vicino a G31 e G36 |
 | G45 | Fusione dei doppioni di persone, luoghi ed eventi provvisori: proporre i possibili duplicati fra documenti e lasciare la decisione alla review; nessuna fusione automatica né per sola somiglianza di nome (deciso da Marco il 1 gennaio 2027) |
 | G46 | Un claim proposto che non si verifica più prima dell'importazione lascia la pista in attesa: manca un comando per ritirarlo |
 | G47 | Manca un indice di luoghi ed eventi noti: quelli senza claim risultano nuovi |
