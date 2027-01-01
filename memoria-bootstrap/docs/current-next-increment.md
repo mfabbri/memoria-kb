@@ -1,16 +1,21 @@
-# Obiettivo corrente — provare G16 e G17 sul caso reale, budget 0
+# Obiettivo corrente — dagli esiti delle ricerche ai claim da rivedere (G23)
 
-G16 e G17 sono implementati e verificati solo su fixture (1 gennaio 2027).
-`stop` e richiesta vedono anche gli esiti dei checkpoint precedenti
-(`earlier_outcomes`). Le ricerche bibliografiche non aprono più l'attesa di
-review. Una pista ferma su un documento si riapre con `research track-review`,
-solo con una review umana successiva all'inizio dell'attesa (decisioni di Marco).
-Manca la prova reale: una campagna che si conclude dopo la review senza perdere
-le piste lavorate prima.
+Passo 3 della sequenza confermata il 31 dicembre, in testa alla
+[roadmap 03](roadmap/03-research-delivery-roadmap.md). Non ancora iniziato. Un
+documento senza claim resta in attesa di review senza modo di riaprirlo.
 
-Limiti aperti: un documento senza claim resta bloccato (G20, G23); le piste già
-ferme per una vecchia ricerca restano ferme, sblocco da decidere. G29: il
-meccanismo è riprodotto, non verificato sugli scambi della prova cieca.
+# Obiettivo precedente — chiusura delle piste dopo la review (G16, G17)
+
+Provato il 1 gennaio 2027 sul caso reale, budget 0, campagna
+`campaign:mandate:376c10b0e82bbcf2639eee82` (scambi in
+`risultati/runs/rcp-g17-20270101`, fuori Git). La ricerca sul corpus fatta per
+prima è rimasta valutabile dopo la lettura di p.349; la pista si è fermata,
+`track-review` l'ha rifiutata senza decisioni e l'ha riaperta dopo la review di
+Marco; lo `stop` ha concluso la campagna. Review sul luogo Ca' di Marcone:
+accettato per Andreoli e Balboni, `needs_more_evidence` per Bergonzoni
+(identificazione con «Saetta»). Nessuna promozione.
+
+Restano: sblocco delle piste già ferme per una vecchia ricerca; G43 e G44.
 
 # Obiettivo precedente — scelta dei campi (G36) e contesto dei claim (G35)
 
