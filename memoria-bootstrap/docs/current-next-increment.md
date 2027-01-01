@@ -12,8 +12,19 @@ solo i mancanti; OCR non rivisto ammesso con avviso, purché da ogni decisione s
 risalga alla sorgente; confidence 0,5 dichiarata se manca il punteggio; persone,
 luoghi ed eventi nuovi con ID provvisorio per documento, fusione in G45.
 
-Prossimo passo: prova sul caso reale a budget 0 (nuovo mandato, perché quelli
-esistenti non includono l'azione). Poi G20. Limiti in G45–G49.
+Provato il 1 gennaio 2027 sul caso reale, budget 0, sullo store attivo, campagna
+`campaign:mandate:c68da42c9994868e40ae786a` (scambi in
+`risultati/runs/rcp-g23-20270101`, fuori Git). Dalla p.349 di Galassi quattro
+claim, tre su entità provvisorie: il documento è stato agganciato per hash al
+record già presente, senza registrazioni. Review di Marco: candidati il
+ferimento di Rico e l'ordine di Tito a Rico; `needs_more_evidence` il luogo
+«Ca di Marcone» e l'aggiramento del Piano di Sopra. Ricevuta importata, pista
+riaperta, 112 claim nello store, integrità `ok`. La campagna resta aperta.
+Nessuna promozione. Osservati G44 (8 claim contati per 4) e G47 (il toponimo
+risulta un luogo nuovo).
+
+Prossimo passo: G20, le pagine web consultate. Limiti e seguiti in G45–G51;
+completamento della migrazione in G50.
 
 # Obiettivo precedente — chiusura delle piste dopo la review (G16, G17)
 
