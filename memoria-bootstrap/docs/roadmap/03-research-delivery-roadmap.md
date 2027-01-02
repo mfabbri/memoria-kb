@@ -103,20 +103,28 @@ workstream intero.
 
 ## Sequenza di lavoro confermata — 2 gennaio 2027
 
-Confermata da Marco dopo la prima ricerca reale e il parere dell'architetto.
-Prevale sulla tabella del 31 dicembre e sugli ordini proposti più sotto. Anche
-la migrazione (passo 4) è prioritaria: i passi 2 e 3 la precedono perché
-completarla da sola non avrebbe reso visibile un documento già registrato.
+Confermata da Marco dopo la revisione indipendente dell'intero flusso di ricerca.
+È l'unica sequenza attiva: prevale sulla tabella del 31 dicembre e sugli ordini
+proposti altrove in questo documento. Bastano interventi mirati: store, indice e
+registro delle campagne restano e si collegano. La migrazione resta prioritaria;
+i passi 2-4 la precedono per fermare la dispersione e provarne il metodo su un
+caso.
 
 | Passo | Contenuto | Si chiude quando |
 |---|---|---|
-| 1 | Mettere in sicurezza lo store (G41) | integrità superata e copia con hash identico, riaperta in lettura |
-| 2 | Il ciclo vede i documenti già registrati (G58) | test positivo e negativo; a budget 0 Campanelli compare al primo giro e il suo URL è segnalato come già nello store |
-| 3 | Testo dei PDF registrati cercabile (G59) | una ricerca locale di «Rico e Tonio» trova il passo, sullo stesso `source_document_id` |
-| 4 | Chiudere la migrazione e rendere reperibili i dati (G50, G60) | ogni voce risolta o dichiarata non recuperabile, inventario rifatto; i percorsi si ottengono dalla CLI senza cercare |
-| 5 | Claim su Rico, Tonio e Bruno da Campanelli, budget 0 | claim `unreviewed` con citazione e hash, poi review di Marco |
+| 1 | Sicurezza di store e originali (G41) | store: fatto il 2 gennaio (integrità superata, copia con lo stesso contenuto riga per riga). Resta: file originali dei documenti registrati copiati e con hash verificati |
+| 2 | La consultazione non scarta più (G61) | test: di un PDF di 6 pagine restano il file e il testo di tutte le pagine, leggibili dall'host |
+| 3 | Il ciclo vede ciò che è già in archivio (G58, G59) | a budget 0 «Rico e Tonio» trova le pagine 4 e 6 di Campanelli sullo stesso `source_document_id`; l'URL già noto dà un avviso; test negativo su un omonimo |
+| 4 | Claim su Rico, Tonio e Bruno, budget 0 | claim `unreviewed` con frase, pagina e hash, poi review di Marco |
+| 5 | Migrazione estesa ai testi sparsi e reperibilità dei dati (G50, G60) | ogni voce collegata, archiviata o dichiarata irrecuperabile; un comando dice dove sta ogni tipo di dato |
+| 6 | Connettori (G57), Bundesarchiv per primo | una ricerca reale arriva a un documento registrato e a un claim |
 
-Dopo il passo 5 riprendono i connettori (G57), compreso il Bundesarchiv.
+Nessuna nuova richiesta di rete prima della chiusura dei passi 2 e 3. Finché il
+passo 5 non è chiuso, non cancellare `tmp/` nel repository: alcuni claim citano
+PDF che stanno lì.
+
+Proposto dalla revisione e ancora da confermare: sospendere le verifiche
+AgentOps aperte, l'host locale (G26) e le rifiniture della vista compatta.
 
 La ricerca reale del 2 gennaio (passo 5 della tabella del 31 dicembre) è
 riuscita solo in parte: ciclo in più passi eseguito da un host assistito, ricerca
@@ -400,9 +408,10 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G48 | I claim conservano percorso e hash dell'originale; se il file viene spostato il percorso non si aggiorna |
 | G49 | `local-claim-propose` rifiuta i documenti con più immagini OCR non registrati: l'hash di una pagina non identifica il documento |
 | G50 | Completare la migrazione a un unico store (chiesto da Marco il 1 gennaio 2027). Restano: cinque copie con versioni precedenti di righe (G40); 31 review non collegate a un claim (G37); 9 decisioni senza file di origine (G39); mandati nel ledger di ricerca attivo non ispezionati; rischio dello store su cartella sincronizzata (G41). Chiusura: ogni voce risolta o dichiarata non recuperabile con motivazione, inventario rifatto, nessuna nuova copia; cancellazioni solo con autorizzazione sull'elenco esatto. Ledger e registri dei runner restano separati. Da decidere anche quante copie di sicurezza datate conservare in `backup`: il 1 gennaio 2027 le cartelle erano 15 (344 MB), di varia origine; fino alla decisione al massimo una copia per sessione |
-| G58 | RCP: un documento già nello store può restare invisibile (caso Campanelli, 2 gennaio 2027: riscaricato e dato per mancante). La ricerca locale interroga l'indice dei testi e non lo store; l'indice dei claim registrati non mostra fonte né documento; prima di una consultazione si controllano solo gli URL della stessa campagna. Attesi: elenco compatto dei documenti registrati (ID, titolo, fonte, URL, testo disponibile) e avviso, non blocco, se l'URL è già presente. Cause lette nel codice, da riprodurre con un test |
+| G58 | RCP: un documento già nello store può restare invisibile (caso Campanelli, 2 gennaio 2027: riscaricato e dato per mancante). La ricerca locale interroga l'indice dei testi e non lo store; l'indice dei claim registrati non mostra fonte né documento; prima di una consultazione si controllano solo gli URL della stessa campagna. Attesi: elenco compatto dei documenti registrati (ID, titolo, fonte, URL, testo disponibile) e avviso, non blocco, se l'URL è già presente. I documenti registrati come file locale possono non avere URL: il confronto deve usare anche l'URL citato dai claim e, dopo il download, l'hash. Cause lette nel codice, da riprodurre con un test |
 | G59 | I PDF registrati non hanno testo indicizzato e la ricerca locale non li trova. Rendere cercabile il testo legato al `source_document_id` esistente, a partire da Campanelli; contare quanti altri documenti sono nello stesso stato |
 | G60 | Reperibilità dei dati (chiesto da Marco il 2 gennaio 2027): non si deve cercare fra le cartelle di pCloud per sapere dove stanno database, documenti e risultati. Attesi: la CLI risolve lo store attivo senza percorso scritto a mano e un solo comando o documento elenca dove sta ogni tipo di dato |
+| G61 | La consultazione di un PDF conserva solo la prima pagina e al massimo quattro con i termini cercati, e scarta il file (`source_consultation.py`). Nella prova del 2 gennaio è rimasta fuori la pagina 6 di Campanelli, che nomina Rico e Tonio fra gli scomparsi. Conservare file e testo intero, verificando le condizioni della fonte |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e
