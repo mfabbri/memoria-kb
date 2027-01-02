@@ -134,8 +134,10 @@ def receipt(root, directory, request_id, evidence):
 
 def roadmap(root, detail=False):
     with (root / sessions.DOCUMENTS[0]).open(encoding="utf-8-sig") as stream:
-        text = "".join(line for _, line in zip(range(120), stream))
-    matches = list(re.finditer(r"\*\*Prossimo passo:\*\*\s*(.*?)(?=\n(?:\s*\n|#{1,6}\s)|\Z)", text, re.S))
+        text = stream.read()
+    # Only the first section is current; the following ones are history.
+    text = re.split(r"\n(?=# )", text, maxsplit=1)[0]
+    matches = list(re.finditer(r"(?:\*\*)?Prossimo passo:(?:\*\*)?\s*(.*?)(?=\n(?:\s*\n|#{1,6}\s)|\Z)", text, re.S))
     match = matches[-1] if matches else None
     heading = text.splitlines()[0] if text else ""
     objective = re.search(r"\bR\d+(?:/R\d+)*", heading)
@@ -253,7 +255,11 @@ def execute(args):
             state = sessions.load(directory, args.session_id, root)
             selection = "explicit"
         if args.action == "resume":
-            return {"id": state["id"], "status": state["status"], "objective": state["objective"],
+            # The current document wins over an older checkpoint, kept as context.
+            road = roadmap(root)
+            return {"next_action": road["next_action"] or road["focus_next_action"],
+                    "blocked_sessions": sessions.blocked_sessions(root, directory, state["objective"]),
+                    "id": state["id"], "status": state["status"], "objective": state["objective"],
                     "task": state.get("task"), "tier": state["tier"],
                     "selection": selection, "parent": state.get("parent"),
                     "latest_checkpoint": state["checkpoints"][-1]["summary"] if state["checkpoints"] else None,

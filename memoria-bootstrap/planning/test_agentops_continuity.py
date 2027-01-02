@@ -68,6 +68,56 @@ class ContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.resume()
 
+    def commit(self):
+        import subprocess
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-q",
+                        "--allow-empty", "-m", "moved"], check=True)
+
+    def blocked(self):
+        return sessions.blocked_sessions(self.root, self.state, sessions.DOCUMENTS[0])
+
+    def test_blocked_session_is_skipped_and_preserved(self):
+        stale = sessions.start(self.root, self.state, [])["id"]
+        self.commit()
+        done = sessions.start(self.root, self.state, [])["id"]
+        sessions.checkpoint(self.root, self.state, done, self.summary)
+        sessions.close(self.root, self.state, done, self.summary)
+        path = sessions.session_path(self.state, stale)
+        historical = path.read_bytes()
+        linked, source = self.resume()
+        self.assertEqual((source, linked["parent"]["id"]), ("linked", done))
+        self.assertEqual([item["id"] for item in self.blocked()], [stale])
+        self.assertEqual(path.read_bytes(), historical)
+        self.assertEqual(sessions.close(self.root, self.state, stale, self.summary)["status"],
+                         "unconsolidated")
+
+    def test_blocked_session_without_closed_one_starts_from_roadmap(self):
+        stale = sessions.start(self.root, self.state, [])["id"]
+        self.commit()
+        state, source = self.resume()
+        self.assertEqual(source, "roadmap")
+        self.assertNotEqual(state["id"], stale)
+
+    def test_index_change_alone_excludes_a_session(self):
+        stale = sessions.start(self.root, self.state, [])["id"]
+        (self.root / "staged.txt").write_text("x", encoding="utf-8")
+        import subprocess
+        subprocess.run(["git", "-C", str(self.root), "add", "staged.txt"], check=True)
+        self.assertNotEqual(self.resume()[0]["id"], stale)
+
+    def test_next_step_comes_only_from_the_first_section(self):
+        work = {"project_status": "fixture", "current_focus": "none", "tasks": []}
+        (self.root / sessions.DOCUMENTS[1]).write_text(
+            "<!-- memoria-ops:work:start -->\n```json\n" + json.dumps(work)
+            + "\n```\n<!-- memoria-ops:work:end -->", encoding="utf-8")
+        current = self.root / sessions.DOCUMENTS[0]
+        old = "\n\n# Obiettivo precedente\n\n**Prossimo passo:** vecchio.\n"
+        current.write_text("# Obiettivo corrente\n\nTesto. Prossimo passo: passo due." + old, encoding="utf-8")
+        self.assertEqual(ops.roadmap(self.root)["focus_next_action"], "passo due.")
+        current.write_text("# Obiettivo corrente\n\nTesto." + old, encoding="utf-8")
+        self.assertIsNone(ops.roadmap(self.root)["focus_next_action"])
+
     def test_virtualized_state_is_not_empty_state(self):
         with patch.dict(os.environ, {"LOCALAPPDATA": "C:/sandbox/#!sandbox.test"}):
             with self.assertRaises(ValueError):

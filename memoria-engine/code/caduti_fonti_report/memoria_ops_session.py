@@ -139,6 +139,26 @@ def create(root, directory, allowed, task=None, reason=None, tier="economy", par
     return state
 
 
+def reusable(state, current):
+    """A live session can still be closed only on the HEAD and index it started from."""
+    return (current["head"], current["index_digest"]) == (
+        state["start"]["head"], state["start"]["index_digest"])
+
+
+def blocked_sessions(root, directory, objective):
+    """Live sessions left behind by a later HEAD or index; read-only report."""
+    current = snapshot(root)
+    blocked = []
+    for path in sorted((directory / "sessions").glob("*.json")):
+        state = load(directory, path.stem, root)
+        if state["status"] == "closed" or state.get("objective") != objective or reusable(state, current):
+            continue
+        last = state["checkpoints"][-1]["summary"] if state.get("checkpoints") else {}
+        blocked.append({"id": state["id"], "status": state["status"], "error": state.get("error"),
+                        "next_action": last.get("next_action")})
+    return blocked
+
+
 def continue_session(root, directory, objective, next_action):
     """Select a session atomically; closed records remain immutable."""
     with locked(directory):
@@ -146,7 +166,9 @@ def continue_session(root, directory, objective, next_action):
         for path in (directory / "sessions").glob("*.json"):
             state = load(directory, path.stem, root)
             records.append((state, path.stat().st_mtime_ns))
-        live = [s for s, _ in records if s["status"] != "closed" and s.get("objective") == objective]
+        current = snapshot(root)
+        live = [s for s, _ in records if s["status"] != "closed" and s.get("objective") == objective
+                and reusable(s, current)]
         if len(live) > 1:
             raise ValueError("Multiple live sessions; specify session ID")
         if live:

@@ -10,7 +10,7 @@ interpretato dall'host tramite le skill operative. La CLI resta deterministica.
 
 | Richiesta | Percorso operativo |
 |---|---|
-| Riprendiamo Me.Mo.Ri.A. | `ops status`, poi `ops session resume` per riusare o collegare una nuova sessione |
+| Riprendiamo Me.Mo.Ri.A. | `ops status`, poi `ops session resume`, senza ID: `next_action` viene dalla prima sezione di `current-next-increment.md`; le sessioni non più chiudibili sono elencate in `blocked_sessions` e non vengono riusate |
 | A che punto siamo? | `ops status` e `ops roadmap status` |
 | Prosegui la ricerca storica dalla roadmap. Budget: N richieste esterne | l'host invoca `memoria research run --prompt <mandato>`; il motore risolve consenso/workspace/campagna, restituisce richieste di valutazione strutturate all'host e governa validazione, selezione, dispatch, ricevute, budget e checkpoint |
 | Procedi con il prossimo incremento autorizzato | `ops roadmap next`; l'host verifica il mandato, esegue l'azione eleggibile e ne verifica l'esito |
