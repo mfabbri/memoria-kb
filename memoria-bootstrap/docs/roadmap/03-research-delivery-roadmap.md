@@ -104,6 +104,9 @@ workstream intero.
 ## Sequenza di lavoro confermata — 2 gennaio 2027
 
 Confermata da Marco dopo la revisione indipendente dell'intero flusso di ricerca.
+Regola di Marco: lo storage è comune (il data root su pCloud) e il lavoro non
+deve dipendere da un singolo computer.
+
 È l'unica sequenza attiva: prevale sulla tabella del 31 dicembre e sugli ordini
 proposti altrove in questo documento. Bastano interventi mirati: store, indice e
 registro delle campagne restano e si collegano. La migrazione resta prioritaria;
@@ -112,16 +115,17 @@ caso.
 
 | Passo | Contenuto | Si chiude quando |
 |---|---|---|
-| 1 | Sicurezza di store e originali (G41) | store: fatto il 2 gennaio (integrità superata, copia con lo stesso contenuto riga per riga). Resta: file originali dei documenti registrati copiati e con hash verificati |
+| 1 | Sicurezza dello store (G41) | fatto il 2 gennaio: integrità superata, copia con lo stesso contenuto riga per riga |
 | 2 | La consultazione non scarta più (G61) | test: di un PDF di 6 pagine restano il file e il testo di tutte le pagine, leggibili dall'host |
 | 3 | Il ciclo vede ciò che è già in archivio (G58, G59) | a budget 0 «Rico e Tonio» trova le pagine 4 e 6 di Campanelli sullo stesso `source_document_id`; l'URL già noto dà un avviso; test negativo su un omonimo |
 | 4 | Claim su Rico, Tonio e Bruno, budget 0 | claim `unreviewed` con frase, pagina e hash, poi review di Marco |
-| 5 | Migrazione estesa ai testi sparsi e reperibilità dei dati (G50, G60) | ogni voce collegata, archiviata o dichiarata irrecuperabile; un comando dice dove sta ogni tipo di dato |
+| 5 | Migrazione estesa ai testi sparsi e reperibilità dei dati (G50, G60) | ogni voce collegata, archiviata o dichiarata irrecuperabile; un comando dice dove sta ogni tipo di dato; nessun dato di ricerca necessario sta solo su un computer |
 | 6 | Connettori (G57), Bundesarchiv per primo | una ricerca reale arriva a un documento registrato e a un claim |
 
 Nessuna nuova richiesta di rete prima della chiusura dei passi 2 e 3. Finché il
 passo 5 non è chiuso, non cancellare `tmp/` nel repository: alcuni claim citano
-PDF che stanno lì.
+quei percorsi. I due PDF hanno copie identiche nel data root, in
+`raw/online/r2-r3-20261221`.
 
 Proposto dalla revisione e ancora da confermare: sospendere le verifiche
 AgentOps aperte, l'host locale (G26) e le rifiniture della vista compatta.
