@@ -101,6 +101,29 @@ necessario; per la selezione scientifica delle piste seguire AGENTS.md.
 I gate R2/R3 di accesso e review bloccano le singole operazioni, non il
 workstream intero.
 
+## Sequenza di lavoro confermata — 2 gennaio 2027
+
+Confermata da Marco dopo la prima ricerca reale e il parere dell'architetto.
+Prevale sulla tabella del 31 dicembre e sugli ordini proposti più sotto. Anche
+la migrazione (passo 4) è prioritaria: i passi 2 e 3 la precedono perché
+completarla da sola non avrebbe reso visibile un documento già registrato.
+
+| Passo | Contenuto | Si chiude quando |
+|---|---|---|
+| 1 | Mettere in sicurezza lo store (G41) | integrità superata e copia con hash identico, riaperta in lettura |
+| 2 | Il ciclo vede i documenti già registrati (G58) | test positivo e negativo; a budget 0 Campanelli compare al primo giro e il suo URL è segnalato come già nello store |
+| 3 | Testo dei PDF registrati cercabile (G59) | una ricerca locale di «Rico e Tonio» trova il passo, sullo stesso `source_document_id` |
+| 4 | Chiudere la migrazione e rendere reperibili i dati (G50, G60) | ogni voce risolta o dichiarata non recuperabile, inventario rifatto; i percorsi si ottengono dalla CLI senza cercare |
+| 5 | Claim su Rico, Tonio e Bruno da Campanelli, budget 0 | claim `unreviewed` con citazione e hash, poi review di Marco |
+
+Dopo il passo 5 riprendono i connettori (G57), compreso il Bundesarchiv.
+
+La ricerca reale del 2 gennaio (passo 5 della tabella del 31 dicembre) è
+riuscita solo in parte: ciclo in più passi eseguito da un host assistito, ricerca
+per nome su una sola fonte, pagine lette dalle catture (G56), archivio non
+riusato, nessun claim proposto. Rapporto fuori Git in
+`risultati/runs/rcp-real-20270102`.
+
 ## Sequenza di lavoro confermata — 31 dicembre 2026
 
 Confermata da Marco. Scopo: tornare a fare ricerca storica in modo quasi
@@ -112,9 +135,9 @@ autonomo. Questa tabella prevale sugli ordini proposti più sotto.
 | 2 | Chiusura delle piste dopo la review e memoria di ciò che l'host ha letto (G17, G16) | fatto, provato a budget 0 |
 | 3 | Dagli esiti delle ricerche ai claim da rivedere (G23, poi G20) | G23 fatto, provato a budget 0; G20 su fixture per le pagine conservabili, caso reale da provare |
 | 4 | Prova con un host isolato su un caso reale, budget 0 | fatto il 1 gennaio 2027 (soprannomi, G51); difetti in G28, G55, G56 |
-| 5 | Ricerca reale con il budget autorizzato | da fare |
+| 5 | Ricerca reale con il budget autorizzato | eseguita il 2 gennaio 2027, riuscita in parte |
 | 6 | Fonti con login (G25), poi host sostituibile (G26, G27) | da fare |
-| 7 | Completamento della migrazione a un unico store (G50) | da fare; posizione nella sequenza da confermare |
+| 7 | Completamento della migrazione a un unico store (G50) | da fare; passo 4 della sequenza del 2 gennaio |
 
 <!-- memoria-ops:work:start -->
 ```json
@@ -377,6 +400,9 @@ ha dato falso positivo con tre test, non va usato come evidenza di completamento
 | G48 | I claim conservano percorso e hash dell'originale; se il file viene spostato il percorso non si aggiorna |
 | G49 | `local-claim-propose` rifiuta i documenti con più immagini OCR non registrati: l'hash di una pagina non identifica il documento |
 | G50 | Completare la migrazione a un unico store (chiesto da Marco il 1 gennaio 2027). Restano: cinque copie con versioni precedenti di righe (G40); 31 review non collegate a un claim (G37); 9 decisioni senza file di origine (G39); mandati nel ledger di ricerca attivo non ispezionati; rischio dello store su cartella sincronizzata (G41). Chiusura: ogni voce risolta o dichiarata non recuperabile con motivazione, inventario rifatto, nessuna nuova copia; cancellazioni solo con autorizzazione sull'elenco esatto. Ledger e registri dei runner restano separati. Da decidere anche quante copie di sicurezza datate conservare in `backup`: il 1 gennaio 2027 le cartelle erano 15 (344 MB), di varia origine; fino alla decisione al massimo una copia per sessione |
+| G58 | RCP: un documento già nello store può restare invisibile (caso Campanelli, 2 gennaio 2027: riscaricato e dato per mancante). La ricerca locale interroga l'indice dei testi e non lo store; l'indice dei claim registrati non mostra fonte né documento; prima di una consultazione si controllano solo gli URL della stessa campagna. Attesi: elenco compatto dei documenti registrati (ID, titolo, fonte, URL, testo disponibile) e avviso, non blocco, se l'URL è già presente. Cause lette nel codice, da riprodurre con un test |
+| G59 | I PDF registrati non hanno testo indicizzato e la ricerca locale non li trova. Rendere cercabile il testo legato al `source_document_id` esistente, a partire da Campanelli; contare quanti altri documenti sono nello stesso stato |
+| G60 | Reperibilità dei dati (chiesto da Marco il 2 gennaio 2027): non si deve cercare fra le cartelle di pCloud per sapere dove stanno database, documenti e risultati. Attesi: la CLI risolve lo store attivo senza percorso scritto a mano e un solo comando o documento elenca dove sta ogni tipo di dato |
 
 G10–G14 vengono dalla prova offline RCP del 30 dicembre su Galassi p.350
 (budget 0, workspace isolato, nessun claim). Budget, scope, checkpoint e

@@ -31,6 +31,9 @@ memoria-engine/archivi/
 memoria-engine/.tmp-tests/
 memoria-engine/.pytest_cache/
 memoria-engine/.venv/
+# profilo browser autenticato e log di sessione
+memoria-engine/secure/
+memoria-engine/logs/
 memoria-engine/tools/pwsh/
 
 # Legacy operational data excluded from distributable archives and Git

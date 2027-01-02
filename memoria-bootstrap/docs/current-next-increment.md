@@ -1,4 +1,18 @@
-# Obiettivo corrente — connettori delle fonti nel ciclo (G57)
+# Obiettivo corrente — far vedere al ciclo ciò che è già in archivio
+
+Confermato da Marco il 2 gennaio 2027. Sequenza e criteri di chiusura nella
+[roadmap 03](roadmap/03-research-delivery-roadmap.md): sicurezza dello store
+(G41), documenti registrati visibili (G58), testo dei PDF cercabile (G59),
+chiusura della migrazione e reperibilità dei dati (G50, G60), poi i claim su
+Rico, Tonio e Bruno. Anche la migrazione è prioritaria. Lo store delle prove è
+`database/evidence.sqlite` nel data root (`./memoria.ps1 data-root`).
+Prossimo passo: il passo 1. Nuove richieste di rete richiedono un nuovo budget.
+
+La ricerca reale del 2 gennaio ha usato 10 richieste su 10, è sospesa e non ha
+identificato nessuno. I tre claim di Campanelli già nello store hanno una
+decisione di Marco del 22 dicembre.
+
+# Obiettivo precedente — connettori delle fonti nel ciclo (G57)
 
 Chiesto da Marco il 1 gennaio 2027. Primo incremento fatto: azione
 `rcp-source-search` su Partigiani d'Italia, anche per nome di battaglia, descritta
@@ -14,9 +28,10 @@ richiedono un nuovo budget. Dettaglio nel
 [rapporto](reports/rcp-g51-soprannomi-e-partigiani-2027-01-01.md). In `main` con
 le PR #82 e #83.
 
-Prossimo passo proposto e non ancora confermato da Marco: Bundesarchiv,
-verificando prima con un login fatto da Marco se la sessione resta valida a
-browser chiuso.
+Il 2 gennaio il login fatto da Marco al Bundesarchiv è rimasto valido a browser
+chiuso (durata non misurata). Lo script di login va in errore sul registry
+canonico (`query_mode` `manual_only` di `cidra`). Il connettore riprende dopo la
+sequenza del 2 gennaio.
 
 # Obiettivo precedente — review dei claim leggibile da riga di comando
 
