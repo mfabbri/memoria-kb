@@ -6,12 +6,11 @@ flusso di ricerca; passi e criteri nella
 `database/evidence.sqlite` nel data root (`./memoria.ps1 data-root`). Nessuna
 nuova richiesta di rete prima della chiusura dei passi 2 e 3.
 
-Fatto il 2 gennaio: integrità dello store superata e copia con lo stesso
-contenuto riga per riga, in `D:/CaDiMalanca/backup/memoria-20270102-115604`. La
-copia non comprende i file originali né i risultati.
+Lo storage è comune, il data root su pCloud: il lavoro non deve dipendere da un
+singolo computer. Passo 1 fatto il 2 gennaio.
 
-**Prossimo passo:** completare il passo 1 (G41) copiando fuori da pCloud i file
-originali dei documenti registrati, con hash verificati; poi il passo 2 (G61).
+**Prossimo passo:** passo 2 (G61), la consultazione conserva nel data root il
+file e il testo di tutte le pagine.
 
 La ricerca reale del 2 gennaio ha usato 10 richieste su 10, è sospesa e non ha
 identificato nessuno. La frase di Campanelli su Rico e Tonio era già trascritta
