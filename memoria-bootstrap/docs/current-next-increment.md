@@ -1,15 +1,22 @@
-# Obiettivo corrente — far vedere al ciclo ciò che è già in archivio
+# Obiettivo corrente — non perdere e far vedere ciò che è già in archivio
 
-Confermato da Marco il 2 gennaio 2027. Sequenza e criteri di chiusura nella
-[roadmap 03](roadmap/03-research-delivery-roadmap.md): sicurezza dello store
-(G41), documenti registrati visibili (G58), testo dei PDF cercabile (G59),
-chiusura della migrazione e reperibilità dei dati (G50, G60), poi i claim su
-Rico, Tonio e Bruno. Anche la migrazione è prioritaria. Lo store delle prove è
-`database/evidence.sqlite` nel data root (`./memoria.ps1 data-root`).
-Prossimo passo: il passo 1. Nuove richieste di rete richiedono un nuovo budget.
+Ordine confermato da Marco il 2 gennaio 2027 dopo la revisione indipendente del
+flusso di ricerca; passi e criteri nella
+[roadmap 03](roadmap/03-research-delivery-roadmap.md). Lo store delle prove è
+`database/evidence.sqlite` nel data root (`./memoria.ps1 data-root`). Nessuna
+nuova richiesta di rete prima della chiusura dei passi 2 e 3.
+
+Fatto il 2 gennaio: integrità dello store superata e copia con lo stesso
+contenuto riga per riga, in `D:/CaDiMalanca/backup/memoria-20270102-115604`. La
+copia non comprende i file originali né i risultati.
+
+**Prossimo passo:** completare il passo 1 (G41) copiando fuori da pCloud i file
+originali dei documenti registrati, con hash verificati; poi il passo 2 (G61).
 
 La ricerca reale del 2 gennaio ha usato 10 richieste su 10, è sospesa e non ha
-identificato nessuno. I tre claim di Campanelli già nello store hanno una
+identificato nessuno. La frase di Campanelli su Rico e Tonio era già trascritta
+dal 21 dicembre (`risultati/r2-r3-correlazioni-20261221/pagine-ocr`), dove la
+pagina 6 li nomina di nuovo. I tre claim di Campanelli già nello store hanno una
 decisione di Marco del 22 dicembre.
 
 # Obiettivo precedente — connettori delle fonti nel ciclo (G57)
